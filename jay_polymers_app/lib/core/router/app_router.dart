@@ -1,0 +1,299 @@
+// ─────────────────────────────────────────────────────────────
+// app_router.dart — GoRouter with role-based guards
+// ─────────────────────────────────────────────────────────────
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../auth/auth_provider.dart';
+
+// Feature imports
+import '../../features/auth/login_screen.dart';
+import '../../features/auth/signup_screen.dart';
+import '../auth/require_approval_wrapper.dart';
+import '../../features/admin/admin_shell.dart';
+import '../../features/admin/screens/brand_list_screen.dart';
+import '../../features/admin/screens/series_list_screen.dart';
+import '../../features/admin/screens/variant_list_screen.dart';
+import '../../features/admin/screens/discount_rate_screen.dart';
+import '../../features/admin/screens/customer_manager_screen.dart';
+import '../../features/admin/screens/team_manager_screen.dart';
+import '../../features/admin/screens/catalog_import_screen.dart';
+import '../../features/rep/rep_shell.dart';
+import '../../features/rep/screens/my_customers_screen.dart';
+import '../../features/rep/screens/brand_catalog_screen.dart';
+import '../../features/rep/screens/series_catalog_screen.dart';
+import '../../features/rep/screens/variant_catalog_screen.dart';
+import '../../features/rep/screens/cart_screen.dart';
+import '../../features/rep/screens/order_history_screen.dart';
+import '../../features/accountant/accountant_shell.dart';
+import '../../features/accountant/screens/order_queue_screen.dart';
+import '../../features/accountant/screens/order_detail_screen.dart';
+import '../../features/accountant/screens/apply_discount_screen.dart';
+import '../../features/accountant/screens/generate_invoice_screen.dart';
+import '../../features/accountant/screens/catalog/accountant_brand_list_screen.dart';
+import '../../features/accountant/screens/catalog/accountant_series_list_screen.dart';
+import '../../features/accountant/screens/catalog/accountant_variant_list_screen.dart';
+import '../../features/customer/customer_shell.dart';
+import '../../features/customer/providers/customer_provider.dart';
+import '../../features/customer/screens/customer_brand_catalog_screen.dart';
+import '../../features/customer/screens/customer_series_catalog_screen.dart';
+import '../../features/customer/screens/customer_variant_catalog_screen.dart';
+import '../../features/customer/screens/customer_cart_screen.dart';
+import '../../features/customer/screens/customer_order_detail_screen.dart';
+import '../../shared/screens/splash_screen.dart';
+import '../../shared/screens/variant_search_screen.dart';
+
+// ── Route paths ───────────────────────────────────────────────
+
+class AppRoutes {
+  static const splash = '/';
+  static const login = '/login';
+  static const signup = '/signup';
+
+  // Admin
+  static const admin = '/admin';
+  static const adminBrands = '/admin/brands';
+  static const adminSeries = '/admin/brands/:brandId/series';
+  static const adminVariants = '/admin/series/:seriesId/variants';
+  static const adminDiscount = '/admin/variants/:variantId/discount';
+  static const adminCustomers = '/admin/customers';
+  static const adminTeam = '/admin/team';
+  static const adminImport = '/admin/import';
+  static const adminSearch = '/admin/search';
+
+  // Rep
+  static const rep = '/rep';
+  static const repCustomers = '/rep/customers';
+  static const repBrandCatalog = '/rep/customers/:customerId/brands';
+  static const repSeriesCatalog = '/rep/customers/:customerId/brands/:brandId/series';
+  static const repVariantCatalog = '/rep/customers/:customerId/series/:seriesId/variants';
+  static const repCart = '/rep/customers/:customerId/cart';
+  static const repSearch = '/rep/customers/:customerId/search';
+  static const repOrderHistory = '/rep/orders';
+
+  // Accountant
+  static const accountant = '/accountant';
+  static const accountantQueue = '/accountant/queue';
+  static const accountantOrderDetail = '/accountant/orders/:orderId';
+  static const accountantDiscount = '/accountant/orders/:orderId/discount';
+  static const accountantInvoice = '/accountant/orders/:orderId/invoice';
+  static const accountantBrands = '/accountant/brands';
+  static const accountantSeries = '/accountant/brands/:brandId/series';
+  static const accountantVariants = '/accountant/series/:seriesId/variants';
+  static const accountantVariantDiscount = '/accountant/variants/:variantId/discount';
+  static const accountantSearch = '/accountant/search';
+
+  // Customer
+  static const customer = '/customer';
+  static const customerCatalog = '/customer/catalog';
+  static const customerSeries = '/customer/brands/:brandId/series';
+  static const customerVariants = '/customer/series/:seriesId/variants';
+  static const customerCart = '/customer/cart';
+  static const customerOrders = '/customer/orders';
+  static const customerOrderDetail = '/customer/orders/:orderId';
+  static const customerSearch = '/customer/search';
+
+}
+
+// ── Router provider ───────────────────────────────────────────
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final isAuthenticated = ref.watch(authProvider.select((s) => s.isAuthenticated));
+
+  return GoRouter(
+    initialLocation: AppRoutes.splash,
+    redirect: (context, state) {
+      final isLoggingIn = state.matchedLocation == AppRoutes.login || state.matchedLocation == AppRoutes.signup;
+
+      if (!isAuthenticated && !isLoggingIn && state.matchedLocation != AppRoutes.splash) {
+        return AppRoutes.login;
+      }
+      return null;
+    },
+    routes: [
+      // Splash
+      GoRoute(
+        path: AppRoutes.splash,
+        builder: (_, __) => const SplashScreen(),
+      ),
+
+      // Login
+      GoRoute(
+        path: AppRoutes.login,
+        builder: (_, __) => const LoginScreen(),
+      ),
+
+      // Sign Up
+      GoRoute(
+        path: AppRoutes.signup,
+        builder: (_, __) => const SignUpScreen(),
+      ),
+
+      // ── Admin shell ──────────────────────────────────────
+      ShellRoute(
+        builder: (_, __, child) => AdminShell(child: child),
+        routes: [
+          GoRoute(
+              path: AppRoutes.adminBrands,
+              builder: (_, __) => const BrandListScreen()),
+          GoRoute(
+              path: AppRoutes.adminSeries,
+              builder: (_, s) =>
+                  SeriesListScreen(brandId: s.pathParameters['brandId']!)),
+          GoRoute(
+              path: AppRoutes.adminVariants,
+              builder: (_, s) =>
+                  VariantListScreen(seriesId: s.pathParameters['seriesId']!)),
+          GoRoute(
+              path: AppRoutes.adminDiscount,
+              builder: (_, s) => DiscountRateScreen(
+                  variantId: s.pathParameters['variantId']!)),
+          GoRoute(
+              path: AppRoutes.adminCustomers,
+              builder: (_, __) => const CustomerManagerScreen()),
+          GoRoute(
+              path: AppRoutes.adminTeam,
+              builder: (_, __) => const TeamManagerScreen()),
+          GoRoute(
+              path: AppRoutes.adminImport,
+              builder: (_, __) => const CatalogImportScreen()),
+          GoRoute(
+              path: AppRoutes.adminSearch,
+              builder: (_, __) => const VariantSearchScreen()),
+        ],
+      ),
+
+      // ── Rep shell ────────────────────────────────────────
+      ShellRoute(
+        builder: (_, __, child) => RequireApprovalWrapper(child: RepShell(child: child)),
+        routes: [
+          GoRoute(
+              path: AppRoutes.repCustomers,
+              builder: (_, __) => const MyCustomersScreen()),
+          GoRoute(
+              path: AppRoutes.repBrandCatalog,
+              builder: (_, s) => BrandCatalogScreen(
+                  customerId: s.pathParameters['customerId']!)),
+          GoRoute(
+              path: AppRoutes.repSeriesCatalog,
+              builder: (_, s) => SeriesCatalogScreen(
+                    customerId: s.pathParameters['customerId']!,
+                    brandId: s.pathParameters['brandId']!,
+                  )),
+          GoRoute(
+              path: AppRoutes.repVariantCatalog,
+              builder: (_, s) => VariantCatalogScreen(
+                    customerId: s.pathParameters['customerId']!,
+                    seriesId: s.pathParameters['seriesId']!,
+                  )),
+          GoRoute(
+              path: AppRoutes.repCart,
+              builder: (_, s) =>
+                  CartScreen(customerId: s.pathParameters['customerId']!)),
+          GoRoute(
+              path: AppRoutes.repSearch,
+              builder: (_, s) =>
+                  VariantSearchScreen(customerId: s.pathParameters['customerId'])),
+          GoRoute(
+              path: AppRoutes.repOrderHistory,
+              builder: (_, __) => const OrderHistoryScreen()),
+        ],
+      ),
+
+      // ── Accountant shell ─────────────────────────────────
+      ShellRoute(
+        builder: (_, __, child) => RequireApprovalWrapper(child: AccountantShell(child: child)),
+        routes: [
+          GoRoute(
+              path: AppRoutes.accountantQueue,
+              builder: (_, __) => const OrderQueueScreen()),
+          GoRoute(
+              path: AppRoutes.accountantOrderDetail,
+              builder: (_, s) =>
+                  OrderDetailScreen(orderId: s.pathParameters['orderId']!)),
+          GoRoute(
+              path: AppRoutes.accountantDiscount,
+              builder: (_, s) =>
+                  ApplyDiscountScreen(orderId: s.pathParameters['orderId']!)),
+          GoRoute(
+              path: AppRoutes.accountantInvoice,
+              builder: (_, s) => GenerateInvoiceScreen(
+                  orderId: s.pathParameters['orderId']!)),
+          GoRoute(
+              path: AppRoutes.accountantBrands,
+              builder: (_, __) => const AccountantBrandListScreen()),
+          GoRoute(
+              path: AppRoutes.accountantSeries,
+              builder: (_, s) => AccountantSeriesListScreen(brandId: s.pathParameters['brandId']!)),
+          GoRoute(
+              path: AppRoutes.accountantVariants,
+              builder: (_, s) => AccountantVariantListScreen(seriesId: s.pathParameters['seriesId']!)),
+          GoRoute(
+              path: AppRoutes.accountantVariantDiscount,
+              builder: (_, s) => DiscountRateScreen(variantId: s.pathParameters['variantId']!)),
+          GoRoute(
+              path: AppRoutes.accountantSearch,
+              builder: (_, __) => const VariantSearchScreen()),
+        ],
+      ),
+
+      // ── Customer shell ─────────────────────────────────
+      ShellRoute(
+        builder: (_, __, child) => RequireApprovalWrapper(child: CustomerShell(child: child)),
+        routes: [
+          GoRoute(
+            path: AppRoutes.customerCatalog,
+            builder: (_, __) => Consumer(builder: (context, ref, _) {
+              final cAsync = ref.watch(currentCustomerProvider);
+              return cAsync.when(
+                loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
+                error: (e, __) => Scaffold(body: Center(child: Text('Error: $e'))),
+                data: (c) => c == null 
+                  ? const Scaffold(body: Center(child: Text('Account not linked to a customer record.')))
+                  : CustomerBrandCatalogScreen(customerId: c.id),
+              );
+            }),
+          ),
+          GoRoute(
+            path: AppRoutes.customerSeries,
+            builder: (_, s) => CustomerSeriesCatalogScreen(brandId: s.pathParameters['brandId']!),
+          ),
+          GoRoute(
+            path: AppRoutes.customerVariants,
+            builder: (_, s) => CustomerVariantCatalogScreen(seriesId: s.pathParameters['seriesId']!),
+          ),
+          GoRoute(
+            path: AppRoutes.customerCart,
+            builder: (_, __) => const CustomerCartScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.customerOrders,
+            builder: (_, __) => const OrderHistoryScreen(), // Assuming this will be isolated too, or can be shared for now.
+          ),
+          GoRoute(
+            path: AppRoutes.customerSearch,
+            builder: (_, __) => const VariantSearchScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.customerOrderDetail,
+            builder: (_, s) => CustomerOrderDetailScreen(orderId: s.pathParameters['orderId']!),
+          ),
+        ],
+      ),
+    ],
+  );
+});
+
+String _roleHome(AppRole? role) {
+  switch (role) {
+    case AppRole.admin:
+      return AppRoutes.adminBrands;
+    case AppRole.accountant:
+      return AppRoutes.accountantQueue;
+    case AppRole.customer:
+      return AppRoutes.customerCatalog;
+    default:
+      return AppRoutes.repCustomers;
+  }
+}

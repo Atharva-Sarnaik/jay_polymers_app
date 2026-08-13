@@ -1,0 +1,223 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/supabase/supabase_client.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/router/app_router.dart';
+import '../../../../shared/models/models.dart';
+import '../../../admin/screens/series_list_screen.dart' show seriesForBrandProvider;
+
+class AccountantSeriesListScreen extends ConsumerWidget {
+  final String brandId;
+  const AccountantSeriesListScreen({super.key, required this.brandId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final seriesAsync = ref.watch(seriesForBrandProvider(brandId));
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            child: Row(children: [
+              IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => context.pop(),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Series', style: Theme.of(context).textTheme.displayMedium),
+                Text('Select a series to manage discounts', style: Theme.of(context).textTheme.bodyMedium),
+              ])),
+            ]),
+          ),
+          Expanded(
+            child: seriesAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('Error: $e')),
+              data: (seriesList) => seriesList.isEmpty
+                  ? Center(child: Text('No series available', style: Theme.of(context).textTheme.bodyMedium))
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(16),
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 220,
+                        childAspectRatio: 0.8,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                      ),
+                      itemCount: seriesList.length,
+                      itemBuilder: (_, i) => _SeriesCard(
+                        series: seriesList[i],
+                        onTapVariants: () => context.push(
+                          AppRoutes.accountantVariants.replaceFirst(':seriesId', seriesList[i].id),
+                        ),
+                        onSetDiscount: () => _showDiscountDialog(context, seriesList[i]),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDiscountDialog(BuildContext context, Series series) {
+    showDialog(
+      context: context,
+      builder: (_) => _SeriesDiscountDialog(series: series),
+    );
+  }
+}
+
+class _SeriesCard extends StatelessWidget {
+  final Series series;
+  final VoidCallback onTapVariants;
+  final VoidCallback onSetDiscount;
+
+  const _SeriesCard({required this.series, required this.onTapVariants, required this.onSetDiscount});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTapVariants,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Hero image
+            Expanded(
+              child: series.heroImageUrl != null
+                  ? Image.network(series.heroImageUrl!, fit: BoxFit.cover)
+                  : Container(
+                      color: AppTheme.surfaceHover,
+                      child: const Icon(Icons.image_outlined, color: AppTheme.textMuted, size: 40),
+                    ),
+            ),
+            // Name
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 4, 8),
+              child: Row(children: [
+                Expanded(
+                  child: Text(series.name,
+                      style: Theme.of(context).textTheme.titleSmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis),
+                ),
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, size: 18, color: AppTheme.textSecondary),
+                  color: AppTheme.surfacePrimary,
+                  onSelected: (v) {
+                    if (v == 'discount') onSetDiscount();
+                    if (v == 'variants') onTapVariants();
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'discount', child: Text('Set Series Discount')),
+                    const PopupMenuItem(value: 'variants', child: Text('View Variants')),
+                  ],
+                ),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Text('Tap for variants', style: Theme.of(context).textTheme.bodySmall),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SeriesDiscountDialog extends StatefulWidget {
+  final Series series;
+  const _SeriesDiscountDialog({required this.series});
+
+  @override
+  State<_SeriesDiscountDialog> createState() => _SeriesDiscountDialogState();
+}
+
+class _SeriesDiscountDialogState extends State<_SeriesDiscountDialog> {
+  final _rateCtrl = TextEditingController();
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _rateCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final rate = double.tryParse(_rateCtrl.text);
+    if (rate == null || rate < 0 || rate > 100) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid rate (0-100)')));
+      return;
+    }
+
+    setState(() => _loading = true);
+    try {
+      // 1. Get all variants for this series
+      final variantsRes = await supabase.from('variants').select('id').eq('series_id', widget.series.id);
+      final variantIds = (variantsRes as List).map((v) => v['id'] as String).toList();
+
+      if (variantIds.isEmpty) {
+        throw Exception("No variants found in this series.");
+      }
+
+      // 2. Batch insert into discount_rate_history
+      final now = DateTime.now().toIso8601String();
+      final inserts = variantIds.map((vid) => {
+        'variant_id': vid,
+        'rate_pct': rate,
+        'effective_from': now,
+      }).toList();
+
+      await supabase.from('discount_rate_history').insert(inserts);
+
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Discount applied to ${variantIds.length} variants!')));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.surfacePrimary,
+      title: const Text('Set Series Discount'),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('This will apply the discount rate to ALL variants in the "${widget.series.name}" series.', style: Theme.of(context).textTheme.bodyMedium),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _rateCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(color: AppTheme.textPrimary),
+              decoration: const InputDecoration(labelText: 'Discount %', suffixText: '%'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ElevatedButton(
+          onPressed: _loading ? null : _save,
+          child: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Apply to All'),
+        ),
+      ],
+    );
+  }
+}

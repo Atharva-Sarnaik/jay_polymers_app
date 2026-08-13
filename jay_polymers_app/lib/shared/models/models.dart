@@ -1,0 +1,286 @@
+// ─────────────────────────────────────────────────────────────
+// models.dart — Core data models (plain Dart classes)
+// These mirror the Supabase schema and are used throughout.
+// ─────────────────────────────────────────────────────────────
+
+class Brand {
+  final String id;
+  final String name;
+  final String? logoUrl;
+  final DateTime createdAt;
+
+  const Brand({required this.id, required this.name, this.logoUrl, required this.createdAt});
+
+  factory Brand.fromJson(Map<String, dynamic> j) => Brand(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        logoUrl: j['logo_url'] as String?,
+        createdAt: DateTime.parse(j['created_at'] as String),
+      );
+
+  Map<String, dynamic> toInsertJson() => {'name': name, 'logo_url': logoUrl};
+}
+
+class Series {
+  final String id;
+  final String brandId;
+  final String name;
+  final String? heroImageUrl;
+  final DateTime createdAt;
+
+  const Series({required this.id, required this.brandId, required this.name, this.heroImageUrl, required this.createdAt});
+
+  factory Series.fromJson(Map<String, dynamic> j) => Series(
+        id: j['id'] as String,
+        brandId: j['brand_id'] as String,
+        name: j['name'] as String,
+        heroImageUrl: j['hero_image_url'] as String?,
+        createdAt: DateTime.parse(j['created_at'] as String),
+      );
+}
+
+class Variant {
+  final String id;
+  final String seriesId;
+  final String name;
+  final double mrp;
+  final int stdPkgQty;
+  final int boxPkgQty;
+  final String? hsnCode;
+  final bool isActive;
+  final DateTime createdAt;
+  // Denormalized for display
+  final double currentDiscountRate;
+  final List<SpecAttribute> specs;
+
+  const Variant({
+    required this.id,
+    required this.seriesId,
+    required this.name,
+    required this.mrp,
+    this.stdPkgQty = 1,
+    this.boxPkgQty = 1,
+    this.hsnCode,
+    this.isActive = true,
+    required this.createdAt,
+    this.currentDiscountRate = 0,
+    this.specs = const [],
+  });
+
+  factory Variant.fromJson(Map<String, dynamic> j) => Variant(
+        id: j['id'] as String,
+        seriesId: j['series_id'] as String,
+        name: j['name'] as String,
+        mrp: (j['mrp'] as num).toDouble(),
+        stdPkgQty: j['std_pkg_qty'] as int? ?? 1,
+        boxPkgQty: j['box_pkg_qty'] as int? ?? 1,
+        hsnCode: j['hsn_code'] as String?,
+        isActive: j['is_active'] as bool? ?? true,
+        createdAt: DateTime.parse(j['created_at'] as String),
+        currentDiscountRate: (j['current_discount_rate'] as num?)?.toDouble() ?? 0,
+        specs: (j['variant_spec_attributes'] as List<dynamic>? ?? [])
+            .map((s) => SpecAttribute.fromJson(s as Map<String, dynamic>))
+            .toList(),
+      );
+
+  double get discountedMrp => mrp * (1 - currentDiscountRate / 100);
+}
+
+class SpecAttribute {
+  final String id;
+  final String variantId;
+  final String key;
+  final String value;
+  final int sortOrder;
+
+  const SpecAttribute({
+    required this.id,
+    required this.variantId,
+    required this.key,
+    required this.value,
+    this.sortOrder = 0,
+  });
+
+  factory SpecAttribute.fromJson(Map<String, dynamic> j) => SpecAttribute(
+        id: j['id'] as String,
+        variantId: j['variant_id'] as String,
+        key: j['key'] as String,
+        value: j['value'] as String,
+        sortOrder: j['sort_order'] as int? ?? 0,
+      );
+}
+
+class DiscountRateEntry {
+  final String id;
+  final String variantId;
+  final double ratePct;
+  final DateTime effectiveFrom;
+
+  const DiscountRateEntry({
+    required this.id,
+    required this.variantId,
+    required this.ratePct,
+    required this.effectiveFrom,
+  });
+
+  factory DiscountRateEntry.fromJson(Map<String, dynamic> j) => DiscountRateEntry(
+        id: j['id'] as String,
+        variantId: j['variant_id'] as String,
+        ratePct: (j['rate_pct'] as num).toDouble(),
+        effectiveFrom: DateTime.parse(j['effective_from'] as String),
+      );
+}
+
+class Customer {
+  final String id;
+  final String name;
+  final String? phone;
+  final String? email;
+  final String? address;
+  final String? gstin;
+  final bool isActive;
+  final String? createdByEmployeeId;
+  final String? creatorName;
+
+  const Customer({
+    required this.id,
+    required this.name,
+    this.phone,
+    this.email,
+    this.address,
+    this.gstin,
+    this.isActive = true,
+    this.createdByEmployeeId,
+    this.creatorName,
+  });
+
+  factory Customer.fromJson(Map<String, dynamic> j) {
+    String? cName;
+    if (j['profiles'] != null && j['profiles'] is Map) {
+      cName = (j['profiles'] as Map)['full_name'] as String?;
+    }
+    return Customer(
+      id: j['id'] as String,
+      name: j['name'] as String,
+      phone: j['phone'] as String?,
+      email: j['email'] as String?,
+      address: j['address'] as String?,
+      gstin: j['gstin'] as String?,
+      isActive: j['is_active'] as bool? ?? true,
+      createdByEmployeeId: j['created_by_employee_id'] as String?,
+      creatorName: cName,
+    );
+  }
+}
+
+class Order {
+  final String id;
+  final String customerId;
+  final String? employeeId;
+  final String status;
+  final double? orderDiscountPct;
+  final String? chitPdfUrl;
+  final String? invoicePdfUrl;
+  final String? invoiceNumber;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  // Denormalized
+  final String? customerName;
+  final List<OrderLineItem> lineItems;
+
+  const Order({
+    required this.id,
+    required this.customerId,
+    this.employeeId,
+    required this.status,
+    this.orderDiscountPct,
+    this.chitPdfUrl,
+    this.invoicePdfUrl,
+    this.invoiceNumber,
+    required this.createdAt,
+    required this.updatedAt,
+    this.customerName,
+    this.lineItems = const [],
+  });
+
+  factory Order.fromJson(Map<String, dynamic> j) => Order(
+        id: j['id'] as String,
+        customerId: j['customer_id'] as String,
+        employeeId: j['employee_id'] as String?,
+        status: j['status'] as String,
+        orderDiscountPct: (j['order_discount_pct'] as num?)?.toDouble(),
+        chitPdfUrl: j['chit_pdf_url'] as String?,
+        invoicePdfUrl: j['invoice_pdf_url'] as String?,
+        invoiceNumber: j['invoice_number'] as String?,
+        createdAt: DateTime.parse(j['created_at'] as String),
+        updatedAt: DateTime.parse(j['updated_at'] as String),
+        customerName: j['customers']?['name'] as String?,
+        lineItems: (j['order_line_items'] as List<dynamic>? ?? [])
+            .map((l) => OrderLineItem.fromJson(l as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+class OrderLineItem {
+  final String id;
+  final String orderId;
+  final String variantId;
+  final int qty;
+  final double mrpSnapshot;
+  final double stdDiscountRateSnapshot;
+  final double additionalDiscountRate;
+  final double? effectiveUnitPrice;
+  final double? lineTotal;
+  // Denormalized
+  final String? variantName;
+  final String? seriesName;
+  final String? brandName;
+  final String? hsnCode;
+
+  const OrderLineItem({
+    required this.id,
+    required this.orderId,
+    required this.variantId,
+    required this.qty,
+    required this.mrpSnapshot,
+    this.stdDiscountRateSnapshot = 0,
+    this.additionalDiscountRate = 0,
+    this.effectiveUnitPrice,
+    this.lineTotal,
+    this.variantName,
+    this.seriesName,
+    this.brandName,
+    this.hsnCode,
+  });
+
+  factory OrderLineItem.fromJson(Map<String, dynamic> j) => OrderLineItem(
+        id: j['id'] as String,
+        orderId: j['order_id'] as String,
+        variantId: j['variant_id'] as String,
+        qty: j['qty'] as int,
+        mrpSnapshot: (j['mrp_snapshot'] as num).toDouble(),
+        stdDiscountRateSnapshot: (j['std_discount_rate_snapshot'] as num?)?.toDouble() ?? 0,
+        additionalDiscountRate: (j['additional_discount_rate'] as num?)?.toDouble() ?? 0,
+        effectiveUnitPrice: (j['effective_unit_price'] as num?)?.toDouble(),
+        lineTotal: (j['line_total'] as num?)?.toDouble(),
+        variantName: j['variants']?['name'] as String?,
+        seriesName: j['variants']?['series']?['name'] as String?,
+        brandName: j['variants']?['series']?['brands']?['name'] as String?,
+        hsnCode: j['variants']?['hsn_code'] as String?,
+      );
+
+  /// Computed effective price (before order-level discount)
+  double get computedUnitPrice =>
+      mrpSnapshot * (1 - stdDiscountRateSnapshot / 100) * (1 - additionalDiscountRate / 100);
+
+  double get computedLineTotal => computedUnitPrice * qty;
+}
+
+// ── Cart item (in-memory, before submission) ──────────────────
+
+class CartItem {
+  final Variant variant;
+  int qty;
+
+  CartItem({required this.variant, this.qty = 1});
+}

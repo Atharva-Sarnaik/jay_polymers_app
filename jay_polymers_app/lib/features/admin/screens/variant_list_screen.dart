@@ -1,0 +1,337 @@
+// ─────────────────────────────────────────────────────────────
+// variant_list_screen.dart — Admin: manage variants within a series
+// ─────────────────────────────────────────────────────────────
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/supabase/supabase_client.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/router/app_router.dart';
+import '../../../shared/models/models.dart';
+
+final variantsForSeriesProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
+  final data = await supabase
+      .from('variants')
+      .select('*, variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
+      .eq('series_id', seriesId)
+      .order('name');
+
+  return (data as List).map((j) {
+    // Pick the latest discount rate
+    final rates = (j['discount_rate_history'] as List? ?? []);
+    rates.sort((a, b) => b['effective_from'].compareTo(a['effective_from']));
+    final currentRate = rates.isNotEmpty ? (rates.first['rate_pct'] as num).toDouble() : 0.0;
+    j['current_discount_rate'] = currentRate;
+    return Variant.fromJson(j);
+  }).toList();
+});
+
+class VariantListScreen extends ConsumerWidget {
+  final String seriesId;
+  const VariantListScreen({super.key, required this.seriesId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final variantsAsync = ref.watch(variantsForSeriesProvider(seriesId));
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            child: Row(children: [
+              IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
+              const SizedBox(width: 8),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Variants', style: Theme.of(context).textTheme.displayMedium),
+                Text('Products within this series', style: Theme.of(context).textTheme.bodyMedium),
+              ])),
+            ]),
+          ),
+          Expanded(
+            child: variantsAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('Error: $e')),
+              data: (variants) => variants.isEmpty
+                  ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      const Icon(Icons.tune_outlined, size: 64, color: AppTheme.textMuted),
+                      const SizedBox(height: 16),
+                      Text('No variants yet', style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        onPressed: () => _showDialog(context, ref),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add Variant'),
+                      ),
+                    ]))
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: variants.length,
+                      itemBuilder: (_, i) => _VariantCard(
+                        variant: variants[i],
+                        onEdit: () => _showDialog(context, ref, variant: variants[i]),
+                        onDelete: () => _delete(context, ref, variants[i].id),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showDialog(context, ref),
+        icon: const Icon(Icons.add),
+        label: const Text('Add Variant'),
+      ),
+    );
+  }
+
+  void _showDialog(BuildContext context, WidgetRef ref, {Variant? variant}) {
+    showDialog(
+      context: context,
+      builder: (_) => _VariantDialog(
+        seriesId: seriesId,
+        variant: variant,
+        onSaved: () => ref.invalidate(variantsForSeriesProvider(seriesId)),
+      ),
+    );
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref, String id) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfacePrimary,
+        title: const Text('Delete Variant'),
+        content: const Text('This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed, foregroundColor: Colors.white),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await supabase.from('variants').delete().eq('id', id);
+      ref.invalidate(variantsForSeriesProvider(seriesId));
+    }
+  }
+}
+
+class _VariantCard extends StatelessWidget {
+  final Variant variant;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  const _VariantCard({required this.variant, required this.onEdit, required this.onDelete});
+
+  @override
+  Widget build(BuildContext context) {
+    final discountedPrice = variant.mrp * (1 - variant.currentDiscountRate / 100);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(variant.name, style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Wrap(spacing: 12, children: [
+                _InfoChip('MRP ₹${variant.mrp.toStringAsFixed(2)}', AppTheme.textSecondary),
+                if (variant.currentDiscountRate > 0)
+                  _InfoChip('Std ${variant.currentDiscountRate.toStringAsFixed(1)}% → ₹${discountedPrice.toStringAsFixed(2)}', AppTheme.accentPrimary),
+                _InfoChip('Std Pkg: ${variant.stdPkgQty}', AppTheme.textMuted),
+                if (variant.hsnCode != null) _InfoChip('HSN: ${variant.hsnCode}', AppTheme.textMuted),
+              ]),
+              if (variant.specs.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, children: variant.specs.map((s) => _InfoChip('${s.key}: ${s.value}', AppTheme.surfaceHover)).toList()),
+              ],
+            ]),
+          ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, size: 20, color: AppTheme.textSecondary),
+            color: AppTheme.surfacePrimary,
+            onSelected: (v) {
+              if (v == 'edit') onEdit();
+              if (v == 'delete') onDelete();
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'edit', child: Text('Edit Variant')),
+              const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppTheme.errorRed))),
+            ],
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _InfoChip extends StatelessWidget {
+  final String label;
+  final Color color;
+  const _InfoChip(this.label, this.color);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.25)),
+      ),
+      child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w500)),
+    );
+  }
+}
+
+// ── Variant dialog ────────────────────────────────────────────
+
+class _VariantDialog extends StatefulWidget {
+  final String seriesId;
+  final Variant? variant;
+  final VoidCallback onSaved;
+  const _VariantDialog({required this.seriesId, this.variant, required this.onSaved});
+
+  @override
+  State<_VariantDialog> createState() => _VariantDialogState();
+}
+
+class _VariantDialogState extends State<_VariantDialog> {
+  final _nameCtrl = TextEditingController();
+  final _mrpCtrl = TextEditingController();
+  final _stdPkgCtrl = TextEditingController(text: '1');
+  final _boxPkgCtrl = TextEditingController(text: '1');
+  final _hsnCtrl = TextEditingController();
+  bool _loading = false;
+
+  // Spec attributes
+  List<Map<String, TextEditingController>> _specs = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final v = widget.variant;
+    if (v != null) {
+      _nameCtrl.text = v.name;
+      _mrpCtrl.text = v.mrp.toString();
+      _stdPkgCtrl.text = v.stdPkgQty.toString();
+      _boxPkgCtrl.text = v.boxPkgQty.toString();
+      _hsnCtrl.text = v.hsnCode ?? '';
+      _specs = v.specs.map((s) => {
+        'key': TextEditingController(text: s.key),
+        'value': TextEditingController(text: s.value),
+      }).toList();
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_nameCtrl, _mrpCtrl, _stdPkgCtrl, _boxPkgCtrl, _hsnCtrl]) c.dispose();
+    for (final s in _specs) { s['key']!.dispose(); s['value']!.dispose(); }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_nameCtrl.text.trim().isEmpty || _mrpCtrl.text.trim().isEmpty) return;
+    setState(() => _loading = true);
+    try {
+      final payload = {
+        'series_id': widget.seriesId,
+        'name': _nameCtrl.text.trim(),
+        'mrp': double.tryParse(_mrpCtrl.text) ?? 0,
+        'std_pkg_qty': int.tryParse(_stdPkgCtrl.text) ?? 1,
+        'box_pkg_qty': int.tryParse(_boxPkgCtrl.text) ?? 1,
+        'hsn_code': _hsnCtrl.text.trim().isEmpty ? null : _hsnCtrl.text.trim(),
+      };
+
+      String variantId;
+      if (widget.variant == null) {
+        final res = await supabase.from('variants').insert(payload).select().single();
+        variantId = res['id'] as String;
+      } else {
+        variantId = widget.variant!.id;
+        await supabase.from('variants').update(payload).eq('id', variantId);
+        await supabase.from('variant_spec_attributes').delete().eq('variant_id', variantId);
+      }
+
+      // Upsert spec attributes
+      for (final s in _specs) {
+        final k = s['key']!.text.trim();
+        final v = s['value']!.text.trim();
+        if (k.isNotEmpty && v.isNotEmpty) {
+          await supabase.from('variant_spec_attributes').insert({'variant_id': variantId, 'key': k, 'value': v});
+        }
+      }
+
+      widget.onSaved();
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.surfacePrimary,
+      title: Text(widget.variant == null ? 'Add Variant' : 'Edit Variant'),
+      content: SizedBox(
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: _nameCtrl, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'Variant Name *')),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: TextField(controller: _mrpCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'MRP (₹) *', prefixText: '₹ '))),
+              const SizedBox(width: 12),
+              Expanded(child: TextField(controller: _hsnCtrl, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'HSN Code'))),
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: TextField(controller: _stdPkgCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'Std Pkg Qty'))),
+              const SizedBox(width: 12),
+              Expanded(child: TextField(controller: _boxPkgCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'Box Pkg Qty'))),
+            ]),
+            const SizedBox(height: 20),
+            // Spec attributes
+            Row(children: [
+              Text('Spec Attributes', style: Theme.of(context).textTheme.titleSmall),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () => setState(() => _specs.add({'key': TextEditingController(), 'value': TextEditingController()})),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add'),
+              ),
+            ]),
+            ..._specs.asMap().entries.map((e) => Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(children: [
+                Expanded(child: TextField(controller: e.value['key'], style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13), decoration: const InputDecoration(labelText: 'Key', isDense: true))),
+                const SizedBox(width: 8),
+                Expanded(child: TextField(controller: e.value['value'], style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13), decoration: const InputDecoration(labelText: 'Value', isDense: true))),
+                IconButton(icon: const Icon(Icons.close, size: 16, color: AppTheme.errorRed), onPressed: () => setState(() => _specs.removeAt(e.key))),
+              ]),
+            )),
+          ]),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ElevatedButton(
+          onPressed: _loading ? null : _save,
+          child: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Save'),
+        ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,122 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/router/app_router.dart';
+import '../../../../shared/models/models.dart';
+import '../../../admin/screens/variant_list_screen.dart' show variantsForSeriesProvider;
+
+class AccountantVariantListScreen extends ConsumerWidget {
+  final String seriesId;
+  const AccountantVariantListScreen({super.key, required this.seriesId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final variantsAsync = ref.watch(variantsForSeriesProvider(seriesId));
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            child: Row(children: [
+              IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
+              const SizedBox(width: 8),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Variants', style: Theme.of(context).textTheme.displayMedium),
+                Text('Products within this series', style: Theme.of(context).textTheme.bodyMedium),
+              ])),
+            ]),
+          ),
+          Expanded(
+            child: variantsAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('Error: $e')),
+              data: (variants) => variants.isEmpty
+                  ? Center(child: Text('No variants available', style: Theme.of(context).textTheme.bodyMedium))
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: variants.length,
+                      itemBuilder: (_, i) => _VariantCard(
+                        variant: variants[i],
+                        onDiscount: () => context.push(
+                          AppRoutes.accountantVariantDiscount.replaceFirst(':variantId', variants[i].id),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VariantCard extends StatelessWidget {
+  final Variant variant;
+  final VoidCallback onDiscount;
+
+  const _VariantCard({required this.variant, required this.onDiscount});
+
+  @override
+  Widget build(BuildContext context) {
+    final discountedPrice = variant.mrp * (1 - variant.currentDiscountRate / 100);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(variant.name, style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Wrap(spacing: 12, children: [
+                _InfoChip('MRP ₹${variant.mrp.toStringAsFixed(2)}', AppTheme.textSecondary),
+                if (variant.currentDiscountRate > 0)
+                  _InfoChip('Std ${variant.currentDiscountRate.toStringAsFixed(1)}% → ₹${discountedPrice.toStringAsFixed(2)}', AppTheme.accentPrimary),
+                _InfoChip('Std Pkg: ${variant.stdPkgQty}', AppTheme.textMuted),
+                if (variant.hsnCode != null) _InfoChip('HSN: ${variant.hsnCode}', AppTheme.textMuted),
+              ]),
+              if (variant.specs.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, children: variant.specs.map((s) => _InfoChip('${s.key}: ${s.value}', AppTheme.surfaceHover)).toList()),
+              ],
+            ]),
+          ),
+          ElevatedButton.icon(
+            onPressed: onDiscount,
+            icon: const Icon(Icons.discount_outlined, size: 16),
+            label: const Text('Set Discount Rate'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.surfaceHover,
+              foregroundColor: AppTheme.accentPrimary,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _InfoChip extends StatelessWidget {
+  final String label;
+  final Color color;
+  const _InfoChip(this.label, this.color);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.25)),
+      ),
+      child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w500)),
+    );
+  }
+}
