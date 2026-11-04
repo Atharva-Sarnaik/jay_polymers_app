@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // order_queue_screen.dart — Accountant: the order inbox
-// Each card shows ONE clear next action button.
+// Each card shows ONE clear primary action button and 3px status stripe.
 // ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +11,8 @@ import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/status_badge.dart';
 
 final orderQueueProvider = StreamProvider.autoDispose<List<Order>>((ref) {
@@ -19,7 +21,6 @@ final orderQueueProvider = StreamProvider.autoDispose<List<Order>>((ref) {
       .stream(primaryKey: ['id'])
       .order('created_at', ascending: false)
       .map((data) => data.map((j) {
-            // stream doesn't support joins so we get basic fields
             return Order(
               id: j['id'] as String,
               customerId: j['customer_id'] as String,
@@ -31,7 +32,7 @@ final orderQueueProvider = StreamProvider.autoDispose<List<Order>>((ref) {
               invoiceNumber: j['invoice_number'] as String?,
               createdAt: DateTime.parse(j['created_at'] as String),
               updatedAt: DateTime.parse(j['updated_at'] as String),
-              customerName: null, // loaded in detail view
+              customerName: null,
             );
           }).toList());
 });
@@ -42,16 +43,13 @@ final customerNameProvider = FutureProvider.autoDispose.family<String, String>((
 });
 
 final repNameProvider = FutureProvider.autoDispose.family<String, String?>((ref, String? employeeId) async {
-  if (employeeId == null) return 'Customer Self-Order';
-  print('repNameProvider: Fetching for employee_id = $employeeId');
+  if (employeeId == null) return 'Customer Direct';
   try {
     final data = await supabase.from('profiles').select('full_name, id, role').eq('id', employeeId).maybeSingle();
-    print('repNameProvider: Got data = $data');
-    if (data == null) return 'Unknown Rep';
-    return data['full_name'] as String? ?? 'No Name';
+    if (data == null) return 'Sales Rep';
+    return data['full_name'] as String? ?? 'Sales Rep';
   } catch (e) {
-    print('repNameProvider: ERROR = $e');
-    return 'Unknown Rep';
+    return 'Sales Rep';
   }
 });
 
@@ -69,44 +67,73 @@ class OrderQueueScreen extends ConsumerWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Order Queue', style: Theme.of(context).textTheme.displayMedium),
-              Text('Orders awaiting action', style: Theme.of(context).textTheme.bodyMedium),
-            ]),
+          Container(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Order Queue',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Actionable orders awaiting chit generation, discounting, or invoicing',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
           ),
 
-          // Filter tabs
-          const _StatusFilterTabs(),
+          // Filter chips
+          const _StatusFilterChips(),
 
           Expanded(
             child: queueAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
               data: (orders) {
                 final currentFilter = ref.watch(orderQueueFilterProvider);
-                
+
                 var actionable = orders.where((o) => o.status != 'DRAFT').toList();
-                
-                // Apply filter
-                if (currentFilter == 'New') actionable = actionable.where((o) => o.status == 'SUBMITTED').toList();
-                else if (currentFilter == 'Chit Sent') actionable = actionable.where((o) => o.status == 'CHIT_GENERATED').toList();
-                else if (currentFilter == 'Ready to Invoice') actionable = actionable.where((o) => o.status == 'DISCOUNTED').toList();
-                else if (currentFilter == 'Complete') actionable = actionable.where((o) => o.status == 'INVOICED').toList();
-                
+
+                if (currentFilter == 'New') {
+                  actionable = actionable.where((o) => o.status == 'SUBMITTED').toList();
+                } else if (currentFilter == 'Chit Sent') {
+                  actionable = actionable.where((o) => o.status == 'CHIT_GENERATED').toList();
+                } else if (currentFilter == 'Ready to Invoice') {
+                  actionable = actionable.where((o) => o.status == 'DISCOUNTED').toList();
+                } else if (currentFilter == 'Complete') {
+                  actionable = actionable.where((o) => o.status == 'INVOICED').toList();
+                }
+
                 if (actionable.isEmpty) {
-                  return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    const Icon(Icons.inbox_outlined, size: 64, color: AppTheme.textMuted),
-                    const SizedBox(height: 16),
-                    Text('No orders found', style: Theme.of(context).textTheme.titleMedium),
-                    Text('Try selecting a different tab.', style: Theme.of(context).textTheme.bodyMedium),
-                  ]));
+                  return const Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.inbox_outlined, size: 56, color: AppTheme.textMuted),
+                        SizedBox(height: 14),
+                        Text('No orders in this view', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                        SizedBox(height: 4),
+                        Text('Try selecting a different status filter above.', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                      ],
+                    ),
+                  );
                 }
                 return ListView.builder(
                   padding: const EdgeInsets.all(16),
                   itemCount: actionable.length,
-                  itemBuilder: (_, i) => _OrderCard(order: actionable[i]),
+                  itemBuilder: (_, i) => _OrderQueueCard(order: actionable[i]),
                 );
               },
             ),
@@ -117,8 +144,8 @@ class OrderQueueScreen extends ConsumerWidget {
   }
 }
 
-class _StatusFilterTabs extends ConsumerWidget {
-  const _StatusFilterTabs();
+class _StatusFilterChips extends ConsumerWidget {
+  const _StatusFilterChips();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -127,119 +154,133 @@ class _StatusFilterTabs extends ConsumerWidget {
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       child: Row(
-        children: filters.map((f) => _FilterChip(
-          label: f, 
-          selected: f == selectedFilter, 
-          onTap: () => ref.read(orderQueueFilterProvider.notifier).state = f,
-        )).toList(),
+        children: filters.map((f) {
+          final isSelected = f == selectedFilter;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilterChip(
+              label: Text(f),
+              selected: isSelected,
+              backgroundColor: AppTheme.surfacePrimary,
+              selectedColor: AppTheme.accentTint,
+              labelStyle: TextStyle(
+                color: isSelected ? AppTheme.accentPrimary : AppTheme.textSecondary,
+                fontSize: 12,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              ),
+              side: BorderSide(
+                color: isSelected ? AppTheme.accentPrimary : AppTheme.cardBorder,
+                width: isSelected ? 1 : 0.5,
+              ),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              showCheckmark: false,
+              onSelected: (_) => ref.read(orderQueueFilterProvider.notifier).state = f,
+            ),
+          );
+        }).toList(),
       ),
     );
   }
 }
 
-class _FilterChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _FilterChip({required this.label, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? AppTheme.accentPrimary.withOpacity(0.15) : AppTheme.surfacePrimary,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: selected ? AppTheme.accentPrimary.withOpacity(0.5) : AppTheme.divider),
-        ),
-        child: Text(label, style: TextStyle(
-          color: selected ? AppTheme.accentPrimary : AppTheme.textSecondary,
-          fontSize: 13,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-        )),
-      ),
-    );
-  }
-}
-
-class _OrderCard extends ConsumerWidget {
+class _OrderQueueCard extends ConsumerWidget {
   final Order order;
-  const _OrderCard({required this.order});
+  const _OrderQueueCard({required this.order});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final customerNameAsync = ref.watch(customerNameProvider(order.customerId));
     final repNameAsync = ref.watch(repNameProvider(order.employeeId));
-    final dateFmt = DateFormat('dd MMM, hh:mm a');
+    final dateFmt = DateFormat('dd MMM yyyy, hh:mm a');
 
-    // Determine the single action for this card
     final (actionLabel, actionIcon, actionRoute) = _nextAction(order);
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        onTap: () => context.push(AppRoutes.accountantOrderDetail.replaceFirst(':orderId', order.id)),
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
+    return AppCard(
+      margin: const EdgeInsets.only(bottom: 10),
+      statusColor: AppTheme.statusColor(order.status),
+      padding: const EdgeInsets.all(16),
+      onTap: () => context.push(AppRoutes.accountantOrderDetail.replaceFirst(':orderId', order.id)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  customerNameAsync.when(
-                    loading: () => const Text('Loading...', style: TextStyle(color: AppTheme.textMuted)),
-                    error: (_, __) => Text(order.customerId.substring(0, 8), style: Theme.of(context).textTheme.titleMedium),
-                    data: (name) => Text(name, style: Theme.of(context).textTheme.titleMedium),
-                  ),
-                  const SizedBox(height: 2),
-                  repNameAsync.when(
-                    loading: () => const SizedBox.shrink(),
-                    error: (_, __) => const SizedBox.shrink(),
-                    data: (name) => Text('Placed by: $name', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.accentPrimary)),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(dateFmt.format(order.createdAt.toLocal()), style: Theme.of(context).textTheme.bodySmall),
-                ]),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    customerNameAsync.when(
+                      loading: () => const Text('Loading...', style: TextStyle(color: AppTheme.textMuted, fontSize: 14)),
+                      error: (_, __) => Text(order.customerId.substring(0, 8), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
+                      data: (name) => Text(name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Order #${order.id.substring(0, 8)}',
+                      style: AppTheme.monoCodeSmall,
+                    ),
+                    const SizedBox(height: 3),
+                    repNameAsync.when(
+                      loading: () => const SizedBox.shrink(),
+                      error: (_, __) => const SizedBox.shrink(),
+                      data: (name) => Text(
+                        'Placed by: $name',
+                        style: const TextStyle(fontSize: 12, color: AppTheme.accentPrimary, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      dateFmt.format(order.createdAt.toLocal()),
+                      style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                    ),
+                  ],
+                ),
               ),
               StatusBadge(status: order.status),
-            ]),
-
-            if (order.invoiceNumber != null) ...[
-              const SizedBox(height: 6),
-              Text('Invoice: ${order.invoiceNumber}', style: Theme.of(context).textTheme.bodySmall),
             ],
+          ),
 
-            const SizedBox(height: 14),
+          if (order.invoiceNumber != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Invoice: ${order.invoiceNumber}',
+              style: AppTheme.monoCodeSmall.copyWith(color: AppTheme.statusSuccess, fontWeight: FontWeight.w600),
+            ),
+          ],
 
-            if (actionLabel != null)
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () => context.push(actionRoute!.replaceFirst(':orderId', order.id)),
-                  icon: Icon(actionIcon, size: 18),
-                  label: Text(actionLabel),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                  ),
+          const SizedBox(height: 14),
+
+          // Exactly ONE primary action per card
+          if (actionLabel != null)
+            AppPrimaryButton(
+              label: actionLabel,
+              icon: actionIcon,
+              width: double.infinity,
+              height: 40,
+              onPressed: () => context.push(actionRoute!.replaceFirst(':orderId', order.id)),
+            )
+          else
+            Row(
+              children: [
+                const Icon(Icons.check_circle_rounded, size: 16, color: AppTheme.statusSuccess),
+                const SizedBox(width: 6),
+                const Text('Complete', style: TextStyle(color: AppTheme.statusSuccess, fontWeight: FontWeight.w600, fontSize: 13)),
+                const Spacer(),
+                AppSecondaryButton(
+                  label: 'View Order',
+                  height: 36,
+                  onPressed: () => context.push(AppRoutes.accountantOrderDetail.replaceFirst(':orderId', order.id)),
                 ),
-              )
-            else
-              Center(
-                child: Text('✓ Complete', style: const TextStyle(color: AppTheme.successGreen, fontWeight: FontWeight.w600)),
-              ),
-          ]),
-        ),
+              ],
+            ),
+        ],
       ),
     );
   }
 
-  /// Returns (label, icon, route) for the single next action
   (String?, IconData?, String?) _nextAction(Order order) {
     switch (order.status) {
       case 'SUBMITTED':
@@ -249,7 +290,7 @@ class _OrderCard extends ConsumerWidget {
       case 'DISCOUNTED':
         return ('Generate Invoice', Icons.receipt_long_outlined, AppRoutes.accountantInvoice);
       case 'INVOICED':
-        return ('View Invoice', Icons.picture_as_pdf_outlined, AppRoutes.accountantOrderDetail);
+        return ('View & Print Invoice', Icons.picture_as_pdf_outlined, AppRoutes.accountantOrderDetail);
       default:
         return (null, null, null);
     }

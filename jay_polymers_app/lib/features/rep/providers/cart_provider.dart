@@ -21,6 +21,23 @@ class CartNotifier extends Notifier<List<CartItem>> {
     }
   }
 
+  void setVariantQty(Variant variant, int qty) {
+    if (qty <= 0) {
+      removeItem(variant.id);
+      return;
+    }
+    final idx = state.indexWhere((i) => i.variant.id == variant.id);
+    if (idx >= 0) {
+      state = [
+        ...state.sublist(0, idx),
+        CartItem(variant: variant, qty: qty),
+        ...state.sublist(idx + 1),
+      ];
+    } else {
+      state = [...state, CartItem(variant: variant, qty: qty)];
+    }
+  }
+
   void setQty(String variantId, int qty) {
     if (qty <= 0) {
       removeItem(variantId);

@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// sync_indicator.dart — AppBar widget showing online/offline state
+// sync_indicator.dart — Live sync status indicator with green dot + pill
 // ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,19 +14,16 @@ class SyncIndicator extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isOnline = ref.watch(isOnlineProvider);
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    final Color dotColor = isOnline ? AppTheme.statusSuccess : AppTheme.textMuted;
+    final Color bgColor = isOnline ? AppTheme.statusSuccessBg : const Color(0xFFF3F4F6);
+    final String label = isOnline ? 'Online' : 'Offline';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: isOnline
-            ? AppTheme.successGreen.withOpacity(0.15)
-            : AppTheme.errorRed.withOpacity(0.15),
+        color: bgColor,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isOnline
-              ? AppTheme.successGreen.withOpacity(0.4)
-              : AppTheme.errorRed.withOpacity(0.4),
-        ),
+        border: Border.all(color: dotColor.withOpacity(0.25), width: 0.5),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -35,17 +32,17 @@ class SyncIndicator extends ConsumerWidget {
             width: 7,
             height: 7,
             decoration: BoxDecoration(
-              color: isOnline ? AppTheme.successGreen : AppTheme.errorRed,
+              color: dotColor,
               shape: BoxShape.circle,
             ),
           ),
           const SizedBox(width: 6),
           Text(
-            isOnline ? 'Synced' : 'Offline',
+            label,
             style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: isOnline ? AppTheme.successGreen : AppTheme.errorRed,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: dotColor,
             ),
           ),
         ],

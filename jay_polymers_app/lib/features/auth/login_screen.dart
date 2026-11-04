@@ -4,12 +4,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/auth/auth_provider.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/widgets/app_buttons.dart';
+import '../../shared/widgets/app_card.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -45,14 +46,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         context.go(_roleHome(role));
       }
     } on AuthException catch (e) {
-      print('LOGIN AUTH ERROR: $e');
       if (mounted) {
-        setState(() => _error = e.message == 'Invalid login credentials' 
-            ? 'Invalid email or password. Please try again.' 
+        setState(() => _error = e.message == 'Invalid login credentials'
+            ? 'Invalid email or password. Please try again.'
             : e.message);
       }
     } catch (e) {
-      print('LOGIN ERROR: $e');
       if (mounted) {
         setState(() => _error = 'Invalid email or password. Please try again.');
       }
@@ -76,7 +75,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
     final isLoading = authState.isLoading;
-    final isDesktop = MediaQuery.of(context).size.width > 720;
+    final isDesktop = MediaQuery.of(context).size.width >= 800;
 
     return Scaffold(
       backgroundColor: AppTheme.pageBackground,
@@ -88,168 +87,223 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               flex: 5,
               child: Container(
                 decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [AppTheme.surfaceElevated, AppTheme.surfacePrimary],
+                  color: AppTheme.pageBackground,
+                  border: Border(
+                    right: BorderSide(color: AppTheme.cardBorder, width: 0.5),
                   ),
                 ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                      width: 96,
-                      height: 96,
-                      decoration: BoxDecoration(
-                        color: AppTheme.accentPrimary,
-                        borderRadius: BorderRadius.circular(28),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppTheme.accentPrimary.withOpacity(0.4),
-                            blurRadius: 40,
-                            offset: const Offset(0, 12),
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 32),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              color: AppTheme.accentPrimary,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: const Icon(
+                              Icons.water_drop_rounded,
+                              size: 36,
+                              color: AppTheme.accentText,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          const Text(
+                            'Jay Polymers',
+                            style: TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Order Management & B2B Supply Portal',
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: AppTheme.textSecondary,
+                              height: 1.4,
+                            ),
+                          ),
+                          const SizedBox(height: 36),
+                          _featureItem(
+                            Icons.check_circle_outline_rounded,
+                            'Digital Order Queue',
+                            'Real-time ordering and automatic stock validation',
+                          ),
+                          const SizedBox(height: 18),
+                          _featureItem(
+                            Icons.receipt_long_outlined,
+                            'Instant Invoicing',
+                            'One-click chit and tax invoice generation',
+                          ),
+                          const SizedBox(height: 18),
+                          _featureItem(
+                            Icons.verified_user_outlined,
+                            'Role Based Permissions',
+                            'Tailored workflows for Sales Reps, Accounts, and Admins',
                           ),
                         ],
                       ),
-                      child: const Icon(Icons.plumbing_rounded,
-                          size: 52, color: AppTheme.pageBackground),
                     ),
-                    const SizedBox(height: 32),
-                    Text('Jay Polymers',
-                        style: Theme.of(context).textTheme.displayLarge),
-                    const SizedBox(height: 8),
-                    Text('Order Management System',
-                        style: Theme.of(context).textTheme.bodyLarge),
-                    const SizedBox(height: 48),
-                    _featureTile(Icons.assignment_outlined,
-                        'Digital order taking', 'Replace paper with precision'),
-                    _featureTile(Icons.picture_as_pdf_outlined,
-                        'Instant chit & invoice', 'PDF generation on demand'),
-                    _featureTile(Icons.people_alt_outlined, 'Role-based access',
-                        'Admin · Sales Rep · Accountant'),
-                  ],
-                ),
+                  ),
                 ),
               ),
             ),
 
-          // Right panel — login form
+          // Right panel — login card
           Expanded(
             flex: isDesktop ? 4 : 1,
             child: Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(32),
+                padding: const EdgeInsets.all(24),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!isDesktop) ...[
-                          const Icon(Icons.plumbing_rounded,
-                              size: 48, color: AppTheme.accentPrimary),
-                          const SizedBox(height: 16),
-                          Text('Jay Polymers',
-                              style: Theme.of(context).textTheme.displayMedium,
-                              textAlign: TextAlign.center),
-                          const SizedBox(height: 40),
-                        ],
-                        Text('Welcome back',
-                            style: Theme.of(context).textTheme.titleLarge),
-                        const SizedBox(height: 6),
-                        Text('Sign in to your account',
-                            style: Theme.of(context).textTheme.bodyMedium),
-                        const SizedBox(height: 32),
-
-                        // Email
-                        TextFormField(
-                          controller: _emailCtrl,
-                          keyboardType: TextInputType.emailAddress,
-                          style: const TextStyle(color: AppTheme.textPrimary),
-                          decoration: const InputDecoration(
-                            labelText: 'Email',
-                            prefixIcon:
-                                Icon(Icons.email_outlined, size: 20),
-                          ),
-                          validator: (v) => (v == null || v.isEmpty)
-                              ? 'Enter your email'
-                              : null,
-                        ),
-                        const SizedBox(height: 16),
-
-                        // Password
-                        TextFormField(
-                          controller: _passCtrl,
-                          obscureText: _obscurePassword,
-                          style: const TextStyle(color: AppTheme.textPrimary),
-                          decoration: InputDecoration(
-                            labelText: 'Password',
-                            prefixIcon:
-                                const Icon(Icons.lock_outline, size: 20),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                                size: 20,
-                                color: AppTheme.textSecondary,
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: AppCard(
+                    padding: const EdgeInsets.all(32),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!isDesktop) ...[
+                            Center(
+                              child: Container(
+                                width: 52,
+                                height: 52,
+                                decoration: BoxDecoration(
+                                  color: AppTheme.accentPrimary,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(
+                                  Icons.water_drop_rounded,
+                                  size: 28,
+                                  color: AppTheme.accentText,
+                                ),
                               ),
-                              onPressed: () => setState(
-                                  () => _obscurePassword = !_obscurePassword),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Jay Polymers',
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 24),
+                          ],
+                          const Text(
+                            'Sign In',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
                             ),
                           ),
-                          validator: (v) => (v == null || v.isEmpty)
-                              ? 'Enter your password'
-                              : null,
-                          onFieldSubmitted: (_) => _login(),
-                        ),
-                        const SizedBox(height: 24),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Enter your credentials to access your account',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
 
-                        // Error message
-                        if (_error != null) ...[
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: AppTheme.errorRed.withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                  color: AppTheme.errorRed.withOpacity(0.3)),
+                          // Email
+                          TextFormField(
+                            controller: _emailCtrl,
+                            keyboardType: TextInputType.emailAddress,
+                            style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                            decoration: const InputDecoration(
+                              labelText: 'Email Address',
+                              prefixIcon: Icon(Icons.email_outlined, size: 18),
                             ),
-                            child: Text(
-                              _error!,
-                              style: const TextStyle(
-                                  color: AppTheme.errorRed, fontSize: 13),
-                            ),
+                            validator: (v) => (v == null || v.isEmpty)
+                                ? 'Enter your email'
+                                : null,
                           ),
                           const SizedBox(height: 16),
-                        ],
 
-                        // Login button
-                        SizedBox(
-                          height: 52,
-                          child: ElevatedButton(
-                            onPressed: isLoading ? null : _login,
-                            child: isLoading
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      valueColor: AlwaysStoppedAnimation(
-                                          AppTheme.pageBackground),
-                                    ),
-                                  )
-                                : const Text('Sign In'),
+                          // Password
+                          TextFormField(
+                            controller: _passCtrl,
+                            obscureText: _obscurePassword,
+                            style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                            decoration: InputDecoration(
+                              labelText: 'Password',
+                              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  size: 18,
+                                  color: AppTheme.textSecondary,
+                                ),
+                                onPressed: () => setState(
+                                    () => _obscurePassword = !_obscurePassword),
+                              ),
+                            ),
+                            validator: (v) => (v == null || v.isEmpty)
+                                ? 'Enter your password'
+                                : null,
+                            onFieldSubmitted: (_) => _login(),
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        TextButton(
-                          onPressed: () => context.go(AppRoutes.signup),
-                          child: const Text("Don't have an account? Sign up"),
-                        ),
-                      ],
+                          const SizedBox(height: 20),
+
+                          // Error message
+                          if (_error != null) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEE2E2),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppTheme.errorRed.withValues(alpha: 0.3)),
+                              ),
+                              child: Text(
+                                _error!,
+                                style: const TextStyle(
+                                  color: AppTheme.errorRed,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+
+                          // Login button
+                          AppPrimaryButton(
+                            label: 'Sign In',
+                            isLoading: isLoading,
+                            onPressed: _login,
+                          ),
+                          const SizedBox(height: 16),
+                          Center(
+                            child: TextButton(
+                              onPressed: () => context.go(AppRoutes.signup),
+                              child: const Text(
+                                "Don't have an account? Create one",
+                                style: TextStyle(
+                                  color: AppTheme.accentPrimary,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -261,37 +315,44 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  Widget _featureTile(IconData icon, String title, String subtitle) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 10),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppTheme.accentPrimary.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child:
-                Icon(icon, color: AppTheme.accentPrimary, size: 22),
+  Widget _featureItem(IconData icon, String title, String subtitle) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: AppTheme.accentTint,
+            borderRadius: BorderRadius.circular(8),
           ),
-          const SizedBox(width: 16),
-          Column(
+          child: Icon(icon, color: AppTheme.accentPrimary, size: 18),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title,
-                  style: const TextStyle(
-                      color: AppTheme.textPrimary,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14)),
-              Text(subtitle,
-                  style: const TextStyle(
-                      color: AppTheme.textSecondary, fontSize: 12)),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
             ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

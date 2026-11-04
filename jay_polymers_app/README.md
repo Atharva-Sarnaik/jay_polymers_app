@@ -1,16 +1,42 @@
-# jay_polymers_app
+# 📦 Jay Polymers App (Flutter Frontend)
 
-A new Flutter project.
+This folder contains the cross-platform Flutter application for **Jay Polymers** (supporting Windows Desktop and Android Mobile).
 
-## Getting Started
+For full project documentation, database setup, and architecture details, refer to the [Root README](../README.md).
 
-This project is a starting point for a Flutter application.
+---
 
-A few resources to get you started if this is your first Flutter project:
+## 🚀 Quick Start
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+### 1. Install Dependencies
+```bash
+flutter pub get
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+### 2. Run on Windows Desktop
+```bash
+flutter run -d windows
+```
+
+### 3. Run on Android Mobile
+```bash
+flutter run -d <device_id>
+```
+
+### 4. Build Windows Executable
+```bash
+flutter build windows --debug
+```
+
+### 5. Build Android APK
+```bash
+flutter build apk --release
+```
+
+---
+
+## 🛠️ Key Directories
+
+- `lib/core/` — App theme tokens, router (`go_router`), local Drift database, and Supabase config.
+- `lib/features/` — Role-based screens and logic (`admin`, `rep`, `accountant`, `customer`, `auth`).
+- `lib/shared/` — Reusable widgets (`AppCard`, `AppPrimaryButton`, `AppSecondaryButton`, `AppQtyStepper`, `StatusBadge`, `SyncIndicator`) and data models.

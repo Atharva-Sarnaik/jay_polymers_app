@@ -1,9 +1,14 @@
+// ─────────────────────────────────────────────────────────────
+// catalog_import_screen.dart — Admin: CSV catalog bulk import
+// ─────────────────────────────────────────────────────────────
 import 'dart:convert';
 import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 
 class CatalogImportScreen extends StatefulWidget {
   const CatalogImportScreen({super.key});
@@ -47,7 +52,7 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: isError ? AppTheme.errorRed : AppTheme.successGreen,
+        backgroundColor: isError ? AppTheme.errorRed : AppTheme.statusSuccess,
       ),
     );
   }
@@ -66,7 +71,7 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
       );
 
       if (result == null || result.files.isEmpty) {
-        return; // User canceled
+        return;
       }
 
       setState(() {
@@ -80,13 +85,12 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
       }
 
       final csvString = utf8.decode(bytes);
-      final fields = Csv(lineDelimiter: '\n').decode(csvString);
+      final fields = const CsvDecoder().convert(csvString);
 
       if (fields.isEmpty) {
         throw Exception("CSV is empty");
       }
 
-      // Check header
       final header = fields.first.map((e) => e.toString().trim().toLowerCase()).toList();
       final nameIndex = header.indexOf('product name');
       final mrpIndex = header.indexOf('mrp');
@@ -99,20 +103,16 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
 
       setState(() => _statusMessage = 'Fetching existing catalog data...');
 
-      // Fetch existing series and variants for this brand
       final existingSeries = await _supabase
           .from('series')
           .select('id, name')
           .eq('brand_id', _selectedBrandId!);
-      
+
       final Map<String, String> seriesMap = {
-        for (var s in existingSeries) 
+        for (var s in existingSeries)
           (s['name'] as String).toLowerCase().trim(): s['id'] as String
       };
 
-      // To avoid massive variant loads, we will just fetch all variants for the brand
-      // by joining series. But we can also just fetch variants for the found series.
-      // Since it's a small dataset, it's fine.
       final existingVariants = await _supabase
           .from('variants')
           .select('id, name, series_id')
@@ -128,7 +128,6 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
       int addedSeriesCount = 0;
       List<Map<String, dynamic>> variantsToInsert = [];
 
-      // Skip header (i=1)
       for (int i = 1; i < fields.length; i++) {
         final row = fields[i];
         if (row.isEmpty || row.length <= nameIndex || row[nameIndex].toString().trim().isEmpty) continue;
@@ -141,7 +140,7 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
         } else if (rawMrp is String) {
           mrp = double.tryParse(rawMrp.replaceAll(',', '')) ?? 0.0;
         }
-        
+
         String size = '';
         if (sizeIndex != -1 && row.length > sizeIndex) {
           size = row[sizeIndex].toString().trim();
@@ -150,7 +149,6 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
         final seriesName = row[seriesIndex].toString().trim();
         final seriesKey = seriesName.toLowerCase();
 
-        // 1. Ensure Series Exists
         if (!seriesMap.containsKey(seriesKey)) {
           final res = await _supabase.from('series').insert({
             'brand_id': _selectedBrandId,
@@ -162,13 +160,11 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
 
         final seriesId = seriesMap[seriesKey]!;
 
-        // Determine final variant name (combine size if present and not in name)
         String finalName = productName;
         if (size.isNotEmpty && !finalName.toLowerCase().contains(size.toLowerCase())) {
-           finalName = '$finalName - $size';
+          finalName = '$finalName - $size';
         }
 
-        // 2. Ensure Variant Exists
         final variantKey = '${seriesId}_${finalName.toLowerCase()}';
         if (!existingVariantKeys.contains(variantKey)) {
           variantsToInsert.add({
@@ -183,7 +179,6 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
 
       setState(() => _statusMessage = 'Uploading variants to database...');
 
-      // Batch insert variants in chunks of 100 to avoid timeouts
       for (var i = 0; i < variantsToInsert.length; i += 100) {
         final end = (i + 100 < variantsToInsert.length) ? i + 100 : variantsToInsert.length;
         final batch = variantsToInsert.sublist(i, end);
@@ -191,7 +186,6 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
       }
 
       _showMessage('Import complete! Added $addedSeriesCount series and ${variantsToInsert.length} products.');
-
     } catch (e) {
       _showMessage('Import failed: $e', isError: true);
     } finally {
@@ -206,95 +200,130 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Bulk Import Catalog'),
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
-            child: Card(
-              elevation: 4,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: Padding(
-                padding: const EdgeInsets.all(32.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.upload_file,
-                      size: 64,
-                      color: AppTheme.statusSubmitted,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Import CSV Catalog',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
+      backgroundColor: Colors.transparent,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Bulk Import Catalog',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Import price lists and product catalogs via CSV upload',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: AppCard(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            color: AppTheme.accentTint,
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Select a brand and upload a CSV file containing columns: Product Name, MRP, Size, series',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: AppTheme.textSecondary,
+                          child: const Icon(
+                            Icons.upload_file_rounded,
+                            size: 32,
+                            color: AppTheme.accentPrimary,
                           ),
-                    ),
-                    const SizedBox(height: 32),
-                    if (_brands.isEmpty)
-                      const CircularProgressIndicator()
-                    else
-                      DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(
-                          labelText: 'Select Brand',
-                          border: OutlineInputBorder(),
                         ),
-                        value: _selectedBrandId,
-                        items: _brands.map((b) {
-                          return DropdownMenuItem<String>(
-                            value: b['id'] as String,
-                            child: Text(b['name'] as String),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          setState(() {
-                            _selectedBrandId = val;
-                          });
-                        },
-                      ),
-                    const SizedBox(height: 32),
-                    if (_isLoading)
-                      Column(
-                        children: [
-                          const CircularProgressIndicator(),
+                        const SizedBox(height: 20),
+                        const Text(
+                          'Upload Catalog CSV',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Select the target brand, then upload a CSV with columns: Product Name, MRP, Size, Series.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTheme.textSecondary,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        if (_brands.isEmpty)
+                          const CircularProgressIndicator(color: AppTheme.accentPrimary)
+                        else
+                          DropdownButtonFormField<String>(
+                            decoration: const InputDecoration(
+                              labelText: 'Target Brand',
+                            ),
+                            style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                            dropdownColor: AppTheme.surfacePrimary,
+                            value: _selectedBrandId,
+                            items: _brands.map((b) {
+                              return DropdownMenuItem<String>(
+                                value: b['id'] as String,
+                                child: Text(b['name'] as String),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              setState(() {
+                                _selectedBrandId = val;
+                              });
+                            },
+                          ),
+                        const SizedBox(height: 24),
+                        if (_isLoading) ...[
+                          const CircularProgressIndicator(color: AppTheme.accentPrimary),
                           const SizedBox(height: 16),
                           if (_statusMessage != null)
                             Text(
                               _statusMessage!,
                               style: const TextStyle(
-                                  fontWeight: FontWeight.w500, color: AppTheme.statusSubmitted),
+                                fontWeight: FontWeight.w500,
+                                color: AppTheme.accentPrimary,
+                                fontSize: 13,
+                              ),
                             ),
-                        ],
-                      )
-                    else
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(50),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8)),
-                        ),
-                        onPressed: _importCsv,
-                        icon: const Icon(Icons.file_upload),
-                        label: const Text('Pick CSV File'),
-                      ),
-                  ],
+                        ] else
+                          AppPrimaryButton(
+                            label: 'Select & Upload CSV',
+                            icon: Icons.file_upload_outlined,
+                            width: double.infinity,
+                            onPressed: _importCsv,
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

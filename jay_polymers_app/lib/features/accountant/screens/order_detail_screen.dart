@@ -12,6 +12,8 @@ import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/status_badge.dart';
 import 'order_queue_screen.dart' show repNameProvider;
 
@@ -55,7 +57,6 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       ref.invalidate(orderDetailProvider(widget.orderId));
 
       if (mounted) {
-        // Open PDF for print
         final pdfBytes = await http.get(Uri.parse(chitUrl)).then((r) => r.bodyBytes);
         await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
       }
@@ -73,8 +74,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: orderAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error: $e')),
+        loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
         data: (order) {
           if (order == null) return const Center(child: Text('Order not found'));
           final lineItems = order.lineItems;
@@ -82,140 +83,252 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                child: Row(children: [
-                  IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.go(AppRoutes.accountantQueue)),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Order Detail', style: Theme.of(context).textTheme.displayMedium),
-                    Text(order.invoiceNumber ?? 'Pending invoice', style: Theme.of(context).textTheme.bodyMedium),
-                  ])),
-                  StatusBadge(status: order.status),
-                ]),
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 16, 24, 12),
+                decoration: const BoxDecoration(
+                  color: AppTheme.surfaceElevated,
+                  border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                      onPressed: () => context.go(AppRoutes.accountantQueue),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Order Details',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Order #${order.id.substring(0, 8)}',
+                            style: AppTheme.monoCodeSmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    StatusBadge(status: order.status),
+                  ],
+                ),
               ),
-              const SizedBox(height: 16),
-
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    // Customer card
-                    Card(
-                      child: Padding(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Customer info card
+                      AppCard(
                         padding: const EdgeInsets.all(16),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('Customer', style: Theme.of(context).textTheme.titleSmall),
-                          const SizedBox(height: 8),
-                          Text(order.customerName ?? 'Unknown', style: Theme.of(context).textTheme.titleMedium),
-                          const SizedBox(height: 12),
-                          Text('Sales Rep', style: Theme.of(context).textTheme.titleSmall),
-                          const SizedBox(height: 4),
-                          ref.watch(repNameProvider(order.employeeId)).when(
-                            loading: () => const Text('Loading...'),
-                            error: (_, __) => const Text('Unknown'),
-                            data: (name) => Text(name, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppTheme.accentPrimary)),
-                          ),
-                        ]),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('Customer', style: TextStyle(fontSize: 11, color: AppTheme.textMuted, fontWeight: FontWeight.w600)),
+                                  const SizedBox(height: 4),
+                                  Text(order.customerName ?? 'Unknown', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('Sales Rep', style: TextStyle(fontSize: 11, color: AppTheme.textMuted, fontWeight: FontWeight.w600)),
+                                  const SizedBox(height: 4),
+                                  ref.watch(repNameProvider(order.employeeId)).when(
+                                    loading: () => const Text('Loading...', style: TextStyle(fontSize: 13, color: AppTheme.textMuted)),
+                                    error: (_, __) => const Text('Unknown', style: TextStyle(fontSize: 13)),
+                                    data: (name) => Text(name, style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.accentPrimary, fontSize: 14)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 16),
 
-                    // Line items
-                    Text('Items', style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    ...lineItems.map((item) => Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: Padding(
+                      // Line items list
+                      const Text('Order Items', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textPrimary)),
+                      const SizedBox(height: 8),
+                      ...lineItems.map((item) => AppCard(
+                        margin: const EdgeInsets.only(bottom: 8),
                         padding: const EdgeInsets.all(14),
-                        child: Row(children: [
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text('${item.brandName ?? ''} · ${item.seriesName ?? ''}',
-                                  style: Theme.of(context).textTheme.bodySmall),
-                              Text(item.variantName ?? '', style: Theme.of(context).textTheme.titleMedium),
-                              if (item.hsnCode != null)
-                                Text('HSN: ${item.hsnCode}', style: Theme.of(context).textTheme.bodySmall),
-                              Text('MRP: ${_currencyFmt.format(item.mrpSnapshot)} | Std disc: ${item.stdDiscountRateSnapshot.toStringAsFixed(1)}%',
-                                  style: Theme.of(context).textTheme.bodySmall),
-                              if (item.additionalDiscountRate > 0)
-                                Text('Addl disc: ${item.additionalDiscountRate.toStringAsFixed(1)}%',
-                                    style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 12)),
-                            ]),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${item.brandName ?? ''} · ${item.seriesName ?? ''}',
+                                    style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.variantName ?? '',
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 8,
+                                    children: [
+                                      Text(
+                                        'MRP: ${_currencyFmt.format(item.mrpSnapshot)}',
+                                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                      ),
+                                      Text(
+                                        'Std Disc: ${item.stdDiscountRateSnapshot.toStringAsFixed(1)}%',
+                                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                      ),
+                                      if (item.additionalDiscountRate > 0)
+                                        Text(
+                                          'Addl Disc: ${item.additionalDiscountRate.toStringAsFixed(1)}%',
+                                          style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                                        ),
+                                      if (item.hsnCode != null)
+                                        Text(
+                                          'HSN: ${item.hsnCode}',
+                                          style: AppTheme.monoCodeSmall,
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text('Qty: ${item.qty}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _currencyFmt.format(item.computedLineTotal),
+                                  style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 14),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      )),
+
+                      const SizedBox(height: 16),
+
+                      // Totals Summary Card
+                      Builder(builder: (context) {
+                        final subtotal = lineItems.fold(0.0, (s, i) => s + i.computedLineTotal);
+                        final orderDiscount = order.orderDiscountPct ?? 0;
+                        final grandTotal = subtotal * (1 - orderDiscount / 100);
+
+                        return AppCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Subtotal', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+                                  Text(_currencyFmt.format(subtotal), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
+                                ],
+                              ),
+                              if (orderDiscount > 0) ...[
+                                const SizedBox(height: 6),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text('Order Discount (${orderDiscount.toStringAsFixed(1)}%)', style: const TextStyle(fontSize: 13, color: AppTheme.accentPrimary)),
+                                    Text('- ${_currencyFmt.format(subtotal * orderDiscount / 100)}', style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
+                                  ],
+                                ),
+                              ],
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: Divider(height: 1, color: AppTheme.cardBorder),
+                              ),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Grand Total', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textPrimary)),
+                                  Text(_currencyFmt.format(grandTotal), style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 20)),
+                                ],
+                              ),
+                            ],
                           ),
-                          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                            Text('× ${item.qty}', style: Theme.of(context).textTheme.titleMedium),
-                            Text(_currencyFmt.format(item.computedLineTotal),
-                                style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w600)),
-                          ]),
-                        ]),
-                      ),
-                    )),
+                        );
+                      }),
 
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 20),
 
-                    // Action buttons based on status
-                    if (order.status == 'SUBMITTED') ...[
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: _generatingChit ? null : () => _generateChit(order),
-                          icon: _generatingChit
-                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation(AppTheme.pageBackground)))
-                              : const Icon(Icons.print_outlined),
-                          label: Text(_generatingChit ? 'Generating Chit...' : 'Generate & Print Chit'),
-                          style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                      // Actions
+                      if (order.status == 'SUBMITTED') ...[
+                        AppPrimaryButton(
+                          label: _generatingChit ? 'Generating Chit...' : 'Generate & Print Chit',
+                          icon: Icons.print_outlined,
+                          width: double.infinity,
+                          isLoading: _generatingChit,
+                          onPressed: () => _generateChit(order),
                         ),
-                      ),
-                    ],
+                      ],
 
-                    if (order.chitPdfUrl != null) ...[
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final pdfBytes = await http.get(Uri.parse(order.chitPdfUrl!)).then((r) => r.bodyBytes);
-                          await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
-                        },
-                        icon: const Icon(Icons.print_outlined),
-                        label: const Text('Reprint Chit'),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
+                      if (order.chitPdfUrl != null) ...[
+                        const SizedBox(height: 8),
+                        AppSecondaryButton(
+                          label: 'Reprint Chit',
+                          icon: Icons.print_outlined,
+                          width: double.infinity,
+                          onPressed: () async {
+                            final pdfBytes = await http.get(Uri.parse(order.chitPdfUrl!)).then((r) => r.bodyBytes);
+                            await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+                          },
+                        ),
+                      ],
 
-                    if (order.status == 'CHIT_GENERATED') ...[
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
+                      if (order.status == 'CHIT_GENERATED') ...[
+                        AppPrimaryButton(
+                          label: 'Apply Discount',
+                          icon: Icons.discount_outlined,
+                          width: double.infinity,
                           onPressed: () => context.push(AppRoutes.accountantDiscount.replaceFirst(':orderId', order.id)),
-                          icon: const Icon(Icons.discount_outlined),
-                          label: const Text('Apply Discount'),
-                          style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
                         ),
-                      ),
-                    ],
+                      ],
 
-                    if (order.status == 'DISCOUNTED') ...[
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
+                      if (order.status == 'DISCOUNTED') ...[
+                        AppPrimaryButton(
+                          label: 'Generate Invoice',
+                          icon: Icons.receipt_long_outlined,
+                          width: double.infinity,
                           onPressed: () => context.push(AppRoutes.accountantInvoice.replaceFirst(':orderId', order.id)),
-                          icon: const Icon(Icons.receipt_long_outlined),
-                          label: const Text('Generate Invoice'),
-                          style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
                         ),
-                      ),
-                    ],
+                      ],
 
-                    if (order.invoicePdfUrl != null) ...[
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final pdfBytes = await http.get(Uri.parse(order.invoicePdfUrl!)).then((r) => r.bodyBytes);
-                          await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
-                        },
-                        icon: const Icon(Icons.picture_as_pdf_outlined),
-                        label: const Text('Print / View Invoice'),
-                      ),
+                      if (order.invoicePdfUrl != null) ...[
+                        const SizedBox(height: 8),
+                        AppSecondaryButton(
+                          label: 'Print / View Invoice PDF',
+                          icon: Icons.picture_as_pdf_outlined,
+                          width: double.infinity,
+                          onPressed: () async {
+                            final pdfBytes = await http.get(Uri.parse(order.invoicePdfUrl!)).then((r) => r.bodyBytes);
+                            await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+                          },
+                        ),
+                      ],
                     ],
-                  ]),
+                  ),
                 ),
               ),
             ],

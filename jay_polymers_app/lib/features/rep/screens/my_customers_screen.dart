@@ -9,6 +9,8 @@ import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 import '../providers/cart_provider.dart';
 
 final myCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
@@ -28,46 +30,62 @@ class MyCustomersScreen extends ConsumerWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          Container(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+            ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Expanded(
+                const Expanded(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start, 
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Customers', style: Theme.of(context).textTheme.displayMedium),
-                      Text('Tap a customer to start an order', style: Theme.of(context).textTheme.bodyMedium),
+                      Text(
+                        'Customers',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Select a customer to start taking an order',
+                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
+                AppPrimaryButton(
+                  label: 'Add Customer',
+                  icon: Icons.person_add_rounded,
+                  height: 38,
                   onPressed: () => _showAddCustomerDialog(context, ref),
-                  icon: const Icon(Icons.person_add, size: 18),
-                  label: const Text('Add Customer'),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    backgroundColor: AppTheme.accentPrimary,
-                    foregroundColor: AppTheme.accentText,
-                  ),
                 ),
               ],
             ),
           ),
           Expanded(
             child: customersAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
               data: (customers) => customers.isEmpty
-                  ? Center(child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-                      const Icon(Icons.person_off_outlined, size: 64, color: AppTheme.textMuted),
-                      const SizedBox(height: 16),
-                      Text('No customers available.', style: Theme.of(context).textTheme.titleMedium),
-                      Text('Contact your admin to add customers.', style: Theme.of(context).textTheme.bodyMedium, textAlign: TextAlign.center),
-                    ]))
+                  ? const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.person_off_outlined, size: 56, color: AppTheme.textMuted),
+                          SizedBox(height: 14),
+                          Text('No customers available', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                          SizedBox(height: 4),
+                          Text('Add a new customer to get started.', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                        ],
+                      ),
+                    )
                   : ListView.builder(
                       padding: const EdgeInsets.all(16),
                       itemCount: customers.length,
@@ -100,7 +118,8 @@ class MyCustomersScreen extends ConsumerWidget {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
           backgroundColor: AppTheme.surfacePrimary,
-          title: const Text('Add New Customer', style: TextStyle(color: AppTheme.textPrimary)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          title: const Text('Add New Customer', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
           content: SingleChildScrollView(
             child: Form(
               key: formKey,
@@ -109,27 +128,27 @@ class MyCustomersScreen extends ConsumerWidget {
                 children: [
                   TextFormField(
                     controller: nameCtrl,
-                    style: const TextStyle(color: AppTheme.textPrimary),
+                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
                     decoration: const InputDecoration(labelText: 'Customer / Shop Name *'),
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter customer name' : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: phoneCtrl,
-                    style: const TextStyle(color: AppTheme.textPrimary),
+                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(labelText: 'Phone Number'),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: addressCtrl,
-                    style: const TextStyle(color: AppTheme.textPrimary),
+                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
                     decoration: const InputDecoration(labelText: 'Shipping / Billing Address'),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: gstinCtrl,
-                    style: const TextStyle(color: AppTheme.textPrimary),
+                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
                     decoration: const InputDecoration(labelText: 'GSTIN (Optional)'),
                   ),
                 ],
@@ -137,12 +156,17 @@ class MyCustomersScreen extends ConsumerWidget {
             ),
           ),
           actions: [
-            TextButton(
+            AppSecondaryButton(
+              label: 'Cancel',
+              height: 38,
               onPressed: loading ? null : () => Navigator.pop(dialogCtx),
-              child: const Text('Cancel', style: TextStyle(color: AppTheme.textMuted)),
             ),
-            ElevatedButton(
-              onPressed: loading ? null : () async {
+            const SizedBox(width: 8),
+            AppPrimaryButton(
+              label: 'Create & Order',
+              height: 38,
+              isLoading: loading,
+              onPressed: () async {
                 if (!formKey.currentState!.validate()) return;
                 setState(() => loading = true);
                 try {
@@ -172,10 +196,9 @@ class MyCustomersScreen extends ConsumerWidget {
 
                   final newCust = Customer.fromJson(inserted);
                   ref.invalidate(myCustomersProvider);
-                  
+
                   if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                  
-                  // Start order immediately with new customer
+
                   ref.read(activeCustomerProvider.notifier).state = newCust;
                   ref.read(cartProvider.notifier).clear();
                   if (context.mounted) {
@@ -190,9 +213,6 @@ class MyCustomersScreen extends ConsumerWidget {
                   }
                 }
               },
-              child: loading 
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Create & Order'),
             ),
           ],
         ),
@@ -209,35 +229,44 @@ class _CustomerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(children: [
-            CircleAvatar(
-              radius: 26,
-              backgroundColor: AppTheme.accentPrimary.withOpacity(0.15),
-              child: Text(
-                customer.name.substring(0, 1).toUpperCase(),
-                style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 20),
-              ),
+    return AppCard(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(14),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppTheme.accentTint,
+              borderRadius: BorderRadius.circular(10),
             ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(customer.name, style: Theme.of(context).textTheme.titleMedium),
-                if (customer.phone != null)
-                  Text(customer.phone!, style: Theme.of(context).textTheme.bodySmall),
-                if (customer.address != null)
-                  Text(customer.address!, style: Theme.of(context).textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-              ]),
+            alignment: Alignment.center,
+            child: Text(
+              customer.name.isNotEmpty ? customer.name.substring(0, 1).toUpperCase() : 'C',
+              style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 16),
             ),
-            const Icon(Icons.chevron_right, color: AppTheme.textMuted),
-          ]),
-        ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  customer.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary),
+                ),
+                const SizedBox(height: 3),
+                if (customer.phone != null && customer.phone!.isNotEmpty)
+                  Text(customer.phone!, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                if (customer.address != null && customer.address!.isNotEmpty)
+                  Text(customer.address!, style: const TextStyle(fontSize: 11, color: AppTheme.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+          const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppTheme.textMuted),
+        ],
       ),
     );
   }

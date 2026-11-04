@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// customer_series_catalog_screen.dart — Customer: pick a series within a brand
+// customer_series_catalog_screen.dart — Customer: pick a series
 // ─────────────────────────────────────────────────────────────
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +11,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../rep/providers/cart_provider.dart';
 
 final seriesForBrandCustomerProvider = FutureProvider.autoDispose.family<List<Series>, String>((ref, brandId) async {
@@ -32,102 +33,111 @@ class CustomerSeriesCatalogScreen extends ConsumerWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Row(children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back), 
-                onPressed: () {
-                  if (context.canPop()) context.pop();
-                  else context.go(AppRoutes.customerCatalog);
-                },
-              ),
-              Expanded(child: Text('Select Series', style: Theme.of(context).textTheme.displayMedium)),
-              IconButton(
-                icon: const Icon(Icons.search),
-                onPressed: () => context.push(AppRoutes.customerSearch),
-              ),
-              if (cart.isNotEmpty)
-                bdg.Badge(
-                  badgeContent: Text('${cart.length}', style: const TextStyle(color: AppTheme.accentText, fontSize: 11)),
-                  badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
-                  child: IconButton(
-                    icon: const Icon(Icons.shopping_cart_outlined),
-                    onPressed: () => context.push(AppRoutes.customerCart),
-                  ),
-                )
-              else
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+            ),
+            child: Row(
+              children: [
                 IconButton(
-                  icon: const Icon(Icons.shopping_cart_outlined),
-                  onPressed: () => context.push(AppRoutes.customerCart),
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                  onPressed: () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go(AppRoutes.customerCatalog);
+                    }
+                  },
                 ),
-            ]),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Select Series',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.search_rounded, size: 20, color: AppTheme.textSecondary),
+                  onPressed: () => context.push(AppRoutes.customerSearch),
+                ),
+                if (cart.isNotEmpty)
+                  bdg.Badge(
+                    badgeContent: Text('${cart.length}', style: const TextStyle(color: AppTheme.accentText, fontSize: 11, fontWeight: FontWeight.w600)),
+                    badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
+                    child: IconButton(
+                      icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textPrimary),
+                      onPressed: () => context.push(AppRoutes.customerCart),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
           Expanded(
             child: seriesAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
-              data: (seriesList) => GridView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 220,
-                  childAspectRatio: 0.9,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                ),
-                itemCount: seriesList.length,
-                itemBuilder: (_, i) {
-                  final series = seriesList[i];
-                  return InkWell(
-                    onTap: () => context.push(AppRoutes.customerVariants.replaceFirst(':seriesId', series.id)),
-                    child: Card(
-                      elevation: 2,
-                      shadowColor: Colors.black12,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: ClipRRect(
-                              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                              child: series.heroImageUrl != null
-                                  ? CachedNetworkImage(
-                                      imageUrl: series.heroImageUrl!,
-                                      fit: BoxFit.cover,
-                                      placeholder: (context, url) => Container(
-                                        color: AppTheme.surfaceElevated,
-                                        child: const Center(child: CircularProgressIndicator()),
+              loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              data: (seriesList) => LayoutBuilder(
+                builder: (context, constraints) {
+                  int crossAxisCount = 2;
+                  if (constraints.maxWidth > 1200) {
+                    crossAxisCount = 5;
+                  } else if (constraints.maxWidth > 900) {
+                    crossAxisCount = 4;
+                  } else if (constraints.maxWidth > 600) {
+                    crossAxisCount = 3;
+                  }
+
+                  return GridView.builder(
+                    padding: const EdgeInsets.all(16),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      crossAxisSpacing: 14,
+                      mainAxisSpacing: 14,
+                      childAspectRatio: 0.85,
+                    ),
+                    itemCount: seriesList.length,
+                    itemBuilder: (_, i) {
+                      final series = seriesList[i];
+                      return AppCard(
+                        padding: EdgeInsets.zero,
+                        onTap: () => context.push(AppRoutes.customerVariants.replaceFirst(':seriesId', series.id)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Container(
+                                color: AppTheme.pageBackground,
+                                child: series.heroImageUrl != null
+                                    ? CachedNetworkImage(
+                                        imageUrl: series.heroImageUrl!,
+                                        fit: BoxFit.cover,
+                                        placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
+                                      )
+                                    : const Center(
+                                        child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
                                       ),
-                                      errorWidget: (context, url, error) => Container(
-                                        color: AppTheme.surfaceElevated,
-                                        child: const Icon(Icons.image_not_supported, color: AppTheme.textMuted),
-                                      ),
-                                    )
-                                  : Container(
-                                      color: AppTheme.surfaceElevated,
-                                      child: const Icon(Icons.image_not_supported, color: AppTheme.textMuted),
-                                    ),
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            flex: 1,
-                            child: Container(
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            Padding(
+                              padding: const EdgeInsets.all(10),
                               child: Text(
                                 series.name,
-                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                                textAlign: TextAlign.center,
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
+                          ],
+                        ),
+                      );
+                    },
                   );
                 },
               ),

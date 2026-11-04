@@ -12,6 +12,8 @@ import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/router/app_router.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 
 // ── Provider ─────────────────────────────────────────────────
 
@@ -28,6 +30,7 @@ class BrandListScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final brandsAsync = ref.watch(brandsProvider);
+    final isDesktop = MediaQuery.of(context).size.width >= 800;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -36,14 +39,18 @@ class BrandListScreen extends ConsumerWidget {
         children: [
           _Header(
             title: 'Brands',
-            subtitle: 'Manage your product brands',
+            subtitle: 'Manage your product catalog brands',
             onAdd: () => _showBrandDialog(context, ref),
             onSearch: () => context.push(AppRoutes.adminSearch),
           ),
           Expanded(
             child: brandsAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(
+                child: CircularProgressIndicator(color: AppTheme.accentPrimary),
+              ),
+              error: (e, _) => Center(
+                child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed)),
+              ),
               data: (brands) => brands.isEmpty
                   ? _EmptyState(
                       icon: Icons.category_outlined,
@@ -51,26 +58,47 @@ class BrandListScreen extends ConsumerWidget {
                       action: 'Add Brand',
                       onAction: () => _showBrandDialog(context, ref),
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: brands.length,
-                      itemBuilder: (_, i) => _BrandCard(
-                        brand: brands[i],
-                        onEdit: () => _showBrandDialog(context, ref, brand: brands[i]),
-                        onDelete: () => _deleteBrand(context, ref, brands[i].id),
-                        onTapSeries: () => context.push(
-                          AppRoutes.adminSeries.replaceFirst(':brandId', brands[i].id),
+                  : isDesktop
+                      ? GridView.builder(
+                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 380,
+                            childAspectRatio: 2.6,
+                            crossAxisSpacing: 14,
+                            mainAxisSpacing: 14,
+                          ),
+                          itemCount: brands.length,
+                          itemBuilder: (_, i) => _BrandCard(
+                            brand: brands[i],
+                            onEdit: () => _showBrandDialog(context, ref, brand: brands[i]),
+                            onDelete: () => _deleteBrand(context, ref, brands[i].id),
+                            onTapSeries: () => context.push(
+                              AppRoutes.adminSeries.replaceFirst(':brandId', brands[i].id),
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: brands.length,
+                          itemBuilder: (_, i) => _BrandCard(
+                            brand: brands[i],
+                            onEdit: () => _showBrandDialog(context, ref, brand: brands[i]),
+                            onDelete: () => _deleteBrand(context, ref, brands[i].id),
+                            onTapSeries: () => context.push(
+                              AppRoutes.adminSeries.replaceFirst(':brandId', brands[i].id),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
             ),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showBrandDialog(context, ref),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Brand'),
+        backgroundColor: AppTheme.accentPrimary,
+        foregroundColor: AppTheme.accentText,
+        icon: const Icon(Icons.add_rounded, size: 20),
+        label: const Text('Add Brand', style: TextStyle(fontWeight: FontWeight.w600)),
       ),
     );
   }
@@ -87,13 +115,24 @@ class BrandListScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surfacePrimary,
-        title: const Text('Delete Brand'),
-        content: const Text('This will also delete all associated series and variants. Continue?'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: const Text('Delete Brand', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+        content: const Text(
+          'This will permanently delete this brand and all its associated series and variants. Continue?',
+          style: TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.4),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondary)),
+          ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.errorRed,
+              foregroundColor: Colors.white,
+              elevation: 0,
+            ),
             child: const Text('Delete'),
           ),
         ],
@@ -114,55 +153,72 @@ class _BrandCard extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onTapSeries;
 
-  const _BrandCard({required this.brand, required this.onEdit, required this.onDelete, required this.onTapSeries});
+  const _BrandCard({
+    required this.brand,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onTapSeries,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        onTap: onTapSeries,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              // Logo
-              Container(
-                width: 56, height: 56,
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceHover,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: brand.logoUrl != null
-                    ? ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.network(brand.logoUrl!, fit: BoxFit.cover),
-                      )
-                    : const Icon(Icons.category_outlined, color: AppTheme.textMuted, size: 28),
-              ),
-              const SizedBox(width: 16),
-              // Name
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(brand.name, style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 2),
-                    Text('Tap to manage series →', style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
-              ),
-              // Actions
-              IconButton(icon: const Icon(Icons.edit_outlined, size: 20), onPressed: onEdit, tooltip: 'Edit'),
-              IconButton(
-                icon: const Icon(Icons.delete_outline, size: 20, color: AppTheme.errorRed),
-                onPressed: onDelete,
-                tooltip: 'Delete',
-              ),
-            ],
+    return AppCard(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(14),
+      onTap: onTapSeries,
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppTheme.pageBackground,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppTheme.cardBorder, width: 0.5),
+            ),
+            child: brand.logoUrl != null
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(brand.logoUrl!, fit: BoxFit.cover),
+                  )
+                : const Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 24),
           ),
-        ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  brand.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  'Manage series & products →',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.textSecondary),
+            onPressed: onEdit,
+            tooltip: 'Edit',
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppTheme.errorRed),
+            onPressed: onDelete,
+            tooltip: 'Delete',
+          ),
+        ],
       ),
     );
   }
@@ -235,45 +291,56 @@ class _BrandDialogState extends State<_BrandDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: AppTheme.surfacePrimary,
-      title: Text(widget.brand == null ? 'Add Brand' : 'Edit Brand'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      title: Text(
+        widget.brand == null ? 'Add Brand' : 'Edit Brand',
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+      ),
       content: SizedBox(
         width: 360,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Logo picker
             GestureDetector(
               onTap: _pickLogo,
               child: Container(
-                width: 80, height: 80,
+                width: 72,
+                height: 72,
                 decoration: BoxDecoration(
-                  color: AppTheme.surfaceHover,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppTheme.divider),
+                  color: AppTheme.pageBackground,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.cardBorder, width: 0.5),
                 ),
                 child: _pickedLogo != null
-                    ? ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.file(_pickedLogo!, fit: BoxFit.cover))
+                    ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(_pickedLogo!, fit: BoxFit.cover))
                     : _logoUrl != null
-                        ? ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.network(_logoUrl!, fit: BoxFit.cover))
-                        : const Icon(Icons.add_photo_alternate_outlined, color: AppTheme.textMuted, size: 32),
+                        ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(_logoUrl!, fit: BoxFit.cover))
+                        : const Icon(Icons.add_photo_alternate_outlined, color: AppTheme.textMuted, size: 28),
               ),
             ),
-            const SizedBox(height: 4),
-            Text('Tap to upload logo', style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 6),
+            const Text('Tap to upload brand logo', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
             const SizedBox(height: 20),
             TextField(
               controller: _nameCtrl,
-              style: const TextStyle(color: AppTheme.textPrimary),
-              decoration: const InputDecoration(labelText: 'Brand Name'),
+              style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+              decoration: const InputDecoration(labelText: 'Brand Name *'),
             ),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        ElevatedButton(
-          onPressed: _loading ? null : _save,
-          child: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Save'),
+        AppSecondaryButton(
+          label: 'Cancel',
+          height: 38,
+          onPressed: () => Navigator.pop(context),
+        ),
+        const SizedBox(width: 8),
+        AppPrimaryButton(
+          label: 'Save',
+          height: 38,
+          isLoading: _loading,
+          onPressed: _save,
         ),
       ],
     );
@@ -293,18 +360,37 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+      decoration: const BoxDecoration(
+        color: AppTheme.surfaceElevated,
+        border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+      ),
       child: Row(
         children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: Theme.of(context).textTheme.displayMedium),
-              const SizedBox(height: 4),
-              Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              ),
             ]),
           ),
           if (onSearch != null)
-            IconButton(icon: const Icon(Icons.search), onPressed: onSearch!),
+            IconButton(
+              icon: const Icon(Icons.search_rounded, size: 20, color: AppTheme.textSecondary),
+              onPressed: onSearch!,
+              tooltip: 'Search catalog',
+            ),
         ],
       ),
     );
@@ -323,11 +409,11 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(icon, size: 64, color: AppTheme.textMuted),
+        Icon(icon, size: 56, color: AppTheme.textMuted),
+        const SizedBox(height: 14),
+        Text(message, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
         const SizedBox(height: 16),
-        Text(message, style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 16),
-        ElevatedButton.icon(onPressed: onAction, icon: const Icon(Icons.add), label: Text(action)),
+        AppPrimaryButton(label: action, icon: Icons.add, onPressed: onAction),
       ]),
     );
   }

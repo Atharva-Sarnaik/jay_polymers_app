@@ -8,10 +8,10 @@ import 'package:go_router/go_router.dart';
 import 'package:badges/badges.dart' as bdg;
 
 import '../../../core/router/app_router.dart';
-import '../../../core/auth/auth_provider.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../providers/cart_provider.dart';
 
 final seriesForBrandRepProvider = FutureProvider.autoDispose.family<List<Series>, String>((ref, brandId) async {
@@ -34,68 +34,93 @@ class SeriesCatalogScreen extends ConsumerWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Row(children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back), 
-                onPressed: () {
-                  context.go(AppRoutes.repBrandCatalog.replaceFirst(':customerId', customerId));
-                },
-              ),
-              Expanded(child: Text('Select Series', style: Theme.of(context).textTheme.displayMedium)),
-              if (cart.isNotEmpty)
-                bdg.Badge(
-                  badgeContent: Text('${cart.length}', style: const TextStyle(color: AppTheme.accentText, fontSize: 11)),
-                  badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
-                  child: IconButton(
-                    icon: const Icon(Icons.shopping_cart_outlined),
-                    onPressed: () => context.push(AppRoutes.repCart.replaceFirst(':customerId', customerId)),
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                  onPressed: () {
+                    context.go(AppRoutes.repBrandCatalog.replaceFirst(':customerId', customerId));
+                  },
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Select Series',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                      letterSpacing: -0.3,
+                    ),
                   ),
                 ),
-            ]),
+                if (cart.isNotEmpty)
+                  bdg.Badge(
+                    badgeContent: Text('${cart.length}', style: const TextStyle(color: AppTheme.accentText, fontSize: 11, fontWeight: FontWeight.w600)),
+                    badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
+                    child: IconButton(
+                      icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textPrimary),
+                      onPressed: () => context.push(AppRoutes.repCart.replaceFirst(':customerId', customerId)),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
           Expanded(
             child: seriesAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
               data: (seriesList) => GridView.builder(
                 padding: const EdgeInsets.all(16),
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 200,
-                  childAspectRatio: 0.8,
+                  maxCrossAxisExtent: 220,
+                  childAspectRatio: 0.85,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
                 ),
                 itemCount: seriesList.length,
                 itemBuilder: (_, i) {
                   final s = seriesList[i];
-                  return Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => context.push(
-                        AppRoutes.repVariantCatalog
-                            .replaceFirst(':customerId', customerId)
-                            .replaceFirst(':seriesId', s.id),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
+                  return AppCard(
+                    padding: EdgeInsets.zero,
+                    onTap: () => context.push(
+                      AppRoutes.repVariantCatalog
+                          .replaceFirst(':customerId', customerId)
+                          .replaceFirst(':seriesId', s.id),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: Container(
+                            color: AppTheme.pageBackground,
                             child: s.heroImageUrl != null
-                                ? CachedNetworkImage(imageUrl: s.heroImageUrl!, fit: BoxFit.cover)
-                                : Container(
-                                    color: AppTheme.surfaceHover,
-                                    child: const Icon(Icons.image_outlined, color: AppTheme.textMuted, size: 40),
+                                ? CachedNetworkImage(
+                                    imageUrl: s.heroImageUrl!,
+                                    fit: BoxFit.cover,
+                                    placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
+                                  )
+                                : const Center(
+                                    child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
                                   ),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Text(s.name, style: Theme.of(context).textTheme.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Text(
+                            s.name,
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   );
                 },

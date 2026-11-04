@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // apply_discount_screen.dart — Accountant: set discounts
-// Supports BOTH flat order % and per-line-item %
+// Supports flat order % and per-line-item %
 // ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +11,8 @@ import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 import 'order_detail_screen.dart';
 
 class ApplyDiscountScreen extends ConsumerStatefulWidget {
@@ -22,7 +24,7 @@ class ApplyDiscountScreen extends ConsumerStatefulWidget {
 }
 
 class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
-  bool _useOrderFlat = true; // toggle: flat vs per-line-item
+  bool _useOrderFlat = true;
   final _flatRateCtrl = TextEditingController();
   final Map<String, TextEditingController> _lineCtrlMap = {};
   bool _saving = false;
@@ -31,7 +33,9 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
   @override
   void dispose() {
     _flatRateCtrl.dispose();
-    for (final c in _lineCtrlMap.values) c.dispose();
+    for (final c in _lineCtrlMap.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -62,7 +66,6 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
           'discounted_at': DateTime.now().toIso8601String(),
         }).eq('id', widget.orderId);
       } else {
-        // Per-line item
         for (final item in order.lineItems) {
           final rate = double.tryParse(_lineCtrlMap[item.id]?.text ?? '') ?? 0;
           await supabase.from('order_line_items')
@@ -77,7 +80,7 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Discounts saved'), backgroundColor: AppTheme.successGreen),
+          const SnackBar(content: Text('Discounts saved'), backgroundColor: AppTheme.statusSuccess),
         );
         context.go(AppRoutes.accountantQueue);
       }
@@ -95,12 +98,11 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: orderAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error: $e')),
+        loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
         data: (order) {
           if (order == null) return const Center(child: Text('Order not found'));
 
-          // Init line item controllers once
           for (final item in order.lineItems) {
             _lineCtrlMap.putIfAbsent(item.id, () => TextEditingController(text: item.additionalDiscountRate > 0 ? item.additionalDiscountRate.toString() : ''));
           }
@@ -108,25 +110,57 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                child: Row(children: [
-                  IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.pop(context)),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Apply Discount', style: Theme.of(context).textTheme.displayMedium),
-                    Text(order.customerName ?? '', style: Theme.of(context).textTheme.bodyMedium),
-                  ])),
-                ]),
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 16, 24, 12),
+                decoration: const BoxDecoration(
+                  color: AppTheme.surfaceElevated,
+                  border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Apply Discount',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            order.customerName ?? '',
+                            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
 
-              // Mode toggle
+              // Mode toggle tabs
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Row(children: [
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceElevated,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppTheme.cardBorder, width: 0.5),
+                  ),
+                  child: Row(
+                    children: [
                       Expanded(
                         child: _ModeBtn(
                           label: 'Flat Order %',
@@ -138,12 +172,12 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                       Expanded(
                         child: _ModeBtn(
                           label: 'Per Line Item',
-                          icon: Icons.list_alt_outlined,
+                          icon: Icons.list_alt_rounded,
                           selected: !_useOrderFlat,
                           onTap: () => setState(() => _useOrderFlat = false),
                         ),
                       ),
-                    ]),
+                    ],
                   ),
                 ),
               ),
@@ -151,47 +185,61 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
 
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (_useOrderFlat) ...[
-                        // Flat rate input
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text('Additional Flat Discount', style: Theme.of(context).textTheme.titleMedium),
-                              Text('Applied to entire order subtotal after standard discount.', style: Theme.of(context).textTheme.bodySmall),
-                              const SizedBox(height: 12),
+                        AppCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Additional Flat Discount', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
+                              const SizedBox(height: 2),
+                              const Text('Applied across entire order after standard brand discount.', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                              const SizedBox(height: 14),
                               TextField(
                                 controller: _flatRateCtrl,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                style: const TextStyle(color: AppTheme.textPrimary, fontSize: 28, fontWeight: FontWeight.w700),
+                                style: const TextStyle(color: AppTheme.textPrimary, fontSize: 24, fontWeight: FontWeight.w700),
                                 decoration: const InputDecoration(
                                   labelText: 'Discount %',
                                   suffixText: '%',
                                 ),
-                                onChanged: (_) => setState(() {}),
+                                onChanged: (val) {
+                                  final d = double.tryParse(val) ?? 0;
+                                  if (d > 100) {
+                                    _flatRateCtrl.text = '100';
+                                  } else if (d < 0) {
+                                    _flatRateCtrl.text = '0';
+                                  }
+                                  setState(() {});
+                                },
                               ),
-                            ]),
+                            ],
                           ),
                         ),
                       ] else ...[
-                        // Per-line-item inputs
-                        Text('Per Line Item Discount', style: Theme.of(context).textTheme.titleMedium),
+                        const Text('Per Line Item Discount', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
                         const SizedBox(height: 8),
-                        ...order.lineItems.map((item) => Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Row(children: [
+                        ...order.lineItems.map((item) => AppCard(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
                               Expanded(
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text(item.variantName ?? '', style: Theme.of(context).textTheme.titleSmall),
-                                  Text('MRP: ${_currencyFmt.format(item.mrpSnapshot)} × ${item.qty}  |  Std: ${item.stdDiscountRateSnapshot.toStringAsFixed(1)}%',
-                                      style: Theme.of(context).textTheme.bodySmall),
-                                ]),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(item.variantName ?? '', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'MRP: ${_currencyFmt.format(item.mrpSnapshot)} × ${item.qty} (Std: ${item.stdDiscountRateSnapshot.toStringAsFixed(1)}%)',
+                                      style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                                    ),
+                                  ],
+                                ),
                               ),
                               SizedBox(
                                 width: 80,
@@ -199,42 +247,48 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                                   controller: _lineCtrlMap[item.id],
                                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w600),
-                                  decoration: const InputDecoration(labelText: '%', isDense: true),
-                                  onChanged: (_) => setState(() {}),
+                                  style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
+                                  decoration: const InputDecoration(labelText: 'Addl %', isDense: true),
+                                  onChanged: (val) {
+                                    final d = double.tryParse(val) ?? 0;
+                                    if (d > 100) {
+                                      _lineCtrlMap[item.id]!.text = '100';
+                                    } else if (d < 0) {
+                                      _lineCtrlMap[item.id]!.text = '0';
+                                    }
+                                    setState(() {});
+                                  },
                                 ),
                               ),
-                            ]),
+                            ],
                           ),
                         )),
                       ],
 
-                      // Total preview
                       const SizedBox(height: 12),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                            Text('Estimated Total', style: Theme.of(context).textTheme.titleMedium),
+                      AppCard(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Estimated Order Total', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
                             Text(
                               _currencyFmt.format(_computeFinalTotal(order)),
-                              style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 22),
+                              style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 18),
                             ),
-                          ]),
+                          ],
                         ),
                       ),
 
                       const SizedBox(height: 16),
-                      SizedBox(
+                      AppPrimaryButton(
+                        label: 'Save Discounts & Mark Ready',
                         width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton(
-                          onPressed: _saving ? null : () => _save(order),
-                          child: _saving
-                              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, valueColor: AlwaysStoppedAnimation(AppTheme.pageBackground)))
-                              : const Text('Save Discounts & Mark Ready'),
-                        ),
+                        height: 48,
+                        isLoading: _saving,
+                        onPressed: () => _save(order),
                       ),
+                      const SizedBox(height: 24),
                     ],
                   ),
                 ),
@@ -260,21 +314,27 @@ class _ModeBtn extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           color: selected ? AppTheme.accentPrimary : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
         ),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, size: 18, color: selected ? AppTheme.pageBackground : AppTheme.textSecondary),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(
-            color: selected ? AppTheme.pageBackground : AppTheme.textSecondary,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
-            fontSize: 13,
-          )),
-        ]),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: selected ? AppTheme.accentText : AppTheme.textSecondary),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? AppTheme.accentText : AppTheme.textSecondary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

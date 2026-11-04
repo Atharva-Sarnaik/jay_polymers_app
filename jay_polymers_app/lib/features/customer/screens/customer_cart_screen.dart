@@ -11,6 +11,8 @@ import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 import '../../rep/providers/cart_provider.dart';
 import '../providers/customer_provider.dart';
 
@@ -117,12 +119,13 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
             child: Row(children: [
               IconButton(
-                icon: const Icon(Icons.arrow_back), 
+                icon: const Icon(Icons.arrow_back, color: AppTheme.textPrimary), 
                 onPressed: () {
                   if (context.canPop()) context.pop();
                   else context.go(AppRoutes.customerCatalog);
                 }
               ),
+              const SizedBox(width: 8),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Review Order', style: Theme.of(context).textTheme.displayMedium),
               ])),
@@ -136,12 +139,11 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
                 const Icon(Icons.shopping_cart_outlined, size: 64, color: AppTheme.textMuted),
                 const SizedBox(height: 16),
                 Text('Your cart is empty', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                ElevatedButton(
-                  onPressed: () {
-                    context.go(AppRoutes.customerCatalog);
-                  },
-                  child: const Text('Browse Catalog'),
+                const SizedBox(height: 16),
+                AppPrimaryButton(
+                  label: 'Browse Catalog',
+                  icon: Icons.storefront_outlined,
+                  onPressed: () => context.go(AppRoutes.customerCatalog),
                 ),
               ])),
             )
@@ -152,30 +154,46 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
                 itemCount: cart.length,
                 itemBuilder: (_, i) {
                   final item = cart[i];
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: AppCard(
                       child: Row(children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(item.variant.name, style: Theme.of(context).textTheme.titleMedium),
                             const SizedBox(height: 4),
-                            Text('MRP: ${_currencyFmt.format(item.variant.mrp)} × ${item.qty}',
-                                style: Theme.of(context).textTheme.bodySmall),
+                            RichText(
+                              text: TextSpan(
+                                style: Theme.of(context).textTheme.bodySmall,
+                                children: [
+                                  const TextSpan(text: 'MRP: '),
+                                  TextSpan(text: _currencyFmt.format(item.variant.mrp), style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                                  TextSpan(text: ' × ${item.qty}'),
+                                ],
+                              ),
+                            ),
                             if (item.variant.currentDiscountRate > 0)
-                              Text('After ${item.variant.currentDiscountRate.toStringAsFixed(0)}% std discount: ${_currencyFmt.format(item.variant.discountedMrp * item.qty)}',
-                                  style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2.0),
+                                child: Text('After ${item.variant.currentDiscountRate.toStringAsFixed(0)}% std discount: ${_currencyFmt.format(item.variant.discountedMrp * item.qty)}',
+                                    style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
+                              ),
                           ]),
                         ),
-                        // Qty stepper inline
-                        _MiniStepper(
-                          qty: item.qty,
-                          onDecrement: () => ref.read(cartProvider.notifier).setQty(item.variant.id, item.qty - 1),
-                          onIncrement: () => ref.read(cartProvider.notifier).addItem(item.variant),
+                        const SizedBox(width: 8),
+                        AppQtyStepper(
+                          value: item.qty,
+                          onChanged: (val) {
+                            if (val <= 0) {
+                              ref.read(cartProvider.notifier).removeItem(item.variant.id);
+                            } else {
+                              ref.read(cartProvider.notifier).setQty(item.variant.id, val);
+                            }
+                          },
                         ),
+                        const SizedBox(width: 4),
                         IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.errorRed),
+                          icon: const Icon(Icons.delete_outline, size: 20, color: AppTheme.errorRed),
                           onPressed: () => ref.read(cartProvider.notifier).removeItem(item.variant.id),
                         ),
                       ]),
@@ -185,66 +203,37 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
               ),
             ),
 
-            // Order summary
-            Container(
-              margin: const EdgeInsets.all(16),
+            // Order summary card
+            Padding(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppTheme.surfacePrimary,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.divider),
-              ),
-              child: Column(children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text('Total MRP', style: Theme.of(context).textTheme.bodyMedium),
-                  Text(_currencyFmt.format(totalMrp), style: Theme.of(context).textTheme.bodyMedium),
-                ]),
-                if (totalDiscounted < totalMrp) ...[
-                  const SizedBox(height: 4),
+              child: AppCard(
+                child: Column(children: [
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text('After Std Discount', style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w600)),
-                    Text(_currencyFmt.format(totalDiscounted), style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 18)),
+                    Text('Total MRP', style: Theme.of(context).textTheme.bodyMedium),
+                    Text(_currencyFmt.format(totalMrp), style: Theme.of(context).textTheme.bodyMedium),
                   ]),
-                ],
-                const Divider(height: 20),
-                const Text('* Final price set by accountant', style: TextStyle(color: AppTheme.textMuted, fontSize: 11)),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: ElevatedButton(
+                  if (totalDiscounted < totalMrp) ...[
+                    const SizedBox(height: 6),
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Text('After Std Discount', style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w600)),
+                      Text(_currencyFmt.format(totalDiscounted), style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 18)),
+                    ]),
+                  ],
+                  const Divider(height: 24),
+                  const Text('* Final price will be reviewed and finalized by the accountant', style: TextStyle(color: AppTheme.textMuted, fontSize: 11)),
+                  const SizedBox(height: 14),
+                  AppPrimaryButton(
+                    label: 'Submit Order',
+                    icon: Icons.send_outlined,
+                    isLoading: _submitting,
                     onPressed: _submitting ? null : _submitOrder,
-                    child: _submitting
-                        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, valueColor: AlwaysStoppedAnimation(AppTheme.pageBackground)))
-                        : const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Icon(Icons.send_outlined),
-                            SizedBox(width: 8),
-                            Text('Submit Order'),
-                          ]),
                   ),
-                ),
-              ]),
+                ]),
+              ),
             ),
           ],
         ],
       ),
     );
-  }
-}
-
-class _MiniStepper extends StatelessWidget {
-  final int qty;
-  final VoidCallback onDecrement;
-  final VoidCallback onIncrement;
-
-  const _MiniStepper({required this.qty, required this.onDecrement, required this.onIncrement});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      IconButton(icon: const Icon(Icons.remove_circle_outline, size: 22, color: AppTheme.textSecondary), onPressed: onDecrement),
-      Text('$qty', style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w700, fontSize: 16)),
-      IconButton(icon: const Icon(Icons.add_circle_outline, size: 22, color: AppTheme.accentPrimary), onPressed: onIncrement),
-    ]);
   }
 }

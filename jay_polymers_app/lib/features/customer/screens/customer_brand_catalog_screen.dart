@@ -11,6 +11,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../rep/providers/cart_provider.dart';
 
 final brandsForCustomerProvider = FutureProvider.autoDispose<List<Brand>>((ref) async {
@@ -32,41 +33,53 @@ class CustomerBrandCatalogScreen extends ConsumerWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Browse Catalog', style: Theme.of(context).textTheme.displayMedium),
-              ])),
-              IconButton(
-                icon: const Icon(Icons.search),
-                onPressed: () => context.push(AppRoutes.customerSearch),
-              ),
-              if (cart.isNotEmpty)
-                bdg.Badge(
-                  badgeContent: Text('${cart.length}', style: const TextStyle(color: AppTheme.accentText, fontSize: 11)),
-                  badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
-                  child: IconButton(
-                    icon: const Icon(Icons.shopping_cart_outlined),
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Product Catalog',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.search_rounded, size: 20, color: AppTheme.textSecondary),
+                  onPressed: () => context.push(AppRoutes.customerSearch),
+                ),
+                if (cart.isNotEmpty)
+                  bdg.Badge(
+                    badgeContent: Text('${cart.length}', style: const TextStyle(color: AppTheme.accentText, fontSize: 11, fontWeight: FontWeight.w600)),
+                    badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
+                    child: IconButton(
+                      icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textPrimary),
+                      onPressed: () => context.push(AppRoutes.customerCart),
+                    ),
+                  )
+                else
+                  IconButton(
+                    icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textSecondary),
                     onPressed: () => context.push(AppRoutes.customerCart),
                   ),
-                )
-              else
-                IconButton(
-                  icon: const Icon(Icons.shopping_cart_outlined),
-                  onPressed: () => context.push(AppRoutes.customerCart),
-                ),
-            ]),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
           Expanded(
             child: brandsAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
               data: (brands) => LayoutBuilder(
                 builder: (context, constraints) {
-                  // Determine number of columns based on available width
-                  int crossAxisCount = 2; // mobile default
+                  int crossAxisCount = 2;
                   if (constraints.maxWidth > 1200) {
                     crossAxisCount = 5;
                   } else if (constraints.maxWidth > 900) {
@@ -76,64 +89,55 @@ class CustomerBrandCatalogScreen extends ConsumerWidget {
                   }
 
                   return GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                    padding: const EdgeInsets.all(16),
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: crossAxisCount,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
-                      childAspectRatio: 0.85,
+                      crossAxisSpacing: 14,
+                      mainAxisSpacing: 14,
+                      childAspectRatio: 0.9,
                     ),
                     itemCount: brands.length,
                     itemBuilder: (context, index) {
                       final brand = brands[index];
-                      return InkWell(
+                      return AppCard(
+                        padding: EdgeInsets.zero,
                         onTap: () => context.push(AppRoutes.customerSeries.replaceFirst(':brandId', brand.id)),
-                        child: Card(
-                          elevation: 2,
-                          shadowColor: Colors.black12,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                flex: 3,
-                                child: ClipRRect(
-                                  borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                                  child: brand.logoUrl != null
-                                      ? CachedNetworkImage(
-                                          imageUrl: brand.logoUrl!,
-                                          fit: BoxFit.contain,
-                                          placeholder: (context, url) => Container(
-                                            color: AppTheme.surfaceElevated,
-                                            child: const Center(child: CircularProgressIndicator()),
-                                          ),
-                                          errorWidget: (context, url, error) => Container(
-                                            color: AppTheme.surfaceElevated,
-                                            child: const Icon(Icons.image_not_supported, color: AppTheme.textMuted),
-                                          ),
-                                        )
-                                      : Container(
-                                          color: AppTheme.surfaceElevated,
-                                          child: const Icon(Icons.image_not_supported, color: AppTheme.textMuted),
-                                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: brand.logoUrl != null
+                                    ? CachedNetworkImage(
+                                        imageUrl: brand.logoUrl!,
+                                        fit: BoxFit.contain,
+                                        placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
+                                      )
+                                    : const Center(
+                                        child: Icon(Icons.water_damage_outlined, color: AppTheme.accentPrimary, size: 40),
+                                      ),
+                              ),
+                            ),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                              decoration: const BoxDecoration(
+                                color: AppTheme.pageBackground,
+                                borderRadius: BorderRadius.only(
+                                  bottomLeft: Radius.circular(12),
+                                  bottomRight: Radius.circular(12),
                                 ),
                               ),
-                              Expanded(
-                                flex: 1,
-                                child: Container(
-                                  alignment: Alignment.center,
-                                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                                  child: Text(
-                                    brand.name,
-                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
+                              child: Text(
+                                brand.name,
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       );
                     },

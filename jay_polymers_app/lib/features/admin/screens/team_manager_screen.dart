@@ -1,10 +1,15 @@
+// ─────────────────────────────────────────────────────────────
+// team_manager_screen.dart — Admin: manage team & staff requests
+// ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/status_badge.dart';
 
-// Employee = profile with role = 'employee' or 'accountant'
 class EmployeeProfile {
   final String id;
   final String fullName;
@@ -17,19 +22,16 @@ class EmployeeProfile {
       );
 }
 
-// 1. Active Sales Reps
 final repsProvider = FutureProvider.autoDispose<List<EmployeeProfile>>((ref) async {
   final data = await supabase.from('profiles').select().eq('role', 'employee').eq('is_active', true).order('full_name');
   return (data as List).map((j) => EmployeeProfile.fromJson(j)).toList();
 });
 
-// 2. Active Accountants
 final accountantsProvider = FutureProvider.autoDispose<List<EmployeeProfile>>((ref) async {
   final data = await supabase.from('profiles').select().eq('role', 'accountant').eq('is_active', true).order('full_name');
   return (data as List).map((j) => EmployeeProfile.fromJson(j)).toList();
 });
 
-// 3. Pending Requests
 final pendingEmployeesProvider = FutureProvider.autoDispose<List<EmployeeProfile>>((ref) async {
   final data = await supabase.from('profiles').select().eq('is_active', false).order('full_name');
   return (data as List).map((j) => EmployeeProfile.fromJson(j)).toList();
@@ -47,60 +49,110 @@ class TeamManagerScreen extends ConsumerWidget {
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Team', style: Theme.of(context).textTheme.displayMedium),
-                Text('Manage your staff and approve requests', style: Theme.of(context).textTheme.bodyMedium),
-              ]),
-            ),
-            const TabBar(
-              tabs: [
-                Tab(text: 'Sales Reps'),
-                Tab(text: 'Accountants'),
-                Tab(text: 'Pending Requests'),
-              ],
+            Container(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+              decoration: const BoxDecoration(
+                color: AppTheme.surfaceElevated,
+                border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Team Management',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Manage your sales team, accountants, and staff verification',
+                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  const TabBar(
+                    indicatorColor: AppTheme.accentPrimary,
+                    labelColor: AppTheme.accentPrimary,
+                    unselectedLabelColor: AppTheme.textSecondary,
+                    labelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                    tabs: [
+                      Tab(text: 'Sales Reps'),
+                      Tab(text: 'Accountants'),
+                      Tab(text: 'Pending Requests'),
+                    ],
+                  ),
+                ],
+              ),
             ),
             Expanded(
               child: TabBarView(
                 children: [
-                  // Tab 1: Sales Reps
                   Consumer(builder: (context, ref, _) {
                     final asyncData = ref.watch(repsProvider);
                     return _EmployeeList(asyncData: asyncData);
                   }),
-                  
-                  // Tab 2: Accountants
                   Consumer(builder: (context, ref, _) {
                     final asyncData = ref.watch(accountantsProvider);
                     return _EmployeeList(asyncData: asyncData);
                   }),
-                  
-                  // Tab 3: Pending
                   Consumer(builder: (context, ref, _) {
                     final pendingAsync = ref.watch(pendingEmployeesProvider);
                     return pendingAsync.when(
-                      loading: () => const Center(child: CircularProgressIndicator()),
-                      error: (e, _) => Center(child: Text('Error: $e')),
+                      loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
                       data: (profiles) => profiles.isEmpty
-                          ? const Center(child: Text('No pending employee requests'))
+                          ? const Center(child: Text('No pending employee requests', style: TextStyle(color: AppTheme.textMuted)))
                           : ListView.builder(
                               padding: const EdgeInsets.all(16),
                               itemCount: profiles.length,
-                              itemBuilder: (_, i) => Card(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                child: ListTile(
-                                  title: Text(profiles[i].fullName),
-                                  subtitle: Text('Role: ${profiles[i].role.toUpperCase()}'),
-                                  trailing: ElevatedButton(
-                                    onPressed: () async {
-                                      await supabase.from('profiles').update({'is_active': true}).eq('id', profiles[i].id);
-                                      ref.invalidate(pendingEmployeesProvider);
-                                      ref.invalidate(repsProvider);
-                                      ref.invalidate(accountantsProvider);
-                                    },
-                                    child: const Text('Approve'),
-                                  ),
+                              itemBuilder: (_, i) => AppCard(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                statusColor: AppTheme.statusPending,
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.statusPendingBg,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(Icons.badge_outlined, size: 20, color: AppTheme.statusPending),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            profiles[i].fullName,
+                                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Role: ${profiles[i].role.toUpperCase()}',
+                                            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    AppPrimaryButton(
+                                      label: 'Approve',
+                                      height: 36,
+                                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                                      onPressed: () async {
+                                        await supabase.from('profiles').update({'is_active': true}).eq('id', profiles[i].id);
+                                        ref.invalidate(pendingEmployeesProvider);
+                                        ref.invalidate(repsProvider);
+                                        ref.invalidate(accountantsProvider);
+                                      },
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -124,22 +176,46 @@ class _EmployeeList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return asyncData.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('Error: $e')),
+      loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
       data: (profiles) => profiles.isEmpty
-          ? const Center(child: Text('No active users in this role.'))
+          ? const Center(child: Text('No active staff members in this role.', style: TextStyle(color: AppTheme.textMuted)))
           : ListView.builder(
               padding: const EdgeInsets.all(16),
               itemCount: profiles.length,
-              itemBuilder: (_, i) => Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppTheme.surfaceHover,
-                    child: Icon(Icons.person, color: AppTheme.textSecondary),
-                  ),
-                  title: Text(profiles[i].fullName),
-                  subtitle: Text(profiles[i].role.toUpperCase()),
+              itemBuilder: (_, i) => AppCard(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: AppTheme.accentTint,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(Icons.person_outline_rounded, color: AppTheme.accentPrimary, size: 20),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            profiles[i].fullName,
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            profiles[i].role.toUpperCase(),
+                            style: const TextStyle(fontSize: 11, color: AppTheme.textMuted, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const StatusBadge(status: 'APPROVED', customLabel: 'Active'),
+                  ],
                 ),
               ),
             ),

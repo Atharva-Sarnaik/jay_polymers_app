@@ -8,10 +8,10 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:badges/badges.dart' as bdg;
 
 import '../../../core/router/app_router.dart';
-import '../../../core/auth/auth_provider.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../providers/cart_provider.dart';
 
 final brandsForRepProvider = FutureProvider.autoDispose<List<Brand>>((ref) async {
@@ -34,43 +34,67 @@ class BrandCatalogScreen extends ConsumerWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Row(children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back), 
-                onPressed: () => context.go(AppRoutes.repCustomers),
-              ),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Browse Catalog', style: Theme.of(context).textTheme.displayMedium),
-                if (customer != null)
-                  Text('For: ${customer.name}', style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w500, fontSize: 14)),
-              ])),
-              IconButton(
-                icon: const Icon(Icons.search),
-                onPressed: () => context.push(AppRoutes.repSearch.replaceFirst(':customerId', customerId)),
-              ),
-              if (cart.isNotEmpty)
-                bdg.Badge(
-                  badgeContent: Text('${cart.length}', style: const TextStyle(color: AppTheme.accentText, fontSize: 11)),
-                  badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
-                  child: IconButton(
-                    icon: const Icon(Icons.shopping_cart_outlined),
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                  onPressed: () => context.go(AppRoutes.repCustomers),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Select Brand',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      if (customer != null)
+                        Text(
+                          'Ordering for: ${customer.name}',
+                          style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w500, fontSize: 12),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.search_rounded, size: 20, color: AppTheme.textSecondary),
+                  onPressed: () => context.push(AppRoutes.repSearch.replaceFirst(':customerId', customerId)),
+                ),
+                if (cart.isNotEmpty)
+                  bdg.Badge(
+                    badgeContent: Text('${cart.length}', style: const TextStyle(color: AppTheme.accentText, fontSize: 11, fontWeight: FontWeight.w600)),
+                    badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
+                    child: IconButton(
+                      icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textPrimary),
+                      onPressed: () => context.push(AppRoutes.repCart.replaceFirst(':customerId', customerId)),
+                    ),
+                  )
+                else
+                  IconButton(
+                    icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textSecondary),
                     onPressed: () => context.push(AppRoutes.repCart.replaceFirst(':customerId', customerId)),
                   ),
-                )
-              else
-                IconButton(
-                  icon: const Icon(Icons.shopping_cart_outlined),
-                  onPressed: () => context.push(AppRoutes.repCart.replaceFirst(':customerId', customerId)),
-                ),
-            ]),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
           Expanded(
             child: brandsAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
               data: (brands) => GridView.builder(
                 padding: const EdgeInsets.all(16),
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -108,35 +132,45 @@ class _BrandTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Expanded(
+    return AppCard(
+      padding: EdgeInsets.zero,
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
               child: brand.logoUrl != null
                   ? CachedNetworkImage(
                       imageUrl: brand.logoUrl!,
                       fit: BoxFit.contain,
-                      placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                      placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
                     )
-                  : Container(
-                      color: AppTheme.surfaceHover,
-                      child: const Icon(Icons.category_outlined, color: AppTheme.textMuted, size: 40),
+                  : const Center(
+                      child: Icon(Icons.water_damage_outlined, color: AppTheme.accentPrimary, size: 40),
                     ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(brand.name,
-                  style: Theme.of(context).textTheme.titleSmall,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            decoration: const BoxDecoration(
+              color: AppTheme.pageBackground,
+              borderRadius: BorderRadius.only(
+                bottomLeft: Radius.circular(12),
+                bottomRight: Radius.circular(12),
+              ),
             ),
-          ],
-        ),
+            child: Text(
+              brand.name,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }

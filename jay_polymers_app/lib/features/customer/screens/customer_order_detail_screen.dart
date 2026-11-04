@@ -1,3 +1,6 @@
+// ─────────────────────────────────────────────────────────────
+// customer_order_detail_screen.dart — Customer: order detail view
+// ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/status_badge.dart';
 
 final customerOrderDetailProvider = FutureProvider.autoDispose.family<Order?, String>((ref, orderId) async {
@@ -39,11 +43,12 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
             child: Row(
               children: [
                 IconButton(
-                  icon: const Icon(Icons.arrow_back),
+                  icon: const Icon(Icons.arrow_back, color: AppTheme.textPrimary),
                   onPressed: () {
                     if (context.canPop()) context.pop();
                   },
                 ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text('Order Details', style: Theme.of(context).textTheme.displayMedium),
                 ),
@@ -52,35 +57,48 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
           ),
           Expanded(
             child: orderAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
               data: (order) {
                 if (order == null) return const Center(child: Text('Order not found'));
 
                 return ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+                    AppCard(
+                      statusColor: AppTheme.statusColor(order.status),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('Order Info', style: Theme.of(context).textTheme.titleMedium),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '#${order.id.substring(0, 8).toUpperCase()}',
+                                    style: AppTheme.monoCodeSmall,
+                                  ),
+                                ],
+                              ),
+                              StatusBadge(status: order.status),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Text('Placed on: ${dateFmt.format(order.createdAt.toLocal())}', style: Theme.of(context).textTheme.bodyMedium),
+                          if (order.invoiceNumber != null) ...[
+                            const SizedBox(height: 6),
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text('Order Info', style: Theme.of(context).textTheme.titleMedium),
-                                StatusBadge(status: order.status),
+                                const Text('Invoice No: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+                                Text(order.invoiceNumber!, style: AppTheme.monoCodeSmall.copyWith(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
                               ],
                             ),
-                            const SizedBox(height: 12),
-                            Text('Date: ${dateFmt.format(order.createdAt.toLocal())}', style: Theme.of(context).textTheme.bodyMedium),
-                            if (order.invoiceNumber != null) ...[
-                              const SizedBox(height: 4),
-                              Text('Invoice: ${order.invoiceNumber}', style: Theme.of(context).textTheme.bodyMedium),
-                            ]
                           ],
-                        ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -88,10 +106,9 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                     const SizedBox(height: 12),
                     ...order.lineItems.map((item) {
                       final variantName = item.variantName ?? 'Unknown Item';
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: AppCard(
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -99,18 +116,64 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(variantName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                                    Text(variantName, style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textPrimary, fontSize: 14)),
                                     const SizedBox(height: 4),
                                     Text('Qty: ${item.qty}', style: Theme.of(context).textTheme.bodySmall),
                                   ],
                                 ),
                               ),
-                              Text(currencyFmt.format(item.mrpSnapshot * item.qty), style: const TextStyle(fontWeight: FontWeight.bold)),
+                              Text(currencyFmt.format(item.computedLineTotal), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppTheme.textPrimary)),
                             ],
                           ),
                         ),
                       );
-                    }).toList(),
+                    }),
+
+                    const SizedBox(height: 16),
+                    
+                    // Totals
+                    Builder(
+                      builder: (context) {
+                        final subtotal = order.lineItems.fold(0.0, (s, i) => s + i.computedLineTotal);
+                        final orderDiscount = order.orderDiscountPct ?? 0;
+                        final grandTotal = subtotal * (1 - orderDiscount / 100);
+
+                        return AppCard(
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('Subtotal', style: Theme.of(context).textTheme.bodyMedium),
+                                  Text(currencyFmt.format(subtotal), style: Theme.of(context).textTheme.titleMedium),
+                                ],
+                              ),
+                              if (orderDiscount > 0) ...[
+                                const SizedBox(height: 8),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text('Order Discount (${orderDiscount.toStringAsFixed(1)}%)', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.accentPrimary)),
+                                    Text('- ${currencyFmt.format(subtotal * orderDiscount / 100)}', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.accentPrimary)),
+                                  ],
+                                ),
+                              ],
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 10.0),
+                                child: Divider(height: 1),
+                              ),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('Grand Total', style: Theme.of(context).textTheme.titleMedium),
+                                  Text(currencyFmt.format(grandTotal), style: Theme.of(context).textTheme.displayMedium?.copyWith(color: AppTheme.accentPrimary)),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                    ),
                   ],
                 );
               },

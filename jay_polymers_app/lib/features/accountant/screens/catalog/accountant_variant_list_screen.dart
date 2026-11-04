@@ -73,11 +73,27 @@ class _VariantCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(variant.name, style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 6),
-              Wrap(spacing: 12, children: [
-                _InfoChip('MRP ₹${variant.mrp.toStringAsFixed(2)}', AppTheme.textSecondary),
+              Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                RichText(
+                  text: TextSpan(
+                    style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                    children: [
+                      const TextSpan(text: 'MRP: '),
+                      TextSpan(text: '₹${variant.mrp.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                    ],
+                  ),
+                ),
                 if (variant.currentDiscountRate > 0)
                   _InfoChip('Std ${variant.currentDiscountRate.toStringAsFixed(1)}% → ₹${discountedPrice.toStringAsFixed(2)}', AppTheme.accentPrimary),
-                _InfoChip('Std Pkg: ${variant.stdPkgQty}', AppTheme.textMuted),
+                RichText(
+                  text: TextSpan(
+                    style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                    children: [
+                      const TextSpan(text: 'Std Pkg: '),
+                      TextSpan(text: '${variant.stdPkgQty}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                    ],
+                  ),
+                ),
                 if (variant.hsnCode != null) _InfoChip('HSN: ${variant.hsnCode}', AppTheme.textMuted),
               ]),
               if (variant.specs.isNotEmpty) ...[

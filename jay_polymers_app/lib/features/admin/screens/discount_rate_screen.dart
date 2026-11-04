@@ -3,11 +3,13 @@
 // ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
-import 'package:intl/intl.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 
 final discountHistoryProvider = FutureProvider.autoDispose.family<List<DiscountRateEntry>, String>((ref, variantId) async {
   final data = await supabase
@@ -49,7 +51,7 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
     final rate = double.tryParse(_rateCtrl.text);
     if (rate == null || rate < 0 || rate > 100) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid rate between 0 and 100')),
+        const SnackBar(content: Text('Enter a valid rate between 0 and 100'), backgroundColor: AppTheme.errorRed),
       );
       return;
     }
@@ -64,11 +66,11 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
       ref.invalidate(discountHistoryProvider(widget.variantId));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('New rate saved. All future orders will use this rate.')),
+          const SnackBar(content: Text('New rate saved. All future orders will use this rate.'), backgroundColor: AppTheme.successGreen),
         );
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -87,14 +89,15 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
             child: Row(children: [
-              IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.pop(context)),
+              IconButton(icon: const Icon(Icons.arrow_back, color: AppTheme.textPrimary), onPressed: () => Navigator.pop(context)),
               const SizedBox(width: 8),
               Expanded(
                 child: variantAsync.when(
-                  loading: () => const Text('Loading...'),
+                  loading: () => const Text('Loading...', style: TextStyle(color: AppTheme.textMuted)),
                   error: (_, __) => const Text('Discount Rate'),
                   data: (v) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Discount Rate', style: Theme.of(context).textTheme.displayMedium),
+                    const SizedBox(height: 2),
                     Text(v?.name ?? '', style: Theme.of(context).textTheme.bodyMedium),
                   ]),
                 ),
@@ -106,66 +109,79 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
           // Set new rate card
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Set New Standard Discount', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text('Takes effect immediately on new orders.', style: Theme.of(context).textTheme.bodySmall),
-                  const SizedBox(height: 16),
-                  Row(children: [
+            child: AppCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Set New Standard Discount', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text('Takes effect immediately on new orders.', style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
                     Expanded(
                       child: TextField(
                         controller: _rateCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        style: const TextStyle(color: AppTheme.textPrimary, fontSize: 28, fontWeight: FontWeight.w600),
+                        style: const TextStyle(color: AppTheme.textPrimary, fontSize: 24, fontWeight: FontWeight.w600),
                         decoration: const InputDecoration(
                           labelText: 'Discount %',
                           suffixText: '%',
-                          suffixStyle: TextStyle(color: AppTheme.textSecondary, fontSize: 20),
+                          suffixStyle: TextStyle(color: AppTheme.textSecondary, fontSize: 18),
                         ),
+                        onChanged: (_) => setState(() {}),
                       ),
                     ),
                     const SizedBox(width: 16),
-                    ElevatedButton(
-                      onPressed: _loading ? null : _setRate,
-                      child: _loading
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Text('Save Rate'),
+                    SizedBox(
+                      height: 48,
+                      child: AppPrimaryButton(
+                        label: 'Save Rate',
+                        icon: Icons.check,
+                        isLoading: _loading,
+                        onPressed: _loading ? null : _setRate,
+                      ),
                     ),
-                  ]),
+                  ],
+                ),
 
-                  // Preview
-                  variantAsync.when(
-                    loading: () => const SizedBox.shrink(),
-                    error: (_, __) => const SizedBox.shrink(),
-                    data: (v) {
-                      if (v == null) return const SizedBox.shrink();
-                      final rate = double.tryParse(_rateCtrl.text) ?? 0;
-                      final discounted = v.mrp * (1 - rate / 100);
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppTheme.accentPrimary.withOpacity(0.08),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(children: [
-                            Text('MRP: ₹${v.mrp.toStringAsFixed(2)}', style: Theme.of(context).textTheme.bodyMedium),
-                            const SizedBox(width: 12),
-                            const Icon(Icons.arrow_forward, size: 16, color: AppTheme.textMuted),
-                            const SizedBox(width: 12),
-                            Text('After discount: ₹${discounted.toStringAsFixed(2)}',
-                                style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w600)),
-                          ]),
+                // Preview
+                variantAsync.when(
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, __) => const SizedBox.shrink(),
+                  data: (v) {
+                    if (v == null) return const SizedBox.shrink();
+                    final rate = double.tryParse(_rateCtrl.text) ?? 0;
+                    final discounted = v.mrp * (1 - rate / 100);
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.accentPrimary.withOpacity(0.06),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppTheme.accentPrimary.withOpacity(0.18)),
                         ),
-                      );
-                    },
-                  ),
-                ]),
-              ),
+                        child: Row(children: [
+                          RichText(
+                            text: TextSpan(
+                              style: Theme.of(context).textTheme.bodyMedium,
+                              children: [
+                                const TextSpan(text: 'MRP: '),
+                                TextSpan(text: '₹${v.mrp.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Icon(Icons.arrow_forward, size: 16, color: AppTheme.textMuted),
+                          const SizedBox(width: 12),
+                          Text('After discount: ₹${discounted.toStringAsFixed(2)}',
+                              style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
+                        ]),
+                      ),
+                    );
+                  },
+                ),
+              ]),
             ),
           ),
 
@@ -179,8 +195,8 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
           // History
           Expanded(
             child: historyAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
               data: (history) => history.isEmpty
                   ? Center(child: Text('No rates set yet — MRP will be shown at face value.', style: Theme.of(context).textTheme.bodyMedium))
                   : ListView.builder(
@@ -189,44 +205,53 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
                       itemBuilder: (_, i) {
                         final h = history[i];
                         final isCurrent = i == 0;
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          child: ListTile(
-                            leading: Container(
-                              width: 44, height: 44,
-                              decoration: BoxDecoration(
-                                color: isCurrent
-                                    ? AppTheme.accentPrimary.withOpacity(0.15)
-                                    : AppTheme.textMuted.withOpacity(0.08),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Center(child: Text(
-                                '${h.ratePct.toStringAsFixed(1)}%',
-                                style: TextStyle(
-                                  color: isCurrent ? AppTheme.accentPrimary : AppTheme.textMuted,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: AppCard(
+                            child: ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: Container(
+                                width: 44, height: 44,
+                                decoration: BoxDecoration(
+                                  color: isCurrent
+                                      ? AppTheme.accentPrimary.withOpacity(0.12)
+                                      : AppTheme.surfaceHover,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isCurrent ? AppTheme.accentPrimary.withOpacity(0.3) : AppTheme.cardBorder,
+                                    width: 0.5,
+                                  ),
                                 ),
-                              )),
-                            ),
-                            title: Text(isCurrent ? 'Current Rate' : 'Previous Rate',
-                                style: TextStyle(
-                                  color: isCurrent ? AppTheme.textPrimary : AppTheme.textSecondary,
-                                  fontSize: 14,
+                                child: Center(child: Text(
+                                  '${h.ratePct.toStringAsFixed(1)}%',
+                                  style: TextStyle(
+                                    color: isCurrent ? AppTheme.accentPrimary : AppTheme.textMuted,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
                                 )),
-                            subtitle: Text(_fmt.format(h.effectiveFrom.toLocal()),
-                                style: Theme.of(context).textTheme.bodySmall),
-                            trailing: isCurrent
-                                ? Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.accentPrimary.withOpacity(0.15),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: const Text('ACTIVE',
-                                        style: TextStyle(color: AppTheme.accentPrimary, fontSize: 11, fontWeight: FontWeight.w700)),
-                                  )
-                                : null,
+                              ),
+                              title: Text(isCurrent ? 'Current Rate' : 'Previous Rate',
+                                  style: TextStyle(
+                                    color: isCurrent ? AppTheme.textPrimary : AppTheme.textSecondary,
+                                    fontSize: 14,
+                                    fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
+                                  )),
+                              subtitle: Text(_fmt.format(h.effectiveFrom.toLocal()),
+                                  style: Theme.of(context).textTheme.bodySmall),
+                              trailing: isCurrent
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.successTint,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: AppTheme.successGreen.withOpacity(0.3), width: 0.5),
+                                      ),
+                                      child: const Text('ACTIVE',
+                                          style: TextStyle(color: AppTheme.successGreen, fontSize: 11, fontWeight: FontWeight.w700)),
+                                    )
+                                  : null,
+                            ),
                           ),
                         );
                       },

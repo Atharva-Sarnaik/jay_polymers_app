@@ -1,30 +1,42 @@
 // ─────────────────────────────────────────────────────────────
-// status_badge.dart — Order status chip
+// status_badge.dart — Status Pill with bg tint + colored text
 // ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 
 class StatusBadge extends StatelessWidget {
   final String status;
-  const StatusBadge({super.key, required this.status});
+  final String? customLabel;
+  final double fontSize;
+  final EdgeInsetsGeometry padding;
+
+  const StatusBadge({
+    super.key,
+    required this.status,
+    this.customLabel,
+    this.fontSize = 11,
+    this.padding = const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+  });
 
   @override
   Widget build(BuildContext context) {
     final color = AppTheme.statusColor(status);
-    final label = AppTheme.statusLabel(status);
+    final bgColor = AppTheme.statusBgColor(status);
+    final label = customLabel ?? AppTheme.statusLabel(status);
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: padding,
       decoration: BoxDecoration(
-        color: color.withOpacity(0.15),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withOpacity(0.4)),
+        color: bgColor,
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: fontSize,
           fontWeight: FontWeight.w600,
           color: color,
+          letterSpacing: 0.1,
         ),
       ),
     );

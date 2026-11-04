@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// rep_shell.dart — Responsive layout for Rep
+// rep_shell.dart — Responsive layout for Sales Rep
 // ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,7 +18,7 @@ class RepShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).matchedLocation;
-    final isDesktop = MediaQuery.of(context).size.width > 720;
+    final isDesktop = MediaQuery.of(context).size.width >= 800;
 
     final navItems = [
       const AppNavItem(AppRoutes.repCustomers, Icons.people_outline, Icons.people, 'Customers'),
@@ -30,6 +30,7 @@ class RepShell extends ConsumerWidget {
 
     if (isDesktop) {
       return Scaffold(
+        backgroundColor: AppTheme.pageBackground,
         body: Row(
           children: [
             AppSidebar(
@@ -42,19 +43,28 @@ class RepShell extends ConsumerWidget {
                 if (context.mounted) context.go(AppRoutes.login);
               },
             ),
-            const VerticalDivider(width: 1),
-            Expanded(child: child),
+            Expanded(
+              child: ColoredBox(
+                color: AppTheme.pageBackground,
+                child: child,
+              ),
+            ),
           ],
         ),
       );
     }
 
     return Scaffold(
+      backgroundColor: AppTheme.pageBackground,
       appBar: AppBar(
         title: const Text('Jay Polymers'),
         actions: [
+          const Padding(
+            padding: EdgeInsets.only(right: 8),
+            child: Center(child: SyncIndicator()),
+          ),
           IconButton(
-            icon: const Icon(Icons.logout_outlined),
+            icon: const Icon(Icons.logout_outlined, size: 20),
             tooltip: 'Sign out',
             onPressed: () async {
               await ref.read(authProvider.notifier).signOut();
@@ -64,16 +74,22 @@ class RepShell extends ConsumerWidget {
         ],
       ),
       body: child,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: (i) => context.go(navItems[i].path),
-        backgroundColor: AppTheme.surfaceElevated,
-        indicatorColor: AppTheme.accentPrimary.withValues(alpha: 0.2),
-        destinations: navItems.map((n) => NavigationDestination(
-          icon: Icon(n.icon, color: AppTheme.textMuted),
-          selectedIcon: Icon(n.selectedIcon, color: AppTheme.accentPrimary),
-          label: n.label,
-        )).toList(),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+        ),
+        child: NavigationBar(
+          selectedIndex: selectedIndex,
+          onDestinationSelected: (i) => context.go(navItems[i].path),
+          backgroundColor: AppTheme.surfaceElevated,
+          indicatorColor: AppTheme.accentTint,
+          elevation: 0,
+          destinations: navItems.map((n) => NavigationDestination(
+            icon: Icon(n.icon, color: AppTheme.textMuted, size: 22),
+            selectedIcon: Icon(n.selectedIcon, color: AppTheme.accentPrimary, size: 22),
+            label: n.label,
+          )).toList(),
+        ),
       ),
     );
   }

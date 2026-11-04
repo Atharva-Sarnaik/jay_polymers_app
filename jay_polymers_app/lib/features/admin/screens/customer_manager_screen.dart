@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/status_badge.dart';
 
 final selfRegisteredCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
   try {
@@ -18,7 +21,6 @@ final selfRegisteredCustomersProvider = FutureProvider.autoDispose<List<Customer
         .order('name');
     return (data as List).map((j) => Customer.fromJson(j)).toList();
   } catch (e) {
-    // Fallback if column does not exist yet
     final data = await supabase.from('customers').select().eq('is_active', true).order('name');
     return (data as List).map((j) => Customer.fromJson(j)).toList();
   }
@@ -58,31 +60,54 @@ class CustomerManagerScreen extends ConsumerWidget {
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-              child: Row(children: [
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Customers', style: Theme.of(context).textTheme.displayMedium),
-                  Text('Manage your customer directory', style: Theme.of(context).textTheme.bodyMedium),
-                ])),
-              ]),
-            ),
-            const TabBar(
-              tabs: [
-                Tab(text: 'Self-Registered'),
-                Tab(text: 'Rep-Onboarded'),
-                Tab(text: 'Pending Requests'),
-              ],
+            Container(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+              decoration: const BoxDecoration(
+                color: AppTheme.surfaceElevated,
+                border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Customers',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Manage your customer directory and verify registrations',
+                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  const TabBar(
+                    indicatorColor: AppTheme.accentPrimary,
+                    labelColor: AppTheme.accentPrimary,
+                    unselectedLabelColor: AppTheme.textSecondary,
+                    labelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                    tabs: [
+                      Tab(text: 'Self-Registered'),
+                      Tab(text: 'Rep-Onboarded'),
+                      Tab(text: 'Pending Requests'),
+                    ],
+                  ),
+                ],
+              ),
             ),
             Expanded(
               child: TabBarView(
                 children: [
                   // Tab 1: Self Registered
                   selfRegisteredAsync.when(
-                    loading: () => const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Center(child: Text('Error: $e')),
+                    loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+                    error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
                     data: (customers) => customers.isEmpty
-                        ? const Center(child: Text('No self-registered customers yet.'))
+                        ? const Center(child: Text('No self-registered customers yet.', style: TextStyle(color: AppTheme.textMuted)))
                         : ListView.builder(
                             padding: const EdgeInsets.all(16),
                             itemCount: customers.length,
@@ -96,10 +121,10 @@ class CustomerManagerScreen extends ConsumerWidget {
 
                   // Tab 2: Rep Onboarded
                   repOnboardedAsync.when(
-                    loading: () => const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Center(child: Text('Error: $e')),
+                    loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+                    error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
                     data: (customers) => customers.isEmpty
-                        ? const Center(child: Text('No customers added by Sales Reps yet.'))
+                        ? const Center(child: Text('No customers added by Sales Reps yet.', style: TextStyle(color: AppTheme.textMuted)))
                         : ListView.builder(
                             padding: const EdgeInsets.all(16),
                             itemCount: customers.length,
@@ -115,42 +140,62 @@ class CustomerManagerScreen extends ConsumerWidget {
                   Consumer(builder: (context, ref, _) {
                     final pendingAsync = ref.watch(pendingCustomersProvider);
                     return pendingAsync.when(
-                      loading: () => const Center(child: CircularProgressIndicator()),
-                      error: (e, _) => Center(child: Text('Error: $e')),
+                      loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
                       data: (customers) => customers.isEmpty
-                          ? const Center(child: Text('No pending requests'))
+                          ? const Center(child: Text('No pending customer requests', style: TextStyle(color: AppTheme.textMuted)))
                           : ListView.builder(
                               padding: const EdgeInsets.all(16),
                               itemCount: customers.length,
-                              itemBuilder: (_, i) => Card(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                child: ListTile(
-                                  title: Text(customers[i].name),
-                                  subtitle: Text(customers[i].email ?? ''),
-                                  trailing: ElevatedButton(
-                                    onPressed: () async {
-                                      try {
-                                        final res = await supabase.from('customers').update({'is_active': true}).eq('id', customers[i].id).select();
-                                        if (res.isEmpty) {
-                                          if (context.mounted) {
-                                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Failed to approve: No permission or customer not found')));
-                                          }
-                                        } else {
-                                          if (context.mounted) {
+                              itemBuilder: (_, i) => AppCard(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                statusColor: AppTheme.statusPending,
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Text(
+                                                customers[i].name,
+                                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              const StatusBadge(status: 'PENDING'),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            customers[i].email ?? customers[i].phone ?? 'No contact info',
+                                            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    AppPrimaryButton(
+                                      label: 'Approve',
+                                      height: 36,
+                                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                                      onPressed: () async {
+                                        try {
+                                          final res = await supabase.from('customers').update({'is_active': true}).eq('id', customers[i].id).select();
+                                          if (res.isNotEmpty && context.mounted) {
                                             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Customer approved successfully!')));
                                           }
+                                        } catch (e) {
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error approving customer: $e')));
+                                          }
                                         }
-                                      } catch (e) {
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error approving customer: $e')));
-                                        }
-                                      }
-                                      ref.invalidate(pendingCustomersProvider);
-                                      ref.invalidate(selfRegisteredCustomersProvider);
-                                      ref.invalidate(repOnboardedCustomersProvider);
-                                    },
-                                    child: const Text('Approve'),
-                                  ),
+                                        ref.invalidate(pendingCustomersProvider);
+                                        ref.invalidate(selfRegisteredCustomersProvider);
+                                        ref.invalidate(repOnboardedCustomersProvider);
+                                      },
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -163,8 +208,10 @@ class CustomerManagerScreen extends ConsumerWidget {
         ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _showDialog(context, ref),
-          icon: const Icon(Icons.person_add_outlined),
-          label: const Text('Add Customer'),
+          backgroundColor: AppTheme.accentPrimary,
+          foregroundColor: AppTheme.accentText,
+          icon: const Icon(Icons.person_add_outlined, size: 20),
+          label: const Text('Add Customer', style: TextStyle(fontWeight: FontWeight.w600)),
         ),
       ),
     );
@@ -185,13 +232,17 @@ class CustomerManagerScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surfacePrimary,
-        title: const Text('Archive Customer'),
-        content: const Text('The customer will be hidden from all views but their order history is preserved.'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: const Text('Archive Customer', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+        content: const Text(
+          'The customer will be hidden from active views but their order history is preserved.',
+          style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondary))),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed, foregroundColor: Colors.white, elevation: 0),
             child: const Text('Archive'),
           ),
         ],
@@ -214,44 +265,56 @@ class _CustomerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: AppTheme.accentPrimary.withOpacity(0.15),
+    return AppCard(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppTheme.accentTint,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
             child: Text(
-              customer.name.substring(0, 1).toUpperCase(),
-              style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 18),
+              customer.name.isNotEmpty ? customer.name.substring(0, 1).toUpperCase() : 'C',
+              style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 16),
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 14),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(customer.name, style: Theme.of(context).textTheme.titleMedium),
-              if (customer.phone != null) Text(customer.phone!, style: Theme.of(context).textTheme.bodySmall),
-              if (customer.gstin != null) Text('GSTIN: ${customer.gstin}', style: Theme.of(context).textTheme.bodySmall),
-              if (customer.creatorName != null) ...[
-                const SizedBox(height: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppTheme.accentPrimary.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    'Added by Sales Rep: ${customer.creatorName}',
-                    style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  customer.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary),
                 ),
+                const SizedBox(height: 3),
+                Wrap(
+                  spacing: 12,
+                  children: [
+                    if (customer.phone != null && customer.phone!.isNotEmpty)
+                      Text(customer.phone!, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                    if (customer.gstin != null && customer.gstin!.isNotEmpty)
+                      Text('GSTIN: ${customer.gstin}', style: AppTheme.monoCodeSmall),
+                  ],
+                ),
+                if (customer.creatorName != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Added by Sales Rep: ${customer.creatorName}',
+                    style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 11, fontWeight: FontWeight.w500),
+                  ),
+                ],
               ],
-            ]),
+            ),
           ),
-          IconButton(icon: const Icon(Icons.edit_outlined, size: 20), onPressed: onEdit),
-          IconButton(icon: const Icon(Icons.archive_outlined, size: 20, color: AppTheme.errorRed), onPressed: onDelete),
-        ]),
+          IconButton(icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.textSecondary), onPressed: onEdit),
+          IconButton(icon: const Icon(Icons.archive_outlined, size: 18, color: AppTheme.errorRed), onPressed: onDelete),
+        ],
       ),
     );
   }
@@ -322,29 +385,28 @@ class _CustomerDialogState extends State<_CustomerDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: AppTheme.surfacePrimary,
-      title: Text(widget.customer == null ? 'Add Customer' : 'Edit Customer'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      title: Text(widget.customer == null ? 'Add Customer' : 'Edit Customer', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
       content: SizedBox(
         width: 400,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: _nameCtrl, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'Name *')),
+            TextField(controller: _nameCtrl, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Name *')),
             const SizedBox(height: 12),
-            TextField(controller: _phoneCtrl, keyboardType: TextInputType.phone, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'Phone')),
+            TextField(controller: _phoneCtrl, keyboardType: TextInputType.phone, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Phone')),
             const SizedBox(height: 12),
-            TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'Email')),
+            TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Email')),
             const SizedBox(height: 12),
-            TextField(controller: _gstinCtrl, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'GSTIN')),
+            TextField(controller: _gstinCtrl, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'GSTIN')),
             const SizedBox(height: 12),
-            TextField(controller: _addressCtrl, maxLines: 3, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(labelText: 'Address', alignLabelWithHint: true)),
+            TextField(controller: _addressCtrl, maxLines: 3, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Address', alignLabelWithHint: true)),
           ]),
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        ElevatedButton(
-          onPressed: _loading ? null : _save,
-          child: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Save'),
-        ),
+        AppSecondaryButton(label: 'Cancel', height: 38, onPressed: () => Navigator.pop(context)),
+        const SizedBox(width: 8),
+        AppPrimaryButton(label: 'Save', height: 38, isLoading: _loading, onPressed: _save),
       ],
     );
   }

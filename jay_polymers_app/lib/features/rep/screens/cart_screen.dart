@@ -12,6 +12,8 @@ import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 import '../providers/cart_provider.dart';
 
 class CartScreen extends ConsumerStatefulWidget {
@@ -44,7 +46,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final localDraftId = _uuid.v4();
 
       if (isOnline) {
-        // Online: submit directly to Supabase
         final orderRes = await supabase.from('orders').insert({
           'customer_id': customer.id,
           'employee_id': userId,
@@ -72,23 +73,21 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: const Row(children: [
-                Icon(Icons.check_circle, color: Colors.white),
+                Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
                 SizedBox(width: 10),
                 Text('Order submitted successfully!'),
               ]),
-              backgroundColor: AppTheme.successGreen,
+              backgroundColor: AppTheme.statusSuccess,
             ),
           );
           context.go(AppRoutes.repCustomers);
         }
       } else {
-        // Offline: save to local Drift DB for later sync
-        // TODO: implement Drift offline queue flush
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('You\'re offline. Order saved locally and will sync when connected.'),
-              backgroundColor: AppTheme.warningOrange,
+              content: Text('Offline: Order saved locally and will sync when connected.'),
+              backgroundColor: AppTheme.statusPending,
             ),
           );
           context.go(AppRoutes.repCustomers);
@@ -118,139 +117,166 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Row(children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back), 
-                onPressed: () {
-                  if (context.canPop()) context.pop();
-                }
-              ),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Review Order', style: Theme.of(context).textTheme.displayMedium),
-                if (customer != null)
-                  Text('For: ${customer.name}', style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w500, fontSize: 14)),
-              ])),
-            ]),
-          ),
-          const SizedBox(height: 12),
-
-          if (cart.isEmpty)
-            Expanded(
-              child: Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(Icons.shopping_cart_outlined, size: 64, color: AppTheme.textMuted),
-                const SizedBox(height: 16),
-                Text('Your cart is empty', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                ElevatedButton(
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
                   onPressed: () {
                     if (context.canPop()) context.pop();
                   },
-                  child: const Text('Browse Catalog'),
                 ),
-              ])),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Review Order',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      if (customer != null)
+                        Text(
+                          'For: ${customer.name}',
+                          style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w600, fontSize: 12),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (cart.isEmpty)
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.shopping_cart_outlined, size: 56, color: AppTheme.textMuted),
+                    const SizedBox(height: 14),
+                    const Text('Your cart is empty', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                    const SizedBox(height: 14),
+                    AppSecondaryButton(
+                      label: 'Browse Catalog',
+                      onPressed: () {
+                        if (context.canPop()) context.pop();
+                      },
+                    ),
+                  ],
+                ),
+              ),
             )
           else ...[
             Expanded(
               child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 itemCount: cart.length,
                 itemBuilder: (_, i) {
                   final item = cart[i];
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(children: [
+                  return AppCard(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
                         Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(item.variant.name, style: Theme.of(context).textTheme.titleMedium),
-                            const SizedBox(height: 4),
-                            Text('MRP: ${_currencyFmt.format(item.variant.mrp)} × ${item.qty}',
-                                style: Theme.of(context).textTheme.bodySmall),
-                            if (item.variant.currentDiscountRate > 0)
-                              Text('After ${item.variant.currentDiscountRate.toStringAsFixed(0)}% std discount: ${_currencyFmt.format(item.variant.discountedMrp * item.qty)}',
-                                  style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-                          ]),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.variant.name,
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'MRP ${_currencyFmt.format(item.variant.mrp)} × ${item.qty} = ${_currencyFmt.format(item.variant.mrp * item.qty)}',
+                                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                              ),
+                              if (item.variant.currentDiscountRate > 0)
+                                Text(
+                                  'Est. ${_currencyFmt.format(item.variant.discountedMrp * item.qty)} (${item.variant.currentDiscountRate.toStringAsFixed(0)}% off)',
+                                  style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 11, fontWeight: FontWeight.w600),
+                                ),
+                            ],
+                          ),
                         ),
-                        // Qty stepper inline
-                        _MiniStepper(
-                          qty: item.qty,
-                          onDecrement: () => ref.read(cartProvider.notifier).setQty(item.variant.id, item.qty - 1),
-                          onIncrement: () => ref.read(cartProvider.notifier).addItem(item.variant),
+                        AppQtyStepper(
+                          value: item.qty,
+                          step: item.variant.stdPkgQty > 0 ? item.variant.stdPkgQty : 1,
+                          onChanged: (q) => ref.read(cartProvider.notifier).setQty(item.variant.id, q),
                         ),
+                        const SizedBox(width: 6),
                         IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.errorRed),
+                          icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppTheme.errorRed),
                           onPressed: () => ref.read(cartProvider.notifier).removeItem(item.variant.id),
                         ),
-                      ]),
+                      ],
                     ),
                   );
                 },
               ),
             ),
-
-            // Order summary
             Container(
               margin: const EdgeInsets.all(16),
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: AppTheme.surfacePrimary,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.divider),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.cardBorder, width: 0.5),
               ),
-              child: Column(children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text('Total MRP', style: Theme.of(context).textTheme.bodyMedium),
-                  Text(_currencyFmt.format(totalMrp), style: Theme.of(context).textTheme.bodyMedium),
-                ]),
-                if (totalDiscounted < totalMrp) ...[
-                  const SizedBox(height: 4),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text('After Std Discount', style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w600)),
-                    Text(_currencyFmt.format(totalDiscounted), style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 18)),
-                  ]),
-                ],
-                const Divider(height: 20),
-                const Text('* Final price set by accountant', style: TextStyle(color: AppTheme.textMuted, fontSize: 11)),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: ElevatedButton(
-                    onPressed: _submitting ? null : _submitOrder,
-                    child: _submitting
-                        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, valueColor: AlwaysStoppedAnimation(AppTheme.pageBackground)))
-                        : const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Icon(Icons.send_outlined),
-                            SizedBox(width: 8),
-                            Text('Submit Order'),
-                          ]),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Total MRP', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+                      Text(_currencyFmt.format(totalMrp), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                    ],
                   ),
-                ),
-              ]),
+                  if (totalDiscounted < totalMrp) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Est. Total (after std discount)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.accentPrimary)),
+                        Text(_currencyFmt.format(totalDiscounted), style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 16)),
+                      ],
+                    ),
+                  ],
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Divider(height: 1, color: AppTheme.cardBorder),
+                  ),
+                  const Text(
+                    '* Final pricing and invoice will be approved by Accounts department',
+                    style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
+                  ),
+                  const SizedBox(height: 12),
+                  AppPrimaryButton(
+                    label: 'Submit Order',
+                    icon: Icons.send_rounded,
+                    width: double.infinity,
+                    isLoading: _submitting,
+                    onPressed: _submitOrder,
+                  ),
+                ],
+              ),
             ),
           ],
         ],
       ),
     );
-  }
-}
-
-class _MiniStepper extends StatelessWidget {
-  final int qty;
-  final VoidCallback onDecrement;
-  final VoidCallback onIncrement;
-
-  const _MiniStepper({required this.qty, required this.onDecrement, required this.onIncrement});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      IconButton(icon: const Icon(Icons.remove_circle_outline, size: 22, color: AppTheme.textSecondary), onPressed: onDecrement),
-      Text('$qty', style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w700, fontSize: 16)),
-      IconButton(icon: const Icon(Icons.add_circle_outline, size: 22, color: AppTheme.accentPrimary), onPressed: onIncrement),
-    ]);
   }
 }

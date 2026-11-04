@@ -12,6 +12,8 @@ import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/router/app_router.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_buttons.dart';
 
 final seriesForBrandProvider = FutureProvider.autoDispose.family<List<Series>, String>((ref, brandId) async {
   final data = await supabase.from('series').select().eq('brand_id', brandId).order('name');
@@ -31,43 +33,70 @@ class SeriesListScreen extends ConsumerWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-            child: Row(children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => context.pop(),
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Series', style: Theme.of(context).textTheme.displayMedium),
-                Text('Product series within this brand', style: Theme.of(context).textTheme.bodyMedium),
-              ])),
-            ]),
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 24, 12),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                  onPressed: () => context.pop(),
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Product Series',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      Text(
+                        'Manage product lines within this brand',
+                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           Expanded(
             child: seriesAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
               data: (seriesList) => seriesList.isEmpty
-                  ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      const Icon(Icons.layers_outlined, size: 64, color: AppTheme.textMuted),
-                      const SizedBox(height: 16),
-                      Text('No series yet', style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 16),
-                      ElevatedButton.icon(
-                        onPressed: () => _showDialog(context, ref),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Add Series'),
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.layers_outlined, size: 56, color: AppTheme.textMuted),
+                          const SizedBox(height: 14),
+                          const Text('No series in this brand yet', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                          const SizedBox(height: 16),
+                          AppPrimaryButton(
+                            label: 'Add Series',
+                            icon: Icons.add_rounded,
+                            onPressed: () => _showDialog(context, ref),
+                          ),
+                        ],
                       ),
-                    ]))
+                    )
                   : GridView.builder(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(20),
                       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 220,
-                        childAspectRatio: 0.8,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
+                        maxCrossAxisExtent: 240,
+                        childAspectRatio: 0.85,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 14,
                       ),
                       itemCount: seriesList.length,
                       itemBuilder: (_, i) => _SeriesCard(
@@ -85,8 +114,10 @@ class SeriesListScreen extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showDialog(context, ref),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Series'),
+        backgroundColor: AppTheme.accentPrimary,
+        foregroundColor: AppTheme.accentText,
+        icon: const Icon(Icons.add_rounded, size: 20),
+        label: const Text('Add Series', style: TextStyle(fontWeight: FontWeight.w600)),
       ),
     );
   }
@@ -107,13 +138,17 @@ class SeriesListScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surfacePrimary,
-        title: const Text('Delete Series'),
-        content: const Text('Also deletes all variants within this series.'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: const Text('Delete Series', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+        content: const Text(
+          'Also deletes all variants within this series. Continue?',
+          style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondary))),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed, foregroundColor: Colors.white, elevation: 0),
             child: const Text('Delete'),
           ),
         ],
@@ -136,54 +171,63 @@ class _SeriesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTapVariants,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Hero image
-            Expanded(
+    return AppCard(
+      padding: EdgeInsets.zero,
+      onTap: onTapVariants,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Container(
+              color: AppTheme.pageBackground,
               child: series.heroImageUrl != null
                   ? Image.network(series.heroImageUrl!, fit: BoxFit.cover)
-                  : Container(
-                      color: AppTheme.surfaceHover,
-                      child: const Icon(Icons.image_outlined, color: AppTheme.textMuted, size: 40),
+                  : const Center(
+                      child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
                     ),
             ),
-            // Name + actions
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 4, 8),
-              child: Row(children: [
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+            child: Row(
+              children: [
                 Expanded(
-                  child: Text(series.name,
-                      style: Theme.of(context).textTheme.titleSmall,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        series.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      const Text(
+                        'View products →',
+                        style: TextStyle(fontSize: 11, color: AppTheme.accentPrimary, fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
                 ),
                 PopupMenuButton<String>(
                   icon: const Icon(Icons.more_vert, size: 18, color: AppTheme.textSecondary),
                   color: AppTheme.surfacePrimary,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   onSelected: (v) {
                     if (v == 'edit') onEdit();
                     if (v == 'delete') onDelete();
                     if (v == 'variants') onTapVariants();
                   },
                   itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'variants', child: Text('Manage Variants')),
-                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppTheme.errorRed))),
+                    const PopupMenuItem(value: 'variants', child: Text('Manage Variants', style: TextStyle(fontSize: 13))),
+                    const PopupMenuItem(value: 'edit', child: Text('Edit', style: TextStyle(fontSize: 13))),
+                    const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppTheme.errorRed, fontSize: 13))),
                   ],
                 ),
-              ]),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Text('Tap for variants', style: Theme.of(context).textTheme.bodySmall),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -262,7 +306,8 @@ class _SeriesDialogState extends State<_SeriesDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: AppTheme.surfacePrimary,
-      title: Text(widget.series == null ? 'Add Series' : 'Edit Series'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      title: Text(widget.series == null ? 'Add Series' : 'Edit Series', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
       content: SizedBox(
         width: 360,
         child: Column(
@@ -272,38 +317,36 @@ class _SeriesDialogState extends State<_SeriesDialog> {
               onTap: _pickImage,
               child: Container(
                 width: double.infinity,
-                height: 140,
+                height: 120,
                 decoration: BoxDecoration(
-                  color: AppTheme.surfaceHover,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.divider),
+                  color: AppTheme.pageBackground,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.cardBorder, width: 0.5),
                 ),
                 child: _pickedImage != null
-                    ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(_pickedImage!, fit: BoxFit.cover))
+                    ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(_pickedImage!, fit: BoxFit.cover))
                     : _imageUrl != null
-                        ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(_imageUrl!, fit: BoxFit.cover))
-                        : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            const Icon(Icons.add_photo_alternate_outlined, color: AppTheme.textMuted, size: 36),
-                            const SizedBox(height: 8),
-                            Text('Upload hero image', style: Theme.of(context).textTheme.bodySmall),
+                        ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(_imageUrl!, fit: BoxFit.cover))
+                        : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            Icon(Icons.add_photo_alternate_outlined, color: AppTheme.textMuted, size: 32),
+                            SizedBox(height: 6),
+                            Text('Upload image', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
                           ]),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             TextField(
               controller: _nameCtrl,
-              style: const TextStyle(color: AppTheme.textPrimary),
-              decoration: const InputDecoration(labelText: 'Series Name'),
+              style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+              decoration: const InputDecoration(labelText: 'Series Name *'),
             ),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        ElevatedButton(
-          onPressed: _loading ? null : _save,
-          child: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Save'),
-        ),
+        AppSecondaryButton(label: 'Cancel', height: 38, onPressed: () => Navigator.pop(context)),
+        const SizedBox(width: 8),
+        AppPrimaryButton(label: 'Save', height: 38, isLoading: _loading, onPressed: _save),
       ],
     );
   }

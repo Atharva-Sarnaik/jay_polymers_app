@@ -10,61 +10,110 @@ class AppTheme {
   // ── Brand palette ─────────────────────────────────────────
   static const Color pageBackground = Color(0xFFF7F5F0);
   static const Color surfaceElevated = Color(0xFFFFFFFF);
-  static const Color accentPrimary = Color(0xFFEA9B2E);
-  static const Color accentSecondary = Color(0xFFB8712A);
-  static const Color accentText = Color(0xFF3D2705);
-
-  static const Color surfaceDark = Color(0xFFFFFFFF); // Kept for 1:1 migration, same as surfacePrimary
   static const Color surfacePrimary = Color(0xFFFFFFFF);
-  static const Color surfaceHover = Color(0xFFF9FAFB); // Slight gray hover
+  static const Color surfaceDark = Color(0xFFFFFFFF);
+  static const Color surfaceHover = Color(0xFFF2EFE8);
 
+  // ── Accent (Teal) ──────────────────────────────────────────
+  static const Color accentPrimary = Color(0xFF147D82);
+  static const Color accentHover = Color(0xFF0F5F63);
+  static const Color accentSecondary = Color(0xFF0F5F63);
+  static const Color accentTint = Color(0xFFE8F5F5);
+  static const Color accentText = Color(0xFFFFFFFF);
+
+  // ── Text colors ────────────────────────────────────────────
   static const Color textPrimary = Color(0xFF1E2A38);
   static const Color textSecondary = Color(0xFF6B7280);
   static const Color textMuted = Color(0xFF8A8578);
 
-  static const Color statusDraft = Color(0xFF64748B);
-  static const Color statusSubmitted = Color(0xFF1D4ED8);
-  static const Color statusChit = Color(0xFF7E22CE);
-  static const Color statusDiscounted = Color(0xFF96591A);
-  static const Color statusInvoiced = Color(0xFF1F9254);
-  static const Color statusSent = Color(0xFF1F9254);
+  // ── Status colors & tints ──────────────────────────────────
+  static const Color statusSuccess = Color(0xFF1F9254);
+  static const Color statusSuccessBg = Color(0xFFE3F5EA);
 
-  static const Color errorRed = Color(0xFFEF4444);
+  static const Color statusPending = Color(0xFFC2410C);
+  static const Color statusPendingBg = Color(0xFFFDECE1);
+
+  static const Color statusInProgress = Color(0xFF3B5BDB);
+  static const Color statusInProgressBg = Color(0xFFE8ECFB);
+
+  // Status mapping aliases
+  static const Color statusDraft = Color(0xFF6B7280);
+  static const Color statusDraftBg = Color(0xFFF3F4F6);
+
+  static const Color statusSubmitted = Color(0xFFC2410C);
+  static const Color statusSubmittedBg = Color(0xFFFDECE1);
+
+  static const Color statusChit = Color(0xFF3B5BDB);
+  static const Color statusChitBg = Color(0xFFE8ECFB);
+
+  static const Color statusDiscounted = Color(0xFF3B5BDB);
+  static const Color statusDiscountedBg = Color(0xFFE8ECFB);
+
+  static const Color statusInvoiced = Color(0xFF1F9254);
+  static const Color statusInvoicedBg = Color(0xFFE3F5EA);
+
+  static const Color statusSent = Color(0xFF1F9254);
+  static const Color statusSentBg = Color(0xFFE3F5EA);
+
+  // Utility colors
+  static const Color errorRed = Color(0xFFDC2626);
   static const Color successGreen = Color(0xFF1F9254);
-  static const Color warningOrange = Color(0xFF96591A);
+  static const Color successTint = Color(0xFFE3F5EA);
+  static const Color pendingTint = Color(0xFFFDECE1);
+  static const Color inProgressTint = Color(0xFFE8ECFB);
+  static const Color warningOrange = Color(0xFFC2410C);
+
+  // Borders & Dividers
+  static const Color cardBorder = Color(0xFFEAE5D9);
   static const Color divider = Color(0xFFE5E1D6);
+  static const Color dividerSubtle = Color(0xFFEEEAE0);
 
   // ── Typography ────────────────────────────────────────────
+  static TextStyle get monoCode => GoogleFonts.jetBrainsMono(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: textMuted,
+        letterSpacing: -0.2,
+      );
 
-  static TextTheme get _textTheme => GoogleFonts.outfitTextTheme(
+  static TextStyle get monoCodeSmall => GoogleFonts.jetBrainsMono(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: textMuted,
+        letterSpacing: -0.2,
+      );
+
+  static TextTheme get _textTheme => GoogleFonts.interTextTheme(
         const TextTheme(
           displayLarge: TextStyle(
-              fontSize: 32,
+              fontSize: 30,
               fontWeight: FontWeight.w700,
               color: textPrimary,
               letterSpacing: -0.5),
           displayMedium: TextStyle(
-              fontSize: 26,
+              fontSize: 24,
               fontWeight: FontWeight.w600,
-              color: textPrimary),
+              color: textPrimary,
+              letterSpacing: -0.3),
           titleLarge: TextStyle(
-              fontSize: 20,
+              fontSize: 18,
               fontWeight: FontWeight.w600,
-              color: textPrimary),
+              color: textPrimary,
+              letterSpacing: -0.2),
           titleMedium: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
               color: textPrimary),
           titleSmall: TextStyle(
-              fontSize: 14,
+              fontSize: 13,
               fontWeight: FontWeight.w500,
               color: textSecondary),
           bodyLarge: TextStyle(
-              fontSize: 16,
+              fontSize: 15,
               fontWeight: FontWeight.w400,
               color: textPrimary),
           bodyMedium: TextStyle(
-              fontSize: 14,
+              fontSize: 13,
               fontWeight: FontWeight.w400,
               color: textSecondary),
           bodySmall: TextStyle(
@@ -72,15 +121,14 @@ class AppTheme {
               fontWeight: FontWeight.w400,
               color: textMuted),
           labelLarge: TextStyle(
-              fontSize: 14,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
               color: textPrimary,
-              letterSpacing: 0.3),
+              letterSpacing: 0.2),
         ),
       );
 
   // ── Light Theme ───────────────────────────────────
-
   static ThemeData get lightTheme => ThemeData(
         useMaterial3: true,
         brightness: Brightness.light,
@@ -97,20 +145,24 @@ class AppTheme {
         appBarTheme: AppBarTheme(
           backgroundColor: surfaceElevated,
           elevation: 0,
+          scrolledUnderElevation: 0,
           centerTitle: false,
-          titleTextStyle: GoogleFonts.outfit(
-            fontSize: 20,
+          titleTextStyle: GoogleFonts.inter(
+            fontSize: 17,
             fontWeight: FontWeight.w600,
             color: textPrimary,
           ),
           iconTheme: const IconThemeData(color: textPrimary),
+          shape: const Border(
+            bottom: BorderSide(color: cardBorder, width: 0.5),
+          ),
         ),
         cardTheme: CardThemeData(
           color: surfacePrimary,
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: divider, width: 1), // Using 1px border for crispness on Windows
+            side: const BorderSide(color: cardBorder, width: 0.5),
           ),
           margin: EdgeInsets.zero,
         ),
@@ -119,36 +171,39 @@ class AppTheme {
             backgroundColor: accentPrimary,
             foregroundColor: accentText,
             elevation: 0,
-            padding:
-                const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            shadowColor: Colors.transparent,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)),
-            textStyle: GoogleFonts.outfit(
-              fontSize: 15,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            textStyle: GoogleFonts.inter(
+              fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
           ),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            foregroundColor: accentPrimary,
-            side: const BorderSide(color: accentPrimary, width: 1.5),
-            padding:
-                const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            backgroundColor: surfacePrimary,
+            foregroundColor: textPrimary,
+            elevation: 0,
+            side: const BorderSide(color: cardBorder, width: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)),
-            textStyle: GoogleFonts.outfit(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            textStyle: GoogleFonts.inter(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ),
         textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
             foregroundColor: accentPrimary,
-            textStyle: GoogleFonts.outfit(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
+            textStyle: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
@@ -156,25 +211,27 @@ class AppTheme {
           filled: true,
           fillColor: surfacePrimary,
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: divider),
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: cardBorder, width: 0.5),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: divider),
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: cardBorder, width: 0.5),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide:
-                const BorderSide(color: accentPrimary, width: 1.5),
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: accentPrimary, width: 1.5),
           ),
-          labelStyle: const TextStyle(color: textSecondary),
-          hintStyle: const TextStyle(color: textMuted),
+          labelStyle: const TextStyle(color: textSecondary, fontSize: 13),
+          hintStyle: const TextStyle(color: textMuted, fontSize: 13),
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         ),
-        dividerTheme:
-            const DividerThemeData(color: divider, thickness: 1),
+        dividerTheme: const DividerThemeData(
+          color: cardBorder,
+          thickness: 0.5,
+          space: 1,
+        ),
         iconTheme: const IconThemeData(color: textSecondary),
         bottomNavigationBarTheme: const BottomNavigationBarThemeData(
           backgroundColor: surfaceElevated,
@@ -182,63 +239,111 @@ class AppTheme {
           unselectedItemColor: textMuted,
           type: BottomNavigationBarType.fixed,
           elevation: 0,
+          selectedLabelStyle:
+              TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+          unselectedLabelStyle:
+              TextStyle(fontWeight: FontWeight.w400, fontSize: 12),
         ),
         navigationRailTheme: const NavigationRailThemeData(
           backgroundColor: surfaceElevated,
-          selectedIconTheme: IconThemeData(color: accentSecondary),
+          selectedIconTheme: IconThemeData(color: accentPrimary),
           unselectedIconTheme: IconThemeData(color: textMuted),
-          selectedLabelTextStyle: TextStyle(color: accentPrimary),
-          unselectedLabelTextStyle: TextStyle(color: textMuted),
-          indicatorColor: Color(0x30E8A020),
+          selectedLabelTextStyle: TextStyle(
+            color: accentPrimary,
+            fontWeight: FontWeight.w600,
+            fontSize: 13,
+          ),
+          unselectedLabelTextStyle: TextStyle(
+            color: textMuted,
+            fontWeight: FontWeight.w400,
+            fontSize: 13,
+          ),
+          indicatorColor: accentTint,
         ),
         chipTheme: ChipThemeData(
           backgroundColor: surfacePrimary,
-          labelStyle: const TextStyle(color: textSecondary, fontSize: 13),
-          side: const BorderSide(color: divider),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          selectedColor: accentTint,
+          labelStyle: const TextStyle(color: textSecondary, fontSize: 12),
+          side: const BorderSide(color: cardBorder, width: 0.5),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
         ),
         floatingActionButtonTheme: const FloatingActionButtonThemeData(
           backgroundColor: accentPrimary,
           foregroundColor: accentText,
-          elevation: 4,
+          elevation: 2,
         ),
       );
 
-  // ── Status color helper ───────────────────────────────────
+  // ── Status helpers ───────────────────────────────────────
   static Color statusColor(String status) {
-    switch (status) {
+    switch (status.toUpperCase()) {
       case 'DRAFT':
         return statusDraft;
       case 'SUBMITTED':
-        return statusSubmitted;
+      case 'PENDING':
+        return statusPending;
       case 'CHIT_GENERATED':
-        return statusChit;
       case 'DISCOUNTED':
-        return statusDiscounted;
+      case 'PROCESSING':
+      case 'IN_PROGRESS':
+        return statusInProgress;
       case 'INVOICED':
-        return statusInvoiced;
       case 'SENT_TO_CUSTOMER':
-        return statusSent;
+      case 'COMPLETED':
+      case 'APPROVED':
+        return statusSuccess;
       default:
         return textMuted;
     }
   }
 
+  static Color statusBgColor(String status) {
+    switch (status.toUpperCase()) {
+      case 'DRAFT':
+        return statusDraftBg;
+      case 'SUBMITTED':
+      case 'PENDING':
+        return statusPendingBg;
+      case 'CHIT_GENERATED':
+      case 'DISCOUNTED':
+      case 'PROCESSING':
+      case 'IN_PROGRESS':
+        return statusInProgressBg;
+      case 'INVOICED':
+      case 'SENT_TO_CUSTOMER':
+      case 'COMPLETED':
+      case 'APPROVED':
+        return statusSuccessBg;
+      default:
+        return const Color(0xFFF3F4F6);
+    }
+  }
+
   static String statusLabel(String status) {
-    switch (status) {
+    switch (status.toUpperCase()) {
       case 'DRAFT':
         return 'Draft';
       case 'SUBMITTED':
         return 'New Order';
+      case 'PENDING':
+        return 'Pending';
       case 'CHIT_GENERATED':
         return 'Chit Sent';
       case 'DISCOUNTED':
         return 'Ready to Invoice';
+      case 'IN_PROGRESS':
+      case 'PROCESSING':
+        return 'Processing';
       case 'INVOICED':
-        return 'Invoice Generated';
+        return 'Invoiced';
       case 'SENT_TO_CUSTOMER':
-        return 'Complete';
+        return 'Sent to Customer';
+      case 'COMPLETED':
+        return 'Completed';
+      case 'APPROVED':
+        return 'Approved';
       default:
         return status;
     }
