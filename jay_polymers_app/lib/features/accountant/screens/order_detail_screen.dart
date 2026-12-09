@@ -353,6 +353,33 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           },
                         ),
                       ],
+
+                      if (order.status == 'INVOICED' || order.status == 'SENT_TO_CUSTOMER') ...[
+                        const SizedBox(height: 16),
+                        AppCard(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text('Payment Status', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
+                              DropdownButton<String>(
+                                value: order.paymentStatus,
+                                underline: const SizedBox.shrink(),
+                                items: const [
+                                  DropdownMenuItem(value: 'UNPAID', child: Text('UNPAID')),
+                                  DropdownMenuItem(value: 'PARTIAL', child: Text('PARTIAL')),
+                                  DropdownMenuItem(value: 'PAID', child: Text('PAID')),
+                                ],
+                                onChanged: (val) async {
+                                  if (val == null || val == order.paymentStatus) return;
+                                  await supabase.from('orders').update({'payment_status': val}).eq('id', order.id);
+                                  ref.invalidate(orderDetailProvider(widget.orderId));
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

@@ -21,6 +21,7 @@ class AdminShell extends ConsumerWidget {
     final isDesktop = MediaQuery.of(context).size.width >= 800;
 
     final navItems = [
+      const AppNavItem(AppRoutes.adminDashboard, Icons.analytics_outlined, Icons.analytics, 'Overview'),
       const AppNavItem(AppRoutes.adminBrands, Icons.category_outlined, Icons.category, 'Catalog'),
       const AppNavItem(AppRoutes.adminCustomers, Icons.people_outline, Icons.people, 'Customers'),
       const AppNavItem(AppRoutes.adminTeam, Icons.badge_outlined, Icons.badge, 'Team'),

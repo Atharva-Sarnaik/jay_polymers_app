@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/auth/auth_provider.dart';
+import '../../../core/db/offline_repository.dart';
 import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
@@ -85,6 +86,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           context.go(AppRoutes.repCustomers);
         }
       } else {
+        await OfflineRepository.saveOfflineOrder(
+          localId: localDraftId,
+          customerId: customer.id,
+          customerName: customer.name,
+          items: cart,
+        );
+        ref.read(cartProvider.notifier).clear();
+        ref.read(activeCustomerProvider.notifier).state = null;
+
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(

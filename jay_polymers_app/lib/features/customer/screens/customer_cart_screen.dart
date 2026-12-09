@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/db/offline_repository.dart';
 import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
@@ -66,20 +67,12 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
 
         await supabase.from('order_line_items').insert(orderItems);
       } else {
-        // Offline: save to local storage
-        final orderDraft = {
-          'id': localDraftId,
-          'customer_id': customer.id,
-          'employee_id': null,
-          'status': 'DRAFT_OFFLINE',
-          'created_at': DateTime.now().toIso8601String(),
-          'items': cart.map((ci) => {
-            'variant_id': ci.variant.id,
-            'qty': ci.qty,
-            'mrp_snapshot': ci.variant.mrp,
-            'std_discount_rate_snapshot': ci.variant.currentDiscountRate,
-          }).toList(),
-        };
+        await OfflineRepository.saveOfflineOrder(
+          localId: localDraftId,
+          customerId: customer.id,
+          customerName: customer.name,
+          items: cart,
+        );
       }
 
       ref.read(cartProvider.notifier).clear();

@@ -6,11 +6,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import 'package:printing/printing.dart';
+
+import '../../../core/config/app_config.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/supabase/storage_service.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
+import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/status_badge.dart';
+import '../../rep/providers/cart_provider.dart';
 
 final customerOrderDetailProvider = FutureProvider.autoDispose.family<Order?, String>((ref, orderId) async {
   final data = await supabase
@@ -189,17 +196,88 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                                 padding: EdgeInsets.symmetric(vertical: 10.0),
                                 child: Divider(height: 1),
                               ),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text('Grand Total (Incl. GST)', style: Theme.of(context).textTheme.titleMedium),
-                                  Text(currencyFmt.format(grandTotal), style: Theme.of(context).textTheme.displayMedium?.copyWith(color: AppTheme.accentPrimary)),
-                                ],
-                              ),
-                            ],
-                          ),
-                        );
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text('Grand Total (Incl. GST)', style: Theme.of(context).textTheme.titleMedium),
+                                    Text(currencyFmt.format(grandTotal), style: Theme.of(context).textTheme.displayMedium?.copyWith(color: AppTheme.accentPrimary)),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
                       }
+                    ),
+                    const SizedBox(height: 20),
+                    if (order.invoicePdfUrl != null) ...[
+                      AppSecondaryButton(
+                        label: 'Download / Print Invoice PDF',
+                        icon: Icons.picture_as_pdf_outlined,
+                        width: double.infinity,
+                        onPressed: () async {
+                          try {
+                            final pdfBytes = await StorageService.downloadPdfBytes(
+                              AppConfig.bucketInvoices,
+                              order.invoicePdfUrl!,
+                            );
+                            await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Error loading invoice: $e'), backgroundColor: AppTheme.errorRed),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    AppPrimaryButton(
+                      label: 'Reorder These Items',
+                      icon: Icons.replay_rounded,
+                      width: double.infinity,
+                      onPressed: () async {
+                        final variantIds = order.lineItems.map((i) => i.variantId).toList();
+                        if (variantIds.isEmpty) return;
+                        try {
+                          final variantsData = await supabase
+                              .from('variants_with_current_discount')
+                              .select()
+                              .inFilter('id', variantIds)
+                              .eq('is_active', true);
+
+                          final variantMap = {
+                            for (final row in (variantsData as List))
+                              row['id'] as String: Variant.fromJson(row as Map<String, dynamic>)
+                          };
+
+                          final cartNotifier = ref.read(cartProvider.notifier);
+                          int added = 0;
+                          for (final item in order.lineItems) {
+                            final v = variantMap[item.variantId];
+                            if (v != null) {
+                              cartNotifier.setVariantQty(v, item.qty);
+                              added++;
+                            }
+                          }
+
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Added $added item(s) to your cart'),
+                                backgroundColor: AppTheme.statusSuccess,
+                              ),
+                            );
+                            context.go(AppRoutes.customerCart);
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Error reordering: $e'), backgroundColor: AppTheme.errorRed),
+                            );
+                          }
+                        }
+                      },
                     ),
                   ],
                 );

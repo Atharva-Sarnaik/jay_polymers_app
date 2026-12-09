@@ -19,6 +19,7 @@ import '../../features/admin/screens/discount_rate_screen.dart';
 import '../../features/admin/screens/customer_manager_screen.dart';
 import '../../features/admin/screens/team_manager_screen.dart';
 import '../../features/admin/screens/catalog_import_screen.dart';
+import '../../features/admin/screens/kpi_dashboard_screen.dart';
 import '../../features/rep/rep_shell.dart';
 import '../../features/rep/screens/my_customers_screen.dart';
 import '../../features/rep/screens/brand_catalog_screen.dart';
@@ -53,6 +54,7 @@ class AppRoutes {
 
   // Admin
   static const admin = '/admin';
+  static const adminDashboard = '/admin/dashboard';
   static const adminBrands = '/admin/brands';
   static const adminSeries = '/admin/brands/:brandId/series';
   static const adminVariants = '/admin/series/:seriesId/variants';
@@ -74,6 +76,7 @@ class AppRoutes {
 
   // Accountant
   static const accountant = '/accountant';
+  static const accountantDashboard = '/accountant/dashboard';
   static const accountantQueue = '/accountant/queue';
   static const accountantOrderDetail = '/accountant/orders/:orderId';
   static const accountantDiscount = '/accountant/orders/:orderId/discount';
@@ -169,6 +172,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, __, child) => AdminShell(child: child),
         routes: [
           GoRoute(
+              path: AppRoutes.adminDashboard,
+              builder: (_, __) => const KpiDashboardScreen()),
+          GoRoute(
               path: AppRoutes.adminBrands,
               builder: (_, __) => const BrandListScreen()),
           GoRoute(
@@ -239,6 +245,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         builder: (_, __, child) => RequireApprovalWrapper(child: AccountantShell(child: child)),
         routes: [
+          GoRoute(
+              path: AppRoutes.accountantDashboard,
+              builder: (_, __) => const KpiDashboardScreen()),
           GoRoute(
               path: AppRoutes.accountantQueue,
               builder: (_, __) => const OrderQueueScreen()),

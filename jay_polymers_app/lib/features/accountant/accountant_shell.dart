@@ -22,6 +22,7 @@ class AccountantShell extends ConsumerWidget {
 
     final navItems = [
       const AppNavItem(AppRoutes.accountantQueue, Icons.inbox_outlined, Icons.inbox, 'Queue'),
+      const AppNavItem(AppRoutes.accountantDashboard, Icons.analytics_outlined, Icons.analytics, 'Overview'),
       const AppNavItem(AppRoutes.accountantBrands, Icons.category_outlined, Icons.category, 'Catalog'),
     ];
 

@@ -1,12 +1,79 @@
 // ─────────────────────────────────────────────────────────────
-// cart_provider.dart — Riverpod cart state for the active order
+// cart_provider.dart — Riverpod cart state with local persistence
 // ─────────────────────────────────────────────────────────────
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../shared/models/models.dart';
 
 class CartNotifier extends Notifier<List<CartItem>> {
+  static const _storageKey = 'active_cart_v1';
+
   @override
-  List<CartItem> build() => [];
+  List<CartItem> build() {
+    _restoreCart();
+    return [];
+  }
+
+  Future<void> _restoreCart() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_storageKey);
+      if (raw == null || raw.isEmpty) return;
+
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final restored = decoded.map((entry) {
+        final m = entry as Map<String, dynamic>;
+        final variant = Variant(
+          id: m['id'] as String,
+          seriesId: m['series_id'] as String,
+          name: m['name'] as String,
+          mrp: (m['mrp'] as num).toDouble(),
+          stdPkgQty: m['std_pkg_qty'] as int? ?? 1,
+          boxPkgQty: m['box_pkg_qty'] as int? ?? 1,
+          hsnCode: m['hsn_code'] as String?,
+          currentDiscountRate: (m['current_discount_rate'] as num?)?.toDouble() ?? 0,
+          createdAt: DateTime.tryParse(m['created_at'] as String? ?? '') ?? DateTime.now(),
+        );
+        return CartItem(variant: variant, qty: m['qty'] as int);
+      }).toList();
+
+      if (state.isEmpty && restored.isNotEmpty) {
+        state = restored;
+      }
+    } catch (_) {
+      // Ignore storage errors (e.g. in headless unit tests)
+    }
+  }
+
+  Future<void> _persistCart(List<CartItem> items) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (items.isEmpty) {
+        await prefs.remove(_storageKey);
+      } else {
+        final encoded = jsonEncode(
+          items
+              .map((i) => {
+                    'id': i.variant.id,
+                    'series_id': i.variant.seriesId,
+                    'name': i.variant.name,
+                    'mrp': i.variant.mrp,
+                    'std_pkg_qty': i.variant.stdPkgQty,
+                    'box_pkg_qty': i.variant.boxPkgQty,
+                    'hsn_code': i.variant.hsnCode,
+                    'current_discount_rate': i.variant.currentDiscountRate,
+                    'created_at': i.variant.createdAt.toIso8601String(),
+                    'qty': i.qty,
+                  })
+              .toList(),
+        );
+        await prefs.setString(_storageKey, encoded);
+      }
+    } catch (_) {
+      // Ignore storage errors
+    }
+  }
 
   void addItem(Variant variant) {
     final idx = state.indexWhere((i) => i.variant.id == variant.id);
@@ -19,6 +86,7 @@ class CartNotifier extends Notifier<List<CartItem>> {
     } else {
       state = [...state, CartItem(variant: variant, qty: 1)];
     }
+    _persistCart(state);
   }
 
   void setVariantQty(Variant variant, int qty) {
@@ -36,6 +104,7 @@ class CartNotifier extends Notifier<List<CartItem>> {
     } else {
       state = [...state, CartItem(variant: variant, qty: qty)];
     }
+    _persistCart(state);
   }
 
   void setQty(String variantId, int qty) {
@@ -44,13 +113,18 @@ class CartNotifier extends Notifier<List<CartItem>> {
       return;
     }
     state = state.map((i) => i.variant.id == variantId ? CartItem(variant: i.variant, qty: qty) : i).toList();
+    _persistCart(state);
   }
 
   void removeItem(String variantId) {
     state = state.where((i) => i.variant.id != variantId).toList();
+    _persistCart(state);
   }
 
-  void clear() => state = [];
+  void clear() {
+    state = [];
+    _persistCart(state);
+  }
 
   int qtyFor(String variantId) {
     final idx = state.indexWhere((i) => i.variant.id == variantId);

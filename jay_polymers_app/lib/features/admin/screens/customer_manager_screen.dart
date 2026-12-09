@@ -113,6 +113,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                             itemCount: customers.length,
                             itemBuilder: (_, i) => _CustomerCard(
                               customer: customers[i],
+                              onAssignRep: () => _showAssignRepDialog(context, customers[i]),
                               onEdit: () => _showDialog(context, ref, customer: customers[i]),
                               onDelete: () => _archive(context, ref, customers[i].id),
                             ),
@@ -130,6 +131,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                             itemCount: customers.length,
                             itemBuilder: (_, i) => _CustomerCard(
                               customer: customers[i],
+                              onAssignRep: () => _showAssignRepDialog(context, customers[i]),
                               onEdit: () => _showDialog(context, ref, customer: customers[i]),
                               onDelete: () => _archive(context, ref, customers[i].id),
                             ),
@@ -254,14 +256,27 @@ class CustomerManagerScreen extends ConsumerWidget {
       ref.invalidate(repOnboardedCustomersProvider);
     }
   }
+
+  void _showAssignRepDialog(BuildContext context, Customer customer) {
+    showDialog(
+      context: context,
+      builder: (_) => _AssignRepDialog(customer: customer),
+    );
+  }
 }
 
 class _CustomerCard extends StatelessWidget {
   final Customer customer;
+  final VoidCallback onAssignRep;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
-  const _CustomerCard({required this.customer, required this.onEdit, required this.onDelete});
+  const _CustomerCard({
+    required this.customer,
+    required this.onAssignRep,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -312,6 +327,11 @@ class _CustomerCard extends StatelessWidget {
               ],
             ),
           ),
+          IconButton(
+            icon: const Icon(Icons.person_add_alt_1_outlined, size: 18, color: AppTheme.accentPrimary),
+            tooltip: 'Assign Sales Rep',
+            onPressed: onAssignRep,
+          ),
           IconButton(icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.textSecondary), onPressed: onEdit),
           IconButton(icon: const Icon(Icons.archive_outlined, size: 18, color: AppTheme.errorRed), onPressed: onDelete),
         ],
@@ -335,6 +355,7 @@ class _CustomerDialogState extends State<_CustomerDialog> {
   final _emailCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   final _gstinCtrl = TextEditingController();
+  final _creditLimitCtrl = TextEditingController();
   bool _loading = false;
 
   @override
@@ -347,12 +368,15 @@ class _CustomerDialogState extends State<_CustomerDialog> {
       _emailCtrl.text = c.email ?? '';
       _addressCtrl.text = c.address ?? '';
       _gstinCtrl.text = c.gstin ?? '';
+      if (c.creditLimit > 0) {
+        _creditLimitCtrl.text = c.creditLimit.toStringAsFixed(0);
+      }
     }
   }
 
   @override
   void dispose() {
-    for (final c in [_nameCtrl, _phoneCtrl, _emailCtrl, _addressCtrl, _gstinCtrl]) c.dispose();
+    for (final c in [_nameCtrl, _phoneCtrl, _emailCtrl, _addressCtrl, _gstinCtrl, _creditLimitCtrl]) c.dispose();
     super.dispose();
   }
 
@@ -366,6 +390,7 @@ class _CustomerDialogState extends State<_CustomerDialog> {
         'email': _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
         'address': _addressCtrl.text.trim().isEmpty ? null : _addressCtrl.text.trim(),
         'gstin': _gstinCtrl.text.trim().isEmpty ? null : _gstinCtrl.text.trim(),
+        'credit_limit': double.tryParse(_creditLimitCtrl.text.trim()) ?? 0,
       };
       if (widget.customer == null) {
         await supabase.from('customers').insert(payload);
@@ -399,6 +424,8 @@ class _CustomerDialogState extends State<_CustomerDialog> {
             const SizedBox(height: 12),
             TextField(controller: _gstinCtrl, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'GSTIN')),
             const SizedBox(height: 12),
+            TextField(controller: _creditLimitCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Credit Limit (₹)')),
+            const SizedBox(height: 12),
             TextField(controller: _addressCtrl, maxLines: 3, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Address', alignLabelWithHint: true)),
           ]),
         ),
@@ -407,6 +434,124 @@ class _CustomerDialogState extends State<_CustomerDialog> {
         AppSecondaryButton(label: 'Cancel', height: 38, onPressed: () => Navigator.pop(context)),
         const SizedBox(width: 8),
         AppPrimaryButton(label: 'Save', height: 38, isLoading: _loading, onPressed: _save),
+      ],
+    );
+  }
+}
+
+class _AssignRepDialog extends StatefulWidget {
+  final Customer customer;
+  const _AssignRepDialog({required this.customer});
+
+  @override
+  State<_AssignRepDialog> createState() => _AssignRepDialogState();
+}
+
+class _AssignRepDialogState extends State<_AssignRepDialog> {
+  bool _loading = true;
+  bool _saving = false;
+  List<Map<String, dynamic>> _reps = [];
+  Set<String> _assignedRepIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final repsRes = await supabase
+          .from('profiles')
+          .select('id, full_name')
+          .eq('role', 'employee')
+          .eq('is_active', true)
+          .order('full_name');
+      final assignedRes = await supabase
+          .from('employee_customer_assignments')
+          .select('employee_id')
+          .eq('customer_id', widget.customer.id);
+
+      if (mounted) {
+        setState(() {
+          _reps = List<Map<String, dynamic>>.from(repsRes as List);
+          _assignedRepIds = (assignedRes as List)
+              .map((r) => r['employee_id'] as String)
+              .toSet();
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error loading reps: $e'), backgroundColor: AppTheme.errorRed),
+        );
+      }
+    }
+  }
+
+  Future<void> _toggleRep(String repId, bool assign) async {
+    setState(() => _saving = true);
+    try {
+      if (assign) {
+        await supabase.from('employee_customer_assignments').insert({
+          'employee_id': repId,
+          'customer_id': widget.customer.id,
+          'assigned_by': supabase.auth.currentUser?.id,
+        });
+        _assignedRepIds.add(repId);
+      } else {
+        await supabase
+            .from('employee_customer_assignments')
+            .delete()
+            .eq('employee_id', repId)
+            .eq('customer_id', widget.customer.id);
+        _assignedRepIds.remove(repId);
+      }
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error updating assignment: $e'), backgroundColor: AppTheme.errorRed),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.surfacePrimary,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      title: Text('Assign Sales Reps — ${widget.customer.name}',
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+      content: SizedBox(
+        width: 380,
+        height: 300,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary))
+            : _reps.isEmpty
+                ? const Center(child: Text('No active sales reps found.'))
+                : ListView.builder(
+                    itemCount: _reps.length,
+                    itemBuilder: (_, i) {
+                      final rep = _reps[i];
+                      final repId = rep['id'] as String;
+                      final isAssigned = _assignedRepIds.contains(repId);
+                      return CheckboxListTile(
+                        value: isAssigned,
+                        activeColor: AppTheme.accentPrimary,
+                        title: Text(rep['full_name'] as String? ?? 'Sales Rep'),
+                        onChanged: _saving ? null : (v) => _toggleRep(repId, v ?? false),
+                      );
+                    },
+                  ),
+      ),
+      actions: [
+        AppPrimaryButton(label: 'Done', height: 38, onPressed: () => Navigator.pop(context)),
       ],
     );
   }

@@ -139,6 +139,7 @@ class Customer {
   final String? address;
   final String? gstin;
   final bool isActive;
+  final double creditLimit;
   final String? createdByEmployeeId;
   final String? creatorName;
 
@@ -150,6 +151,7 @@ class Customer {
     this.address,
     this.gstin,
     this.isActive = true,
+    this.creditLimit = 0,
     this.createdByEmployeeId,
     this.creatorName,
   });
@@ -167,6 +169,7 @@ class Customer {
       address: j['address'] as String?,
       gstin: j['gstin'] as String?,
       isActive: j['is_active'] as bool? ?? true,
+      creditLimit: (j['credit_limit'] as num?)?.toDouble() ?? 0,
       createdByEmployeeId: j['created_by_employee_id'] as String?,
       creatorName: cName,
     );
@@ -182,6 +185,8 @@ class Order {
   final String? chitPdfUrl;
   final String? invoicePdfUrl;
   final String? invoiceNumber;
+  final String paymentStatus;
+  final double paidAmount;
   final DateTime createdAt;
   final DateTime updatedAt;
   // Denormalized
@@ -197,6 +202,8 @@ class Order {
     this.chitPdfUrl,
     this.invoicePdfUrl,
     this.invoiceNumber,
+    this.paymentStatus = 'UNPAID',
+    this.paidAmount = 0,
     required this.createdAt,
     required this.updatedAt,
     this.customerName,
@@ -212,6 +219,8 @@ class Order {
         chitPdfUrl: j['chit_pdf_url'] as String?,
         invoicePdfUrl: j['invoice_pdf_url'] as String?,
         invoiceNumber: j['invoice_number'] as String?,
+        paymentStatus: j['payment_status'] as String? ?? 'UNPAID',
+        paidAmount: (j['paid_amount'] as num?)?.toDouble() ?? 0,
         createdAt: DateTime.parse(j['created_at'] as String),
         updatedAt: DateTime.parse(j['updated_at'] as String),
         customerName: j['customers']?['name'] as String?,
