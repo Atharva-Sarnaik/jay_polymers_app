@@ -26,6 +26,7 @@ class AdminShell extends ConsumerWidget {
       const AppNavItem(AppRoutes.adminCustomers, Icons.people_outline, Icons.people, 'Customers'),
       const AppNavItem(AppRoutes.adminTeam, Icons.badge_outlined, Icons.badge, 'Team'),
       const AppNavItem(AppRoutes.adminImport, Icons.upload_file_outlined, Icons.upload_file, 'Bulk Import'),
+      const AppNavItem(AppRoutes.adminTallySettings, Icons.sync_alt_outlined, Icons.sync_alt, 'Tally'),
     ];
 
     int selectedIndex = navItems.indexWhere((n) => location.startsWith(n.path));

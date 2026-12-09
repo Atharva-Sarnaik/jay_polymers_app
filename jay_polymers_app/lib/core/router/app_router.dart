@@ -20,6 +20,8 @@ import '../../features/admin/screens/customer_manager_screen.dart';
 import '../../features/admin/screens/team_manager_screen.dart';
 import '../../features/admin/screens/catalog_import_screen.dart';
 import '../../features/admin/screens/kpi_dashboard_screen.dart';
+import '../../features/admin/screens/tally_settings_screen.dart';
+import '../../features/admin/screens/tally_sync_screen.dart';
 import '../../features/rep/rep_shell.dart';
 import '../../features/rep/screens/my_customers_screen.dart';
 import '../../features/rep/screens/brand_catalog_screen.dart';
@@ -62,6 +64,8 @@ class AppRoutes {
   static const adminCustomers = '/admin/customers';
   static const adminTeam = '/admin/team';
   static const adminImport = '/admin/import';
+  static const adminTallySettings = '/admin/tally-settings';
+  static const adminTallySync = '/admin/tally-sync';
   static const adminSearch = '/admin/search';
 
   // Rep
@@ -85,6 +89,8 @@ class AppRoutes {
   static const accountantSeries = '/accountant/brands/:brandId/series';
   static const accountantVariants = '/accountant/series/:seriesId/variants';
   static const accountantVariantDiscount = '/accountant/variants/:variantId/discount';
+  static const accountantTallySettings = '/accountant/tally-settings';
+  static const accountantTallySync = '/accountant/tally-sync';
   static const accountantSearch = '/accountant/search';
 
   // Customer
@@ -199,6 +205,12 @@ final routerProvider = Provider<GoRouter>((ref) {
               path: AppRoutes.adminImport,
               builder: (_, __) => const CatalogImportScreen()),
           GoRoute(
+              path: AppRoutes.adminTallySettings,
+              builder: (_, __) => const TallySettingsScreen()),
+          GoRoute(
+              path: AppRoutes.adminTallySync,
+              builder: (_, __) => const TallySyncScreen()),
+          GoRoute(
               path: AppRoutes.adminSearch,
               builder: (_, __) => const VariantSearchScreen()),
         ],
@@ -275,6 +287,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
               path: AppRoutes.accountantVariantDiscount,
               builder: (_, s) => DiscountRateScreen(variantId: s.pathParameters['variantId']!)),
+          GoRoute(
+              path: AppRoutes.accountantTallySettings,
+              builder: (_, __) => const TallySettingsScreen()),
+          GoRoute(
+              path: AppRoutes.accountantTallySync,
+              builder: (_, __) => const TallySyncScreen()),
           GoRoute(
               path: AppRoutes.accountantSearch,
               builder: (_, __) => const VariantSearchScreen()),

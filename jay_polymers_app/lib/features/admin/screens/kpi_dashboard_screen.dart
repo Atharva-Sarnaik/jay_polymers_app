@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/supabase/supabase_client.dart';
+import '../../../core/tally/tally_payment_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/app_card.dart';
+import 'tally_settings_screen.dart';
 
 class KpiSummary {
   final int pendingOrders;
@@ -120,10 +122,49 @@ class KpiDashboardScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
-                IconButton(
-                  icon: const Icon(Icons.refresh_rounded),
-                  tooltip: 'Refresh KPIs',
-                  onPressed: () => ref.invalidate(kpiSummaryProvider),
+                Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.payments_outlined),
+                      tooltip: 'Sync Payments from Tally',
+                      onPressed: () async {
+                        final cfg = await ref.read(tallyConfigProvider.future);
+                        if (cfg == null || !cfg.isEnabled) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Enable Tally Mode in Tally Settings first.')),
+                            );
+                          }
+                          return;
+                        }
+                        try {
+                          final res = await TallyPaymentSyncService.syncPayments(cfg);
+                          ref.invalidate(kpiSummaryProvider);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Synced Tally Payments (${res.checkedCount} checked: ${res.markedPaid} Paid, ${res.markedPartial} Partial)',
+                                ),
+                                backgroundColor: AppTheme.statusSuccess,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Sync failed: $e'), backgroundColor: AppTheme.errorRed),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.refresh_rounded),
+                      tooltip: 'Refresh KPIs',
+                      onPressed: () => ref.invalidate(kpiSummaryProvider),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -7,14 +7,19 @@ import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
 import 'package:intl/intl.dart';
 
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../../core/config/app_config.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/storage_service.dart';
 import '../../../core/supabase/supabase_client.dart';
+import '../../../core/tally/tally_client.dart';
+import '../../../core/tally/tally_invoice_pdf.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../admin/screens/tally_settings_screen.dart';
 import 'order_detail_screen.dart';
 
 class GenerateInvoiceScreen extends ConsumerStatefulWidget {
@@ -29,27 +34,31 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
   bool _generating = false;
   final _currencyFmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
-  Future<void> _generate(Order order) async {
+  Future<void> _generate(Order order, TallyConfig? tallyConfig) async {
     setState(() => _generating = true);
     try {
-      final resp = await supabase.functions.invoke('generate-invoice', body: {'order_id': order.id});
-      if (resp.status != 200) throw Exception('Invoice generation failed: ${resp.data}');
+      if (tallyConfig != null && tallyConfig.isEnabled) {
+        await _postToTallyAndFinalize(order, tallyConfig);
+      } else {
+        final resp = await supabase.functions.invoke('generate-invoice', body: {'order_id': order.id});
+        if (resp.status != 200) throw Exception('Invoice generation failed: ${resp.data}');
 
-      final invoiceUrl = resp.data['invoice_url'] as String?;
-      if (invoiceUrl == null) throw Exception('No invoice URL returned');
+        final invoiceUrl = resp.data['invoice_url'] as String?;
+        if (invoiceUrl == null) throw Exception('No invoice URL returned');
 
-      ref.invalidate(orderDetailProvider(widget.orderId));
+        ref.invalidate(orderDetailProvider(widget.orderId));
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Invoice generated!'), backgroundColor: AppTheme.statusSuccess),
-        );
-        final pdfBytes = await StorageService.downloadPdfBytes(
-          AppConfig.bucketInvoices,
-          invoiceUrl,
-        );
-        await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
-        if (mounted) context.go(AppRoutes.accountantQueue);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Invoice generated!'), backgroundColor: AppTheme.statusSuccess),
+          );
+          final pdfBytes = await StorageService.downloadPdfBytes(
+            AppConfig.bucketInvoices,
+            invoiceUrl,
+          );
+          await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+          if (mounted) context.go(AppRoutes.accountantQueue);
+        }
       }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed));
@@ -58,9 +67,137 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
     }
   }
 
+  Future<void> _postToTallyAndFinalize(Order order, TallyConfig cfg) async {
+    // 1. Fetch full customer & variants for Tally mapping
+    final custData = await supabase.from('customers').select().eq('id', order.customerId).single();
+    var customer = Customer.fromJson(custData);
+
+    final variantIds = order.lineItems.map((l) => l.variantId).toSet().toList();
+    final variantsData = variantIds.isEmpty
+        ? <dynamic>[]
+        : await supabase.from('variants').select().inFilter('id', variantIds);
+    final variantsById = <String, Variant>{
+      for (final row in (variantsData as List))
+        row['id'] as String: Variant.fromJson(row as Map<String, dynamic>)
+    };
+
+    // 2. Auto-create missing Customer ledger in Tally
+    if (customer.tallyLedgerName == null || customer.tallyLedgerName!.isEmpty) {
+      final ledgerRes = await TallyClient.upsertCustomerLedger(cfg.host, cfg.companyName, customer);
+      if (ledgerRes.success) {
+        await supabase.from('customers').update({
+          'tally_ledger_name': customer.name,
+          'tally_synced_at': DateTime.now().toIso8601String(),
+        }).eq('id', customer.id);
+        customer = Customer.fromJson({...custData, 'tally_ledger_name': customer.name});
+      }
+    }
+
+    // 3. Auto-create missing Stock Items in Tally
+    for (final entry in variantsById.entries.toList()) {
+      final v = entry.value;
+      if (v.tallyStockItemName == null || v.tallyStockItemName!.isEmpty) {
+        final itemRes = await TallyClient.upsertStockItem(cfg.host, cfg.companyName, v);
+        if (itemRes.success) {
+          await supabase.from('variants').update({'tally_stock_item_name': v.name}).eq('id', v.id);
+          variantsById[entry.key] = Variant(
+            id: v.id,
+            seriesId: v.seriesId,
+            name: v.name,
+            mrp: v.mrp,
+            stdPkgQty: v.stdPkgQty,
+            boxPkgQty: v.boxPkgQty,
+            hsnCode: v.hsnCode,
+            isActive: v.isActive,
+            tallyStockItemName: v.name,
+            tallyUnit: v.tallyUnit,
+            gstRatePct: v.gstRatePct,
+            createdAt: v.createdAt,
+          );
+        }
+      }
+    }
+
+    // 4. Post Sales Voucher to Tally (creates the single official invoice)
+    final vchRes = await TallyClient.postSalesVoucher(
+      config: cfg,
+      order: order,
+      customer: customer,
+      lineItems: order.lineItems,
+      variantsById: variantsById,
+      sellerGstin: AppConfig.sellerGstin,
+    );
+
+    if (!vchRes.success) {
+      await supabase.from('orders').update({
+        'tally_sync_status': 'FAILED',
+        'tally_sync_error': vchRes.error,
+      }).eq('id', order.id);
+      throw Exception('Tally posting failed: ${vchRes.error}');
+    }
+
+    final invoiceNumber = vchRes.voucherNumber!;
+
+    // 5. Generate single PDF stamped with Tally's Voucher Number and upload to Storage
+    final pdfBytes = await TallyInvoicePdf.build(
+      invoiceNumber: invoiceNumber,
+      order: order,
+      customer: customer,
+      lineItems: order.lineItems,
+      variantsById: variantsById,
+    );
+
+    final storagePath = 'invoices/${order.id}_tally_${DateTime.now().millisecondsSinceEpoch}.pdf';
+    await supabase.storage.from(AppConfig.bucketInvoices).uploadBinary(
+          storagePath,
+          pdfBytes,
+          fileOptions: const FileOptions(contentType: 'application/pdf', upsert: true),
+        );
+
+    // 6. Update line items & order status in Supabase
+    final orderDiscPct = order.orderDiscountPct ?? 0.0;
+    await Future.wait(
+      order.lineItems.map((item) {
+        final effectiveUnit = item.computedUnitPrice * (1 - orderDiscPct / 100);
+        return supabase.from('order_line_items').update({
+          'effective_unit_price': effectiveUnit,
+          'line_total': effectiveUnit * item.qty,
+        }).eq('id', item.id);
+      }),
+    );
+
+    await supabase.from('orders').update({
+      'status': 'INVOICED',
+      'invoice_number': invoiceNumber,
+      'invoice_pdf_url': storagePath,
+      'invoiced_at': DateTime.now().toIso8601String(),
+      'tally_voucher_number': invoiceNumber,
+      'tally_voucher_guid': vchRes.guid,
+      'tally_master_id': vchRes.masterId,
+      'tally_sync_status': 'POSTED',
+      'tally_sync_error': null,
+      'tally_synced_at': DateTime.now().toIso8601String(),
+    }).eq('id', order.id);
+
+    ref.invalidate(orderDetailProvider(widget.orderId));
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Posted to Tally! Single Invoice: $invoiceNumber'),
+          backgroundColor: AppTheme.statusSuccess,
+        ),
+      );
+      await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+      if (mounted) context.go(AppRoutes.accountantQueue);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final orderAsync = ref.watch(orderDetailProvider(widget.orderId));
+    final tallyConfig = ref.watch(tallyConfigProvider).valueOrNull;
+    final isTallyMode = tallyConfig?.isEnabled ?? false;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -197,14 +334,16 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: AppTheme.accentPrimary.withValues(alpha: 0.2)),
                         ),
-                        child: const Row(
+                        child: Row(
                           children: [
-                            Icon(Icons.info_outline_rounded, color: AppTheme.accentPrimary, size: 18),
-                            SizedBox(width: 10),
+                            const Icon(Icons.info_outline_rounded, color: AppTheme.accentPrimary, size: 18),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'Generating this invoice locks all item discounts and creates an official PDF invoice number.',
-                                style: TextStyle(color: AppTheme.accentPrimary, fontSize: 12),
+                                isTallyMode
+                                    ? 'Single-Invoice Tally Mode: Posting creates 1 official Sales Voucher in TallyPrime (${tallyConfig!.companyName}) and syncs its invoice number & PDF here.'
+                                    : 'Generating this invoice locks all item discounts and creates an official PDF invoice number.',
+                                style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 12),
                               ),
                             ),
                           ],
@@ -213,12 +352,14 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
 
                       const SizedBox(height: 20),
                       AppPrimaryButton(
-                        label: _generating ? 'Generating Invoice...' : 'Generate & Print Invoice',
-                        icon: Icons.receipt_long_outlined,
+                        label: _generating
+                            ? (isTallyMode ? 'Posting to Tally...' : 'Generating Invoice...')
+                            : (isTallyMode ? 'Post to Tally & Finalize Invoice' : 'Generate & Print Invoice'),
+                        icon: isTallyMode ? Icons.sync_alt_rounded : Icons.receipt_long_outlined,
                         width: double.infinity,
                         height: 48,
                         isLoading: _generating,
-                        onPressed: () => _generate(order),
+                        onPressed: () => _generate(order, tallyConfig),
                       ),
                     ],
                   ),

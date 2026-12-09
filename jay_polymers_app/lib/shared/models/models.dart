@@ -91,6 +91,9 @@ class Variant {
   final int boxPkgQty;
   final String? hsnCode;
   final bool isActive;
+  final String? tallyStockItemName;
+  final String tallyUnit;
+  final double gstRatePct;
   final DateTime createdAt;
   // Denormalized for display
   final double currentDiscountRate;
@@ -105,6 +108,9 @@ class Variant {
     this.boxPkgQty = 1,
     this.hsnCode,
     this.isActive = true,
+    this.tallyStockItemName,
+    this.tallyUnit = 'Nos',
+    this.gstRatePct = 18.0,
     required this.createdAt,
     this.currentDiscountRate = 0,
     this.specs = const [],
@@ -119,6 +125,9 @@ class Variant {
         boxPkgQty: j['box_pkg_qty'] as int? ?? 1,
         hsnCode: j['hsn_code'] as String?,
         isActive: j['is_active'] as bool? ?? true,
+        tallyStockItemName: j['tally_stock_item_name'] as String?,
+        tallyUnit: j['tally_unit'] as String? ?? 'Nos',
+        gstRatePct: (j['gst_rate_pct'] as num?)?.toDouble() ?? 18.0,
         createdAt: DateTime.parse(j['created_at'] as String),
         currentDiscountRate: (j['current_discount_rate'] as num?)?.toDouble() ?? 0,
         specs: (j['variant_spec_attributes'] as List<dynamic>? ?? [])
@@ -183,6 +192,8 @@ class Customer {
   final String? gstin;
   final bool isActive;
   final double creditLimit;
+  final String? tallyLedgerName;
+  final String? tallyGuid;
   final String? createdByEmployeeId;
   final String? creatorName;
 
@@ -195,6 +206,8 @@ class Customer {
     this.gstin,
     this.isActive = true,
     this.creditLimit = 0,
+    this.tallyLedgerName,
+    this.tallyGuid,
     this.createdByEmployeeId,
     this.creatorName,
   });
@@ -213,6 +226,8 @@ class Customer {
       gstin: j['gstin'] as String?,
       isActive: j['is_active'] as bool? ?? true,
       creditLimit: (j['credit_limit'] as num?)?.toDouble() ?? 0,
+      tallyLedgerName: j['tally_ledger_name'] as String?,
+      tallyGuid: j['tally_guid'] as String?,
       createdByEmployeeId: j['created_by_employee_id'] as String?,
       creatorName: cName,
     );
@@ -230,6 +245,10 @@ class Order {
   final String? invoiceNumber;
   final String paymentStatus;
   final double paidAmount;
+  final String? tallyVoucherNumber;
+  final String? tallyVoucherGuid;
+  final String tallySyncStatus;
+  final String? tallySyncError;
   final DateTime createdAt;
   final DateTime updatedAt;
   // Denormalized
@@ -247,6 +266,10 @@ class Order {
     this.invoiceNumber,
     this.paymentStatus = 'UNPAID',
     this.paidAmount = 0,
+    this.tallyVoucherNumber,
+    this.tallyVoucherGuid,
+    this.tallySyncStatus = 'NOT_POSTED',
+    this.tallySyncError,
     required this.createdAt,
     required this.updatedAt,
     this.customerName,
@@ -264,6 +287,10 @@ class Order {
         invoiceNumber: j['invoice_number'] as String?,
         paymentStatus: j['payment_status'] as String? ?? 'UNPAID',
         paidAmount: (j['paid_amount'] as num?)?.toDouble() ?? 0,
+        tallyVoucherNumber: j['tally_voucher_number'] as String?,
+        tallyVoucherGuid: j['tally_voucher_guid'] as String?,
+        tallySyncStatus: j['tally_sync_status'] as String? ?? 'NOT_POSTED',
+        tallySyncError: j['tally_sync_error'] as String?,
         createdAt: DateTime.parse(j['created_at'] as String),
         updatedAt: DateTime.parse(j['updated_at'] as String),
         customerName: j['customers']?['name'] as String?,
@@ -335,4 +362,56 @@ class CartItem {
   int qty;
 
   CartItem({required this.variant, this.qty = 1});
+}
+
+class TallyConfig {
+  final String id;
+  final String host;
+  final String companyName;
+  final String salesVoucherType;
+  final String salesLedgerName;
+  final String cgstLedgerName;
+  final String sgstLedgerName;
+  final String igstLedgerName;
+  final String roundOffLedgerName;
+  final bool isEnabled;
+
+  const TallyConfig({
+    required this.id,
+    this.host = 'http://localhost:9000',
+    this.companyName = 'Jay Polymers',
+    this.salesVoucherType = 'Sales',
+    this.salesLedgerName = 'Sales GST',
+    this.cgstLedgerName = 'CGST',
+    this.sgstLedgerName = 'SGST',
+    this.igstLedgerName = 'IGST',
+    this.roundOffLedgerName = 'Round Off',
+    this.isEnabled = true,
+  });
+
+  factory TallyConfig.fromJson(Map<String, dynamic> j) => TallyConfig(
+        id: j['id'] as String,
+        host: j['host'] as String? ?? 'http://localhost:9000',
+        companyName: j['company_name'] as String? ?? 'Jay Polymers',
+        salesVoucherType: j['sales_voucher_type'] as String? ?? 'Sales',
+        salesLedgerName: j['sales_ledger_name'] as String? ?? 'Sales GST',
+        cgstLedgerName: j['cgst_ledger_name'] as String? ?? 'CGST',
+        sgstLedgerName: j['sgst_ledger_name'] as String? ?? 'SGST',
+        igstLedgerName: j['igst_ledger_name'] as String? ?? 'IGST',
+        roundOffLedgerName: j['round_off_ledger_name'] as String? ?? 'Round Off',
+        isEnabled: j['is_enabled'] as bool? ?? true,
+      );
+
+  Map<String, dynamic> toUpdateJson() => {
+        'host': host,
+        'company_name': companyName,
+        'sales_voucher_type': salesVoucherType,
+        'sales_ledger_name': salesLedgerName,
+        'cgst_ledger_name': cgstLedgerName,
+        'sgst_ledger_name': sgstLedgerName,
+        'igst_ledger_name': igstLedgerName,
+        'round_off_ledger_name': roundOffLedgerName,
+        'is_enabled': isEnabled,
+        'updated_at': DateTime.now().toIso8601String(),
+      };
 }
