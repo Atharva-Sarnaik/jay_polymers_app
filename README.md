@@ -185,3 +185,4 @@ If setting up a fresh Supabase project:
 ## 📄 License
 
 Proprietary software developed for **Jay Polymers**. All rights reserved.
+

@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
 
@@ -153,6 +154,7 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
           final res = await _supabase.from('series').insert({
             'brand_id': _selectedBrandId,
             'name': seriesName,
+            'category': Series.inferCategory(seriesName),
           }).select('id').single();
           seriesMap[seriesKey] = res['id'] as String;
           addedSeriesCount++;

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jay_polymers_app/core/auth/auth_provider.dart';
 import 'package:jay_polymers_app/features/rep/providers/cart_provider.dart';
 import 'package:jay_polymers_app/shared/models/models.dart';
+import 'package:jay_polymers_app/shared/widgets/series_category_bar.dart';
 
 void main() {
   group('AppRoleExt', () {
@@ -94,6 +95,45 @@ void main() {
 
       notifier.clear();
       expect(notifier.itemCount, 0);
+    });
+  });
+
+  group('Series Pipes vs Fittings classification', () {
+    test('Series.fromJson parses Pipes and defaults unknown/null to Fittings', () {
+      final pipe = Series.fromJson({
+        'id': 's1',
+        'brand_id': 'b1',
+        'name': 'Suction Pipe',
+        'category': 'Pipes',
+        'created_at': '2026-01-01T00:00:00Z',
+      });
+      final fitting = Series.fromJson({
+        'id': 's2',
+        'brand_id': 'b1',
+        'name': 'PVC BEND',
+        'created_at': '2026-01-01T00:00:00Z',
+      });
+      expect(pipe.category, 'Pipes');
+      expect(fitting.category, 'Fittings');
+    });
+
+    test('Series.inferCategory distinguishes pipes from pipe fittings', () {
+      expect(Series.inferCategory('PVC Pipe'), 'Pipes');
+      expect(Series.inferCategory('Braided Gardan Pipe'), 'Pipes');
+      expect(Series.inferCategory('Rain pipe 32/40 MM COCK'), 'Fittings');
+      expect(Series.inferCategory('PVC HOSE NIPPLE'), 'Fittings');
+      expect(Series.inferCategory('PVC BALL VALVE PL SH'), 'Fittings');
+    });
+
+    test('filterSeriesByCategory filters All, Pipes, and Fittings', () {
+      final items = [
+        Series(id: '1', brandId: 'b1', name: 'PVC Pipe', category: 'Pipes', createdAt: DateTime(2026)),
+        Series(id: '2', brandId: 'b1', name: 'Suction Pipe', category: 'Pipes', createdAt: DateTime(2026)),
+        Series(id: '3', brandId: 'b1', name: 'PVC Bend', category: 'Fittings', createdAt: DateTime(2026)),
+      ];
+      expect(filterSeriesByCategory(items, 'All').length, 3);
+      expect(filterSeriesByCategory(items, 'Pipes').map((e) => e.id).toList(), ['1', '2']);
+      expect(filterSeriesByCategory(items, 'Fittings').map((e) => e.id).toList(), ['3']);
     });
   });
 }

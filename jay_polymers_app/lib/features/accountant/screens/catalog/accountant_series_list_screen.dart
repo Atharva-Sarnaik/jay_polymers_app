@@ -6,15 +6,24 @@ import '../../../../core/supabase/supabase_client.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../shared/models/models.dart';
+import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/series_category_bar.dart';
 import '../../../admin/screens/series_list_screen.dart' show seriesForBrandProvider;
 
-class AccountantSeriesListScreen extends ConsumerWidget {
+class AccountantSeriesListScreen extends ConsumerStatefulWidget {
   final String brandId;
   const AccountantSeriesListScreen({super.key, required this.brandId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final seriesAsync = ref.watch(seriesForBrandProvider(brandId));
+  ConsumerState<AccountantSeriesListScreen> createState() => _AccountantSeriesListScreenState();
+}
+
+class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesListScreen> {
+  String _selectedCategory = 'All';
+
+  @override
+  Widget build(BuildContext context) {
+    final seriesAsync = ref.watch(seriesForBrandProvider(widget.brandId));
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -39,25 +48,49 @@ class AccountantSeriesListScreen extends ConsumerWidget {
             child: seriesAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('Error: $e')),
-              data: (seriesList) => seriesList.isEmpty
-                  ? Center(child: Text('No series available', style: Theme.of(context).textTheme.bodyMedium))
-                  : GridView.builder(
-                      padding: const EdgeInsets.all(16),
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 220,
-                        childAspectRatio: 0.8,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                      ),
-                      itemCount: seriesList.length,
-                      itemBuilder: (_, i) => _SeriesCard(
-                        series: seriesList[i],
-                        onTapVariants: () => context.push(
-                          AppRoutes.accountantVariants.replaceFirst(':seriesId', seriesList[i].id),
-                        ),
-                        onSetDiscount: () => _showDiscountDialog(context, seriesList[i]),
-                      ),
+              data: (seriesList) {
+                if (seriesList.isEmpty) {
+                  return Center(child: Text('No series available', style: Theme.of(context).textTheme.bodyMedium));
+                }
+                final filtered = filterSeriesByCategory(seriesList, _selectedCategory);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SeriesCategoryBar(
+                      seriesList: seriesList,
+                      selectedCategory: _selectedCategory,
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                      onSelected: (cat) => setState(() => _selectedCategory = cat),
                     ),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No $_selectedCategory series available',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            )
+                          : GridView.builder(
+                              padding: const EdgeInsets.all(16),
+                              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: 220,
+                                childAspectRatio: 0.8,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                              ),
+                              itemCount: filtered.length,
+                              itemBuilder: (_, i) => _SeriesCard(
+                                series: filtered[i],
+                                onTapVariants: () => context.push(
+                                  AppRoutes.accountantVariants.replaceFirst(':seriesId', filtered[i].id),
+                                ),
+                                onSetDiscount: () => _showDiscountDialog(context, filtered[i]),
+                              ),
+                            ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -82,52 +115,50 @@ class _SeriesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTapVariants,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Hero image
-            Expanded(
-              child: series.heroImageUrl != null
-                  ? Image.network(series.heroImageUrl!, fit: BoxFit.cover)
-                  : Container(
-                      color: AppTheme.surfaceHover,
-                      child: const Icon(Icons.image_outlined, color: AppTheme.textMuted, size: 40),
-                    ),
-            ),
-            // Name
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 4, 8),
-              child: Row(children: [
-                Expanded(
-                  child: Text(series.name,
-                      style: Theme.of(context).textTheme.titleSmall,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis),
-                ),
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert, size: 18, color: AppTheme.textSecondary),
-                  color: AppTheme.surfacePrimary,
-                  onSelected: (v) {
-                    if (v == 'discount') onSetDiscount();
-                    if (v == 'variants') onTapVariants();
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'discount', child: Text('Set Series Discount')),
-                    const PopupMenuItem(value: 'variants', child: Text('View Variants')),
-                  ],
-                ),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Text('Tap for variants', style: Theme.of(context).textTheme.bodySmall),
-            ),
-          ],
-        ),
+    return AppCard(
+      padding: EdgeInsets.zero,
+      onTap: onTapVariants,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Hero image
+          Expanded(
+            child: series.heroImageUrl != null
+                ? Image.network(series.heroImageUrl!, fit: BoxFit.cover)
+                : Container(
+                    color: AppTheme.pageBackground,
+                    child: const Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                  ),
+          ),
+          // Name
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 4, 6),
+            child: Row(children: [
+              Expanded(
+                child: Text(series.name,
+                    style: Theme.of(context).textTheme.titleSmall,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
+              ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, size: 18, color: AppTheme.textSecondary),
+                color: AppTheme.surfacePrimary,
+                onSelected: (v) {
+                  if (v == 'discount') onSetDiscount();
+                  if (v == 'variants') onTapVariants();
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'discount', child: Text('Set Series Discount')),
+                  const PopupMenuItem(value: 'variants', child: Text('View Variants')),
+                ],
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: SeriesCategoryBadge(category: series.category),
+          ),
+        ],
       ),
     );
   }

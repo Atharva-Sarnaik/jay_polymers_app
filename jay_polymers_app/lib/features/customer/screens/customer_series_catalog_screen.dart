@@ -12,6 +12,7 @@ import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/series_category_bar.dart';
 import '../../rep/providers/cart_provider.dart';
 
 final seriesForBrandCustomerProvider = FutureProvider.autoDispose.family<List<Series>, String>((ref, brandId) async {
@@ -19,13 +20,20 @@ final seriesForBrandCustomerProvider = FutureProvider.autoDispose.family<List<Se
   return (data as List).map((j) => Series.fromJson(j)).toList();
 });
 
-class CustomerSeriesCatalogScreen extends ConsumerWidget {
+class CustomerSeriesCatalogScreen extends ConsumerStatefulWidget {
   final String brandId;
   const CustomerSeriesCatalogScreen({super.key, required this.brandId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final seriesAsync = ref.watch(seriesForBrandCustomerProvider(brandId));
+  ConsumerState<CustomerSeriesCatalogScreen> createState() => _CustomerSeriesCatalogScreenState();
+}
+
+class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCatalogScreen> {
+  String _selectedCategory = 'All';
+
+  @override
+  Widget build(BuildContext context) {
+    final seriesAsync = ref.watch(seriesForBrandCustomerProvider(widget.brandId));
     final cart = ref.watch(cartProvider);
 
     return Scaffold(
@@ -83,64 +91,93 @@ class CustomerSeriesCatalogScreen extends ConsumerWidget {
             child: seriesAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
-              data: (seriesList) => LayoutBuilder(
-                builder: (context, constraints) {
-                  int crossAxisCount = 2;
-                  if (constraints.maxWidth > 1200) {
-                    crossAxisCount = 5;
-                  } else if (constraints.maxWidth > 900) {
-                    crossAxisCount = 4;
-                  } else if (constraints.maxWidth > 600) {
-                    crossAxisCount = 3;
-                  }
-
-                  return GridView.builder(
-                    padding: const EdgeInsets.all(16),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossAxisCount,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 14,
-                      childAspectRatio: 0.85,
+              data: (seriesList) {
+                final filtered = filterSeriesByCategory(seriesList, _selectedCategory);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SeriesCategoryBar(
+                      seriesList: seriesList,
+                      selectedCategory: _selectedCategory,
+                      onSelected: (cat) => setState(() => _selectedCategory = cat),
                     ),
-                    itemCount: seriesList.length,
-                    itemBuilder: (_, i) {
-                      final series = seriesList[i];
-                      return AppCard(
-                        padding: EdgeInsets.zero,
-                        onTap: () => context.push(AppRoutes.customerVariants.replaceFirst(':seriesId', series.id)),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: Container(
-                                color: AppTheme.pageBackground,
-                                child: series.heroImageUrl != null
-                                    ? CachedNetworkImage(
-                                        imageUrl: series.heroImageUrl!,
-                                        fit: BoxFit.cover,
-                                        placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
-                                      )
-                                    : const Center(
-                                        child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
-                                      ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.all(10),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
                               child: Text(
-                                series.name,
-                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                'No $_selectedCategory series in this brand',
+                                style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
                               ),
+                            )
+                          : LayoutBuilder(
+                              builder: (context, constraints) {
+                                int crossAxisCount = 2;
+                                if (constraints.maxWidth > 1200) {
+                                  crossAxisCount = 5;
+                                } else if (constraints.maxWidth > 900) {
+                                  crossAxisCount = 4;
+                                } else if (constraints.maxWidth > 600) {
+                                  crossAxisCount = 3;
+                                }
+
+                                return GridView.builder(
+                                  padding: const EdgeInsets.all(16),
+                                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: crossAxisCount,
+                                    crossAxisSpacing: 14,
+                                    mainAxisSpacing: 14,
+                                    childAspectRatio: 0.85,
+                                  ),
+                                  itemCount: filtered.length,
+                                  itemBuilder: (_, i) {
+                                    final series = filtered[i];
+                                    return AppCard(
+                                      padding: EdgeInsets.zero,
+                                      onTap: () => context.push(AppRoutes.customerVariants.replaceFirst(':seriesId', series.id)),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [
+                                          Expanded(
+                                            child: Container(
+                                              color: AppTheme.pageBackground,
+                                              child: series.heroImageUrl != null
+                                                  ? CachedNetworkImage(
+                                                      imageUrl: series.heroImageUrl!,
+                                                      fit: BoxFit.cover,
+                                                      placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
+                                                    )
+                                                  : const Center(
+                                                      child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                                                    ),
+                                            ),
+                                          ),
+                                          Padding(
+                                            padding: const EdgeInsets.all(10),
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  series.name,
+                                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                                const SizedBox(height: 4),
+                                                SeriesCategoryBadge(category: series.category),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                );
+                              },
                             ),
-                          ],
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],

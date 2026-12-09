@@ -22,21 +22,64 @@ class Brand {
 }
 
 class Series {
+  static const List<String> categories = ['Pipes', 'Fittings'];
+
   final String id;
   final String brandId;
   final String name;
   final String? heroImageUrl;
+  final String category;
   final DateTime createdAt;
 
-  const Series({required this.id, required this.brandId, required this.name, this.heroImageUrl, required this.createdAt});
+  const Series({
+    required this.id,
+    required this.brandId,
+    required this.name,
+    this.heroImageUrl,
+    this.category = 'Fittings',
+    required this.createdAt,
+  });
 
   factory Series.fromJson(Map<String, dynamic> j) => Series(
         id: j['id'] as String,
         brandId: j['brand_id'] as String,
         name: j['name'] as String,
         heroImageUrl: j['hero_image_url'] as String?,
+        category: (j['category'] as String?) == 'Pipes' ? 'Pipes' : 'Fittings',
         createdAt: DateTime.parse(j['created_at'] as String),
       );
+
+  /// Infer default category from series name for bulk imports.
+  static String inferCategory(String seriesName) {
+    final lower = seriesName.toLowerCase();
+    const fittingKeywords = [
+      'cock',
+      'grommet',
+      'grovmet',
+      'clip',
+      'bend',
+      'collar',
+      'nipple',
+      'flange',
+      'connector',
+      'connet',
+      'valve',
+      'saddle',
+      'elbow',
+      'tee',
+      'coupler',
+      'reducer',
+      'cap',
+      'joint',
+      'union',
+      'joiner',
+      'take off',
+    ];
+    if (lower.contains('pipe') && !fittingKeywords.any(lower.contains)) {
+      return 'Pipes';
+    }
+    return 'Fittings';
+  }
 }
 
 class Variant {

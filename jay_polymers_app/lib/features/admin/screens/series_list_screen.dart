@@ -14,19 +14,27 @@ import '../../../core/router/app_router.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/series_category_bar.dart';
 
 final seriesForBrandProvider = FutureProvider.autoDispose.family<List<Series>, String>((ref, brandId) async {
   final data = await supabase.from('series').select().eq('brand_id', brandId).order('name');
   return (data as List).map((j) => Series.fromJson(j)).toList();
 });
 
-class SeriesListScreen extends ConsumerWidget {
+class SeriesListScreen extends ConsumerStatefulWidget {
   final String brandId;
   const SeriesListScreen({super.key, required this.brandId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final seriesAsync = ref.watch(seriesForBrandProvider(brandId));
+  ConsumerState<SeriesListScreen> createState() => _SeriesListScreenState();
+}
+
+class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
+  String _selectedCategory = 'All';
+
+  @override
+  Widget build(BuildContext context) {
+    final seriesAsync = ref.watch(seriesForBrandProvider(widget.brandId));
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -90,23 +98,48 @@ class SeriesListScreen extends ConsumerWidget {
                         ],
                       ),
                     )
-                  : GridView.builder(
-                      padding: const EdgeInsets.all(20),
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 240,
-                        childAspectRatio: 0.85,
-                        crossAxisSpacing: 14,
-                        mainAxisSpacing: 14,
-                      ),
-                      itemCount: seriesList.length,
-                      itemBuilder: (_, i) => _SeriesCard(
-                        series: seriesList[i],
-                        onEdit: () => _showDialog(context, ref, series: seriesList[i]),
-                        onDelete: () => _delete(context, ref, seriesList[i].id),
-                        onTapVariants: () => context.push(
-                          AppRoutes.adminVariants.replaceFirst(':seriesId', seriesList[i].id),
-                        ),
-                      ),
+                  : Builder(
+                      builder: (context) {
+                        final filtered = filterSeriesByCategory(seriesList, _selectedCategory);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SeriesCategoryBar(
+                              seriesList: seriesList,
+                              selectedCategory: _selectedCategory,
+                              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                              onSelected: (cat) => setState(() => _selectedCategory = cat),
+                            ),
+                            Expanded(
+                              child: filtered.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'No $_selectedCategory series in this brand',
+                                        style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
+                                      ),
+                                    )
+                                  : GridView.builder(
+                                      padding: const EdgeInsets.all(20),
+                                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                                        maxCrossAxisExtent: 240,
+                                        childAspectRatio: 0.85,
+                                        crossAxisSpacing: 14,
+                                        mainAxisSpacing: 14,
+                                      ),
+                                      itemCount: filtered.length,
+                                      itemBuilder: (_, i) => _SeriesCard(
+                                        series: filtered[i],
+                                        onEdit: () => _showDialog(context, ref, series: filtered[i]),
+                                        onDelete: () => _delete(context, ref, filtered[i].id),
+                                        onTapVariants: () => context.push(
+                                          AppRoutes.adminVariants.replaceFirst(':seriesId', filtered[i].id),
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
             ),
           ),
@@ -126,9 +159,9 @@ class SeriesListScreen extends ConsumerWidget {
     showDialog(
       context: context,
       builder: (_) => _SeriesDialog(
-        brandId: brandId,
+        brandId: widget.brandId,
         series: series,
-        onSaved: () => ref.invalidate(seriesForBrandProvider(brandId)),
+        onSaved: () => ref.invalidate(seriesForBrandProvider(widget.brandId)),
       ),
     );
   }
@@ -156,7 +189,7 @@ class SeriesListScreen extends ConsumerWidget {
     );
     if (ok == true) {
       await supabase.from('series').delete().eq('id', id);
-      ref.invalidate(seriesForBrandProvider(brandId));
+      ref.invalidate(seriesForBrandProvider(widget.brandId));
     }
   }
 }
@@ -201,10 +234,19 @@ class _SeriesCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'View products →',
-                        style: TextStyle(fontSize: 11, color: AppTheme.accentPrimary, fontWeight: FontWeight.w500),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          SeriesCategoryBadge(category: series.category),
+                          const SizedBox(width: 6),
+                          const Expanded(
+                            child: Text(
+                              'Products →',
+                              style: TextStyle(fontSize: 11, color: AppTheme.accentPrimary, fontWeight: FontWeight.w500),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -248,6 +290,7 @@ class _SeriesDialogState extends State<_SeriesDialog> {
   bool _loading = false;
   String? _imageUrl;
   File? _pickedImage;
+  String _category = 'Fittings';
 
   @override
   void initState() {
@@ -255,6 +298,7 @@ class _SeriesDialogState extends State<_SeriesDialog> {
     if (widget.series != null) {
       _nameCtrl.text = widget.series!.name;
       _imageUrl = widget.series!.heroImageUrl;
+      _category = widget.series!.category;
     }
   }
 
@@ -286,11 +330,13 @@ class _SeriesDialogState extends State<_SeriesDialog> {
           'brand_id': widget.brandId,
           'name': _nameCtrl.text.trim(),
           'hero_image_url': imageUrl,
+          'category': _category,
         });
       } else {
         await supabase.from('series').update({
           'name': _nameCtrl.text.trim(),
           'hero_image_url': imageUrl,
+          'category': _category,
         }).eq('id', widget.series!.id);
       }
       widget.onSaved();
@@ -339,6 +385,17 @@ class _SeriesDialogState extends State<_SeriesDialog> {
               controller: _nameCtrl,
               style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
               decoration: const InputDecoration(labelText: 'Series Name *'),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: _category,
+              decoration: const InputDecoration(labelText: 'Section *'),
+              items: Series.categories
+                  .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _category = v);
+              },
             ),
           ],
         ),
