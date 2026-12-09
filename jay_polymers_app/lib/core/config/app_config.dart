@@ -18,7 +18,7 @@ class AppConfig {
   );
 
   // ── APP METADATA ─────────────────────────────────────────
-  static const String appName = 'Jay Polymers';
+  static const String appName = 'Jay Polymers OMS';
   static const String companyName = 'Jay Polymers';
 
   // ── GST DETAILS (for invoice generation) ─────────────────

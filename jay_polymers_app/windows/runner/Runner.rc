@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.jaypolymers" "\0"
-            VALUE "FileDescription", "jay_polymers_app" "\0"
+            VALUE "FileDescription", "Jay Polymers OMS" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "jay_polymers_app" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.jaypolymers. All rights reserved." "\0"
             VALUE "OriginalFilename", "jay_polymers_app.exe" "\0"
-            VALUE "ProductName", "jay_polymers_app" "\0"
+            VALUE "ProductName", "Jay Polymers OMS" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
