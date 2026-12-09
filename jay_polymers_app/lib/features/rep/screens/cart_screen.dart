@@ -56,15 +56,17 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
         final orderId = orderRes['id'] as String;
 
-        for (final item in cart) {
-          await supabase.from('order_line_items').insert({
-            'order_id': orderId,
-            'variant_id': item.variant.id,
-            'qty': item.qty,
-            'mrp_snapshot': item.variant.mrp,
-            'std_discount_rate_snapshot': item.variant.currentDiscountRate,
-          });
-        }
+        final orderItems = cart
+            .map((item) => {
+                  'order_id': orderId,
+                  'variant_id': item.variant.id,
+                  'qty': item.qty,
+                  'mrp_snapshot': item.variant.mrp,
+                  'std_discount_rate_snapshot': item.variant.currentDiscountRate,
+                })
+            .toList();
+
+        await supabase.from('order_line_items').insert(orderItems);
 
         ref.read(cartProvider.notifier).clear();
         ref.read(activeCustomerProvider.notifier).state = null;

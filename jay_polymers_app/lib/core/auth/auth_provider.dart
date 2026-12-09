@@ -49,18 +49,12 @@ class AuthState {
 class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() {
-    // Listen to Supabase auth stream
-    supabase.auth.onAuthStateChange.listen((data) {
+    // Listen to Supabase auth stream and cancel on dispose
+    final sub = supabase.auth.onAuthStateChange.listen((data) {
       final session = data.session;
       if (session != null) {
-        print('===== AUTH STATE CHANGE =====');
-        print('appMetadata: ${session.user.appMetadata}');
-        print('userMetadata: ${session.user.userMetadata}');
-        final roleStr = session.user.appMetadata['app_role'] as String? ?? 
-            _extractRoleFromJwt(session.accessToken) ??
-            session.user.userMetadata?['app_role'] as String? ??
-            session.user.userMetadata?['role'] as String?;
-        print('EXTRACTED ROLE: $roleStr');
+        final roleStr = session.user.appMetadata['app_role'] as String? ??
+            _extractRoleFromJwt(session.accessToken);
         state = AuthState(
           user: session.user,
           role: AppRoleExt.fromString(roleStr),
@@ -69,18 +63,13 @@ class AuthNotifier extends Notifier<AuthState> {
         state = const AuthState();
       }
     });
+    ref.onDispose(sub.cancel);
 
     // Initial state from current session
     final session = supabase.auth.currentSession;
     if (session != null) {
-      print('===== INITIAL AUTH STATE =====');
-      print('appMetadata: ${session.user.appMetadata}');
-      print('userMetadata: ${session.user.userMetadata}');
       final roleStr = session.user.appMetadata['app_role'] as String? ??
-          _extractRoleFromJwt(session.accessToken) ??
-          session.user.userMetadata?['app_role'] as String? ??
-          session.user.userMetadata?['role'] as String?;
-      print('EXTRACTED INITIAL ROLE: $roleStr');
+          _extractRoleFromJwt(session.accessToken);
       return AuthState(
         user: session.user,
         role: AppRoleExt.fromString(roleStr),
@@ -111,10 +100,8 @@ class AuthNotifier extends Notifier<AuthState> {
       final res = await supabase.auth.signInWithPassword(email: email, password: password);
       final session = res.session;
       if (session != null) {
-        final roleStr = session.user.appMetadata['app_role'] as String? ?? 
-            _extractRoleFromJwt(session.accessToken) ??
-            session.user.userMetadata?['app_role'] as String? ??
-            session.user.userMetadata?['role'] as String?;
+        final roleStr = session.user.appMetadata['app_role'] as String? ??
+            _extractRoleFromJwt(session.accessToken);
         return AppRoleExt.fromString(roleStr);
       }
       return null;

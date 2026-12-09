@@ -60,18 +60,26 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
     try {
       if (_useOrderFlat) {
         final rate = double.tryParse(_flatRateCtrl.text) ?? 0;
+        // Clear any prior per-line discounts so they don't stack with flat order discount
+        await supabase
+            .from('order_line_items')
+            .update({'additional_discount_rate': 0})
+            .eq('order_id', widget.orderId);
         await supabase.from('orders').update({
           'order_discount_pct': rate,
           'status': 'DISCOUNTED',
           'discounted_at': DateTime.now().toIso8601String(),
         }).eq('id', widget.orderId);
       } else {
-        for (final item in order.lineItems) {
-          final rate = double.tryParse(_lineCtrlMap[item.id]?.text ?? '') ?? 0;
-          await supabase.from('order_line_items')
-              .update({'additional_discount_rate': rate})
-              .eq('id', item.id);
-        }
+        await Future.wait(
+          order.lineItems.map((item) {
+            final rate = double.tryParse(_lineCtrlMap[item.id]?.text ?? '') ?? 0;
+            return supabase
+                .from('order_line_items')
+                .update({'additional_discount_rate': rate})
+                .eq('id', item.id);
+          }),
+        );
         await supabase.from('orders').update({
           'order_discount_pct': null,
           'status': 'DISCOUNTED',

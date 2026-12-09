@@ -98,17 +98,51 @@ class AppRoutes {
 
 // ── Router provider ───────────────────────────────────────────
 
+class _AuthRefreshNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
-  final isAuthenticated = ref.watch(authProvider.select((s) => s.isAuthenticated));
+  final refreshNotifier = _AuthRefreshNotifier();
+  ref.listen<AuthState>(authProvider, (_, __) => refreshNotifier.notify());
+  ref.onDispose(refreshNotifier.dispose);
 
   return GoRouter(
     initialLocation: AppRoutes.splash,
+    refreshListenable: refreshNotifier,
     redirect: (context, state) {
-      final isLoggingIn = state.matchedLocation == AppRoutes.login || state.matchedLocation == AppRoutes.signup;
+      final authState = ref.read(authProvider);
+      final isAuthenticated = authState.isAuthenticated;
+      final role = authState.role;
+      final loc = state.matchedLocation;
+      final isLoggingIn = loc == AppRoutes.login || loc == AppRoutes.signup;
 
-      if (!isAuthenticated && !isLoggingIn && state.matchedLocation != AppRoutes.splash) {
-        return AppRoutes.login;
+      if (!isAuthenticated) {
+        if (!isLoggingIn && loc != AppRoutes.splash) {
+          return AppRoutes.login;
+        }
+        return null;
       }
+
+      // Authenticated users shouldn't stay on login/signup
+      if (isLoggingIn) {
+        return _roleHome(role);
+      }
+
+      // Role-based route guards
+      if (loc.startsWith('/admin') && role != AppRole.admin) {
+        return _roleHome(role);
+      }
+      if (loc.startsWith('/accountant') && role != AppRole.accountant) {
+        return _roleHome(role);
+      }
+      if (loc.startsWith('/rep') && role != AppRole.employee) {
+        return _roleHome(role);
+      }
+      if (loc.startsWith('/customer') && role != AppRole.customer) {
+        return _roleHome(role);
+      }
+
       return null;
     },
     routes: [

@@ -6,9 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
-import 'package:http/http.dart' as http;
 
+import '../../../core/config/app_config.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/supabase/storage_service.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
@@ -57,7 +58,10 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       ref.invalidate(orderDetailProvider(widget.orderId));
 
       if (mounted) {
-        final pdfBytes = await http.get(Uri.parse(chitUrl)).then((r) => r.bodyBytes);
+        final pdfBytes = await StorageService.downloadPdfBytes(
+          AppConfig.bucketChits,
+          chitUrl,
+        );
         await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
       }
     } catch (e) {
@@ -291,8 +295,19 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           icon: Icons.print_outlined,
                           width: double.infinity,
                           onPressed: () async {
-                            final pdfBytes = await http.get(Uri.parse(order.chitPdfUrl!)).then((r) => r.bodyBytes);
-                            await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+                            try {
+                              final pdfBytes = await StorageService.downloadPdfBytes(
+                                AppConfig.bucketChits,
+                                order.chitPdfUrl!,
+                              );
+                              await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Error loading chit: $e'), backgroundColor: AppTheme.errorRed),
+                                );
+                              }
+                            }
                           },
                         ),
                       ],
@@ -322,8 +337,19 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           icon: Icons.picture_as_pdf_outlined,
                           width: double.infinity,
                           onPressed: () async {
-                            final pdfBytes = await http.get(Uri.parse(order.invoicePdfUrl!)).then((r) => r.bodyBytes);
-                            await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+                            try {
+                              final pdfBytes = await StorageService.downloadPdfBytes(
+                                AppConfig.bucketInvoices,
+                                order.invoicePdfUrl!,
+                              );
+                              await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Error loading invoice: $e'), backgroundColor: AppTheme.errorRed),
+                                );
+                              }
+                            }
                           },
                         ),
                       ],

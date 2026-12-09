@@ -5,10 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/supabase/storage_service.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
@@ -43,7 +44,10 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Invoice generated!'), backgroundColor: AppTheme.statusSuccess),
         );
-        final pdfBytes = await http.get(Uri.parse(invoiceUrl)).then((r) => r.bodyBytes);
+        final pdfBytes = await StorageService.downloadPdfBytes(
+          AppConfig.bucketInvoices,
+          invoiceUrl,
+        );
         await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
         if (mounted) context.go(AppRoutes.accountantQueue);
       }

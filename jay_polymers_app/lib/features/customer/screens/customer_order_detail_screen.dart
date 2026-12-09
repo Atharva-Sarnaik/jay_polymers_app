@@ -136,7 +136,10 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                       builder: (context) {
                         final subtotal = order.lineItems.fold(0.0, (s, i) => s + i.computedLineTotal);
                         final orderDiscount = order.orderDiscountPct ?? 0;
-                        final grandTotal = subtotal * (1 - orderDiscount / 100);
+                        final taxableValue = subtotal * (1 - orderDiscount / 100);
+                        final cgst = taxableValue * 0.09;
+                        final sgst = taxableValue * 0.09;
+                        final grandTotal = taxableValue + cgst + sgst;
 
                         return AppCard(
                           child: Column(
@@ -158,6 +161,30 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                                   ],
                                 ),
                               ],
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('Taxable Value', style: Theme.of(context).textTheme.bodyMedium),
+                                  Text(currencyFmt.format(taxableValue), style: Theme.of(context).textTheme.bodyMedium),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('CGST (9%)', style: Theme.of(context).textTheme.bodySmall),
+                                  Text(currencyFmt.format(cgst), style: Theme.of(context).textTheme.bodySmall),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('SGST (9%)', style: Theme.of(context).textTheme.bodySmall),
+                                  Text(currencyFmt.format(sgst), style: Theme.of(context).textTheme.bodySmall),
+                                ],
+                              ),
                               const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 10.0),
                                 child: Divider(height: 1),
@@ -165,7 +192,7 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text('Grand Total', style: Theme.of(context).textTheme.titleMedium),
+                                  Text('Grand Total (Incl. GST)', style: Theme.of(context).textTheme.titleMedium),
                                   Text(currencyFmt.format(grandTotal), style: Theme.of(context).textTheme.displayMedium?.copyWith(color: AppTheme.accentPrimary)),
                                 ],
                               ),

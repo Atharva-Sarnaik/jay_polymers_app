@@ -4,7 +4,7 @@
 // ─────────────────────────────────────────────────────────────
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { PDFDocument, rgb, StandardFonts } from 'https://esm.sh/pdf-lib@1.17.1'
+import { PDFDocument, rgb, StandardFonts, PDFPage, PDFFont } from 'https://esm.sh/pdf-lib@1.17.1'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -15,14 +15,42 @@ serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   try {
-    const { order_id } = await req.json()
-    if (!order_id) throw new Error('order_id is required')
-
-    // Use service role to bypass RLS
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     )
+
+    // ── Verify caller JWT & role ──────────────────────────────
+    const authHeader = req.headers.get('Authorization')
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: 'Missing Authorization header' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 401,
+      })
+    }
+    const token = authHeader.replace(/^Bearer\s+/i, '')
+    const { data: { user }, error: authErr } = await supabase.auth.getUser(token)
+    if (authErr || !user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 401,
+      })
+    }
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role, is_active')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.is_active || !['admin', 'accountant'].includes(profile.role)) {
+      return new Response(JSON.stringify({ error: 'Forbidden: admin or accountant role required' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 403,
+      })
+    }
+
+    const { order_id } = await req.json()
+    if (!order_id) throw new Error('order_id is required')
 
     // Fetch order + line items with brand/series/variant names
     const { data: order, error: orderErr } = await supabase
@@ -45,13 +73,24 @@ serve(async (req: Request) => {
 
     // ── Build PDF ──────────────────────────────────────────────
     const pdfDoc = await PDFDocument.create()
-    const page = pdfDoc.addPage([595, 842]) // A4
+    let page: PDFPage = pdfDoc.addPage([595, 842]) // A4
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
     const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
     const { width, height } = page.getSize()
 
     const margin = 40
     let y = height - margin
+
+    const drawTableHeader = (targetPage: PDFPage, curY: number): number => {
+      targetPage.drawRectangle({ x: margin, y: curY - 4, width: width - margin * 2, height: 22, color: rgb(0.05, 0.11, 0.17) })
+      targetPage.drawText('#', { x: margin + 4, y: curY + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
+      targetPage.drawText('Brand', { x: margin + 22, y: curY + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
+      targetPage.drawText('Series', { x: margin + 95, y: curY + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
+      targetPage.drawText('Variant Description', { x: margin + 225, y: curY + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
+      targetPage.drawText('Std Pkg', { x: margin + 425, y: curY + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
+      targetPage.drawText('Qty', { x: margin + 475, y: curY + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
+      return curY - 26
+    }
 
     // Header
     page.drawText('JAY POLYMERS', { x: margin, y, font: boldFont, size: 20, color: rgb(0.05, 0.11, 0.17) })
@@ -76,17 +115,10 @@ serve(async (req: Request) => {
     y -= 10
 
     // Table header
-    page.drawRectangle({ x: margin, y: y - 4, width: width - margin * 2, height: 22, color: rgb(0.05, 0.11, 0.17) })
-    page.drawText('#', { x: margin + 4, y: y + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
-    page.drawText('Brand', { x: margin + 22, y: y + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
-    page.drawText('Series', { x: margin + 95, y: y + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
-    page.drawText('Variant Description', { x: margin + 225, y: y + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
-    page.drawText('Std Pkg', { x: margin + 425, y: y + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
-    page.drawText('Qty', { x: margin + 475, y: y + 2, font: boldFont, size: 9, color: rgb(1, 1, 1) })
-    y -= 26
+    y = drawTableHeader(page, y)
 
     // Helper to wrap text into array of lines based on max width
-    const wrapText = (text: string, maxWidth: number, fontObj: any, fontSize: number): string[] => {
+    const wrapText = (text: string, maxWidth: number, fontObj: PDFFont, fontSize: number): string[] => {
       const words = text.split(' ')
       const lines: string[] = []
       let currentLine = ''
@@ -116,6 +148,13 @@ serve(async (req: Request) => {
       const maxLines = Math.max(seriesLines.length, variantLines.length, 1)
       const rowHeight = Math.max(22, maxLines * 11 + 6)
 
+      // New page before drawing row if it would overflow
+      if (y - rowHeight < 80) {
+        page = pdfDoc.addPage([595, 842])
+        y = page.getSize().height - margin
+        y = drawTableHeader(page, y)
+      }
+
       const isEven = rowNum % 2 === 0
       if (isEven) {
         page.drawRectangle({ x: margin, y: y - rowHeight + 16, width: width - margin * 2, height: rowHeight, color: rgb(0.96, 0.97, 0.99) })
@@ -124,14 +163,12 @@ serve(async (req: Request) => {
       page.drawText(`${rowNum}`, { x: margin + 4, y, font, size: 8.5, color: rgb(0.2, 0.3, 0.4) })
       page.drawText(brand.name ?? '', { x: margin + 22, y, font, size: 8.5, color: rgb(0.2, 0.3, 0.4) })
 
-      // Draw series lines
       let curY = y
       for (const line of seriesLines) {
         page.drawText(line, { x: margin + 95, y: curY, font, size: 8.5, color: rgb(0.2, 0.3, 0.4) })
         curY -= 11
       }
 
-      // Draw variant lines
       curY = y
       for (const line of variantLines) {
         page.drawText(line, { x: margin + 225, y: curY, font: boldFont, size: 8.5, color: rgb(0.1, 0.2, 0.3) })
@@ -143,12 +180,11 @@ serve(async (req: Request) => {
 
       y -= rowHeight + 4
       rowNum++
+    }
 
-      // New page if needed
-      if (y < 80) {
-        const newPage = pdfDoc.addPage([595, 842])
-        y = newPage.getSize().height - margin
-      }
+    if (y < 90) {
+      page = pdfDoc.addPage([595, 842])
+      y = page.getSize().height - margin
     }
 
     y -= 20
@@ -169,21 +205,22 @@ serve(async (req: Request) => {
       .upload(fileName, pdfBytes, { contentType: 'application/pdf', upsert: true })
     if (uploadErr) throw uploadErr
 
-    // Get signed URL (24h validity)
+    // Generate short-lived signed URL for immediate printing
     const { data: signedData, error: signedErr } = await supabase.storage
       .from('chits')
-      .createSignedUrl(fileName, 86400)
+      .createSignedUrl(fileName, 3600)
     if (signedErr) throw signedErr
 
-    // ── Update order status ────────────────────────────────────
-    await supabase.from('orders').update({
+    // Store storage object path (non-expiring) in orders.chit_pdf_url
+    const { error: updateErr } = await supabase.from('orders').update({
       status: 'CHIT_GENERATED',
-      chit_pdf_url: signedData.signedUrl,
+      chit_pdf_url: fileName,
       chit_generated_at: new Date().toISOString(),
     }).eq('id', order_id)
+    if (updateErr) throw updateErr
 
     return new Response(
-      JSON.stringify({ chit_url: signedData.signedUrl }),
+      JSON.stringify({ chit_url: signedData.signedUrl, storage_path: fileName }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
     )
   } catch (err) {
@@ -194,7 +231,3 @@ serve(async (req: Request) => {
     )
   }
 })
-
-function _truncate(str: string, maxLen: number): string {
-  return str.length > maxLen ? str.substring(0, maxLen - 1) + '…' : str
-}

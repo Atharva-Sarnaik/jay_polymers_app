@@ -3,9 +3,8 @@
 import 'dart:io';
 import 'package:supabase/supabase.dart';
 
-const supabaseUrl = 'https://rhyayyhodpsrzmqnlhvi.supabase.co';
-const supabaseKey =
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJoeWF5eWhvZHBzcnptcW5saHZpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYwNzU4MjQsImV4cCI6MjEwMTY1MTgyNH0.dSTGFCon2IHkvX-0kjumI3z5Dp_DT9GAlNwKFYrXb8c';
+final supabaseUrl = Platform.environment['SUPABASE_URL'] ?? (throw StateError('Missing SUPABASE_URL env var'));
+final supabaseKey = Platform.environment['SUPABASE_ANON_KEY'] ?? (throw StateError('Missing SUPABASE_ANON_KEY env var'));
 
 void main(List<String> args) async {
   if (args.length < 2) {

@@ -26,7 +26,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final _phoneCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
 
-  AppRole _selectedRole = AppRole.customer;
+  static const AppRole _selectedRole = AppRole.customer;
   bool _loading = false;
   String? _error;
 
@@ -164,19 +164,24 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   ),
                   const SizedBox(height: 24),
 
-                  DropdownButtonFormField<AppRole>(
-                    value: _selectedRole,
-                    decoration: const InputDecoration(labelText: 'Role / Account Type'),
-                    dropdownColor: AppTheme.surfacePrimary,
-                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
-                    items: const [
-                      DropdownMenuItem(value: AppRole.customer, child: Text('Customer / Dealer')),
-                      DropdownMenuItem(value: AppRole.employee, child: Text('Sales Representative')),
-                      DropdownMenuItem(value: AppRole.accountant, child: Text('Accountant')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _selectedRole = v);
-                    },
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accentTint,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.storefront_outlined, size: 18, color: AppTheme.accentPrimary),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Customer / Dealer Registration (Staff accounts are provisioned by your Admin)',
+                            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 14),
 

@@ -35,13 +35,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     await Future.delayed(const Duration(milliseconds: 1600));
     if (!mounted) return;
     final auth = ref.read(authProvider);
-    print('SPLASH REDIRECT: isAuthenticated=${auth.isAuthenticated}, role=${auth.role}');
     if (auth.isAuthenticated) {
-      final dest = _roleHome(auth.role);
-      print('SPLASH GOING TO: $dest');
-      context.go(dest);
+      context.go(_roleHome(auth.role));
     } else {
-      print('SPLASH GOING TO LOGIN');
       context.go(AppRoutes.login);
     }
   }
