@@ -130,7 +130,7 @@ class _SeriesCatalogScreenState extends ConsumerState<SeriesCatalogScreen> {
                                               ? CachedNetworkImage(
                                                   imageUrl: s.heroImageUrl!,
                                                   fit: BoxFit.cover,
-                                                  placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
+                                                  placeholder: (_, _) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
                                                 )
                                               : const Center(
                                                   child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),

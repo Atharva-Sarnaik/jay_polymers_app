@@ -285,7 +285,7 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
                             ),
                             style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
                             dropdownColor: AppTheme.surfacePrimary,
-                            value: _selectedBrandId,
+                            initialValue: _selectedBrandId,
                             items: _brands.map((b) {
                               return DropdownMenuItem<String>(
                                 value: b['id'] as String,

@@ -94,7 +94,7 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
               Expanded(
                 child: variantAsync.when(
                   loading: () => const Text('Loading...', style: TextStyle(color: AppTheme.textMuted)),
-                  error: (_, __) => const Text('Discount Rate'),
+                  error: (_, _) => const Text('Discount Rate'),
                   data: (v) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Discount Rate', style: Theme.of(context).textTheme.displayMedium),
                     const SizedBox(height: 2),
@@ -147,7 +147,7 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
                 // Preview
                 variantAsync.when(
                   loading: () => const SizedBox.shrink(),
-                  error: (_, __) => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
                   data: (v) {
                     if (v == null) return const SizedBox.shrink();
                     final rate = double.tryParse(_rateCtrl.text) ?? 0;
@@ -157,9 +157,9 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: AppTheme.accentPrimary.withOpacity(0.06),
+                          color: AppTheme.accentPrimary.withValues(alpha: 0.06),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppTheme.accentPrimary.withOpacity(0.18)),
+                          border: Border.all(color: AppTheme.accentPrimary.withValues(alpha: 0.18)),
                         ),
                         child: Row(children: [
                           RichText(
@@ -214,11 +214,11 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
                                 width: 44, height: 44,
                                 decoration: BoxDecoration(
                                   color: isCurrent
-                                      ? AppTheme.accentPrimary.withOpacity(0.12)
+                                      ? AppTheme.accentPrimary.withValues(alpha: 0.12)
                                       : AppTheme.surfaceHover,
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
-                                    color: isCurrent ? AppTheme.accentPrimary.withOpacity(0.3) : AppTheme.cardBorder,
+                                    color: isCurrent ? AppTheme.accentPrimary.withValues(alpha: 0.3) : AppTheme.cardBorder,
                                     width: 0.5,
                                   ),
                                 ),
@@ -245,7 +245,7 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
                                       decoration: BoxDecoration(
                                         color: AppTheme.successTint,
                                         borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: AppTheme.successGreen.withOpacity(0.3), width: 0.5),
+                                        border: Border.all(color: AppTheme.successGreen.withValues(alpha: 0.3), width: 0.5),
                                       ),
                                       child: const Text('ACTIVE',
                                           style: TextStyle(color: AppTheme.successGreen, fontSize: 11, fontWeight: FontWeight.w700)),

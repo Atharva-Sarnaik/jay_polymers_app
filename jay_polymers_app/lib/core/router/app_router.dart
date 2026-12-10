@@ -113,7 +113,7 @@ class _AuthRefreshNotifier extends ChangeNotifier {
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _AuthRefreshNotifier();
-  ref.listen<AuthState>(authProvider, (_, __) => refreshNotifier.notify());
+  ref.listen<AuthState>(authProvider, (_, _) => refreshNotifier.notify());
   ref.onDispose(refreshNotifier.dispose);
 
   return GoRouter(
@@ -158,31 +158,31 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Splash
       GoRoute(
         path: AppRoutes.splash,
-        builder: (_, __) => const SplashScreen(),
+        builder: (_, _) => const SplashScreen(),
       ),
 
       // Login
       GoRoute(
         path: AppRoutes.login,
-        builder: (_, __) => const LoginScreen(),
+        builder: (_, _) => const LoginScreen(),
       ),
 
       // Sign Up
       GoRoute(
         path: AppRoutes.signup,
-        builder: (_, __) => const SignUpScreen(),
+        builder: (_, _) => const SignUpScreen(),
       ),
 
       // ── Admin shell ──────────────────────────────────────
       ShellRoute(
-        builder: (_, __, child) => AdminShell(child: child),
+        builder: (_, _, child) => AdminShell(child: child),
         routes: [
           GoRoute(
               path: AppRoutes.adminDashboard,
-              builder: (_, __) => const KpiDashboardScreen()),
+              builder: (_, _) => const KpiDashboardScreen()),
           GoRoute(
               path: AppRoutes.adminBrands,
-              builder: (_, __) => const BrandListScreen()),
+              builder: (_, _) => const BrandListScreen()),
           GoRoute(
               path: AppRoutes.adminSeries,
               builder: (_, s) =>
@@ -197,32 +197,32 @@ final routerProvider = Provider<GoRouter>((ref) {
                   variantId: s.pathParameters['variantId']!)),
           GoRoute(
               path: AppRoutes.adminCustomers,
-              builder: (_, __) => const CustomerManagerScreen()),
+              builder: (_, _) => const CustomerManagerScreen()),
           GoRoute(
               path: AppRoutes.adminTeam,
-              builder: (_, __) => const TeamManagerScreen()),
+              builder: (_, _) => const TeamManagerScreen()),
           GoRoute(
               path: AppRoutes.adminImport,
-              builder: (_, __) => const CatalogImportScreen()),
+              builder: (_, _) => const CatalogImportScreen()),
           GoRoute(
               path: AppRoutes.adminTallySettings,
-              builder: (_, __) => const TallySettingsScreen()),
+              builder: (_, _) => const TallySettingsScreen()),
           GoRoute(
               path: AppRoutes.adminTallySync,
-              builder: (_, __) => const TallySyncScreen()),
+              builder: (_, _) => const TallySyncScreen()),
           GoRoute(
               path: AppRoutes.adminSearch,
-              builder: (_, __) => const VariantSearchScreen()),
+              builder: (_, _) => const VariantSearchScreen()),
         ],
       ),
 
       // ── Rep shell ────────────────────────────────────────
       ShellRoute(
-        builder: (_, __, child) => RequireApprovalWrapper(child: RepShell(child: child)),
+        builder: (_, _, child) => RequireApprovalWrapper(child: RepShell(child: child)),
         routes: [
           GoRoute(
               path: AppRoutes.repCustomers,
-              builder: (_, __) => const MyCustomersScreen()),
+              builder: (_, _) => const MyCustomersScreen()),
           GoRoute(
               path: AppRoutes.repBrandCatalog,
               builder: (_, s) => BrandCatalogScreen(
@@ -249,20 +249,20 @@ final routerProvider = Provider<GoRouter>((ref) {
                   VariantSearchScreen(customerId: s.pathParameters['customerId'])),
           GoRoute(
               path: AppRoutes.repOrderHistory,
-              builder: (_, __) => const OrderHistoryScreen()),
+              builder: (_, _) => const OrderHistoryScreen()),
         ],
       ),
 
       // ── Accountant shell ─────────────────────────────────
       ShellRoute(
-        builder: (_, __, child) => RequireApprovalWrapper(child: AccountantShell(child: child)),
+        builder: (_, _, child) => RequireApprovalWrapper(child: AccountantShell(child: child)),
         routes: [
           GoRoute(
               path: AppRoutes.accountantDashboard,
-              builder: (_, __) => const KpiDashboardScreen()),
+              builder: (_, _) => const KpiDashboardScreen()),
           GoRoute(
               path: AppRoutes.accountantQueue,
-              builder: (_, __) => const OrderQueueScreen()),
+              builder: (_, _) => const OrderQueueScreen()),
           GoRoute(
               path: AppRoutes.accountantOrderDetail,
               builder: (_, s) =>
@@ -277,7 +277,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   orderId: s.pathParameters['orderId']!)),
           GoRoute(
               path: AppRoutes.accountantBrands,
-              builder: (_, __) => const AccountantBrandListScreen()),
+              builder: (_, _) => const AccountantBrandListScreen()),
           GoRoute(
               path: AppRoutes.accountantSeries,
               builder: (_, s) => AccountantSeriesListScreen(brandId: s.pathParameters['brandId']!)),
@@ -289,27 +289,27 @@ final routerProvider = Provider<GoRouter>((ref) {
               builder: (_, s) => DiscountRateScreen(variantId: s.pathParameters['variantId']!)),
           GoRoute(
               path: AppRoutes.accountantTallySettings,
-              builder: (_, __) => const TallySettingsScreen()),
+              builder: (_, _) => const TallySettingsScreen()),
           GoRoute(
               path: AppRoutes.accountantTallySync,
-              builder: (_, __) => const TallySyncScreen()),
+              builder: (_, _) => const TallySyncScreen()),
           GoRoute(
               path: AppRoutes.accountantSearch,
-              builder: (_, __) => const VariantSearchScreen()),
+              builder: (_, _) => const VariantSearchScreen()),
         ],
       ),
 
       // ── Customer shell ─────────────────────────────────
       ShellRoute(
-        builder: (_, __, child) => RequireApprovalWrapper(child: CustomerShell(child: child)),
+        builder: (_, _, child) => RequireApprovalWrapper(child: CustomerShell(child: child)),
         routes: [
           GoRoute(
             path: AppRoutes.customerCatalog,
-            builder: (_, __) => Consumer(builder: (context, ref, _) {
+            builder: (_, _) => Consumer(builder: (context, ref, _) {
               final cAsync = ref.watch(currentCustomerProvider);
               return cAsync.when(
                 loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
-                error: (e, __) => Scaffold(body: Center(child: Text('Error: $e'))),
+                error: (e, _) => Scaffold(body: Center(child: Text('Error: $e'))),
                 data: (c) => c == null 
                   ? const Scaffold(body: Center(child: Text('Account not linked to a customer record.')))
                   : CustomerBrandCatalogScreen(customerId: c.id),
@@ -326,15 +326,15 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: AppRoutes.customerCart,
-            builder: (_, __) => const CustomerCartScreen(),
+            builder: (_, _) => const CustomerCartScreen(),
           ),
           GoRoute(
             path: AppRoutes.customerOrders,
-            builder: (_, __) => const OrderHistoryScreen(), // Assuming this will be isolated too, or can be shared for now.
+            builder: (_, _) => const OrderHistoryScreen(), // Assuming this will be isolated too, or can be shared for now.
           ),
           GoRoute(
             path: AppRoutes.customerSearch,
-            builder: (_, __) => const VariantSearchScreen(),
+            builder: (_, _) => const VariantSearchScreen(),
           ),
           GoRoute(
             path: AppRoutes.customerOrderDetail,

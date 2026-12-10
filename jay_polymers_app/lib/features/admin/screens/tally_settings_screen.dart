@@ -185,7 +185,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
                           padding: const EdgeInsets.all(18),
                           child: SwitchListTile(
                             contentPadding: EdgeInsets.zero,
-                            activeColor: AppTheme.accentPrimary,
+                            activeThumbColor: AppTheme.accentPrimary,
                             title: const Text(
                               'Single-Invoice Tally Mode',
                               style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary),

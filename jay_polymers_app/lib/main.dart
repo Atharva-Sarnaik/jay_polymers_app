@@ -15,7 +15,7 @@ Future<void> main() async {
   // Initialize Supabase
   await Supabase.initialize(
     url: AppConfig.supabaseUrl,
-    anonKey: AppConfig.supabaseAnonKey,
+    publishableKey: AppConfig.supabaseAnonKey,
   );
 
   // Initialize local Drift database

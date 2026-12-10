@@ -32,7 +32,7 @@ ALTER TABLE orders
 -- ── 4. Tally Configuration (Singleton) ───────────────────────
 
 CREATE TABLE IF NOT EXISTS tally_config (
-  id                    UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   host                  TEXT NOT NULL DEFAULT 'http://localhost:9000',
   company_name          TEXT NOT NULL DEFAULT 'Jay Polymers',
   sales_voucher_type    TEXT NOT NULL DEFAULT 'Sales',

@@ -191,7 +191,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
         builder: (ctx, setDlgState) => AlertDialog(
           title: Text('Map Ledger for ${c.name}'),
           content: DropdownButtonFormField<String>(
-            value: _tallyLedgers.any((l) => l.name == selected) ? selected : null,
+            initialValue: _tallyLedgers.any((l) => l.name == selected) ? selected : null,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Tally Sundry Debtor'),
             items: _tallyLedgers
@@ -225,7 +225,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
         builder: (ctx, setDlgState) => AlertDialog(
           title: Text('Map Stock Item for ${v.name}'),
           content: DropdownButtonFormField<String>(
-            value: _tallyItems.any((i) => i.name == selected) ? selected : null,
+            initialValue: _tallyItems.any((i) => i.name == selected) ? selected : null,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Tally Stock Item'),
             items: _tallyItems

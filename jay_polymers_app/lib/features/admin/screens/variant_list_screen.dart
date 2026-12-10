@@ -3,15 +3,12 @@
 // ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/router/app_router.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
-import '../../../shared/widgets/status_badge.dart';
 
 final variantsForSeriesProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
   final data = await supabase
@@ -282,7 +279,9 @@ class _VariantDialogState extends State<_VariantDialog> {
 
   @override
   void dispose() {
-    for (final c in [_nameCtrl, _mrpCtrl, _stdPkgCtrl, _boxPkgCtrl, _hsnCtrl]) c.dispose();
+    for (final c in [_nameCtrl, _mrpCtrl, _stdPkgCtrl, _boxPkgCtrl, _hsnCtrl]) {
+      c.dispose();
+    }
     for (final s in _specs) { s['key']!.dispose(); s['value']!.dispose(); }
     super.dispose();
   }

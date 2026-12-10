@@ -77,7 +77,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
         ? <dynamic>[]
         : await supabase.from('variants').select().inFilter('id', variantIds);
     final variantsById = <String, Variant>{
-      for (final row in (variantsData as List))
+      for (final row in variantsData)
         row['id'] as String: Variant.fromJson(row as Map<String, dynamic>)
     };
 
@@ -305,12 +305,12 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                               padding: EdgeInsets.symmetric(vertical: 8),
                               child: Divider(height: 1, color: AppTheme.cardBorder),
                             ),
-                            _SummaryRow('Subtotal', _currencyFmt.format(subtotal)),
+                            _summaryRow('Subtotal', _currencyFmt.format(subtotal)),
                             if (orderDisc > 0)
-                              _SummaryRow('Order Discount (${orderDisc.toStringAsFixed(1)}%)', '- ${_currencyFmt.format(subtotal * orderDisc / 100)}', isDiscount: true),
-                            _SummaryRow('Taxable Value', _currencyFmt.format(taxable)),
-                            _SummaryRow('CGST (9%)', _currencyFmt.format(cgst)),
-                            _SummaryRow('SGST (9%)', _currencyFmt.format(sgst)),
+                              _summaryRow('Order Discount (${orderDisc.toStringAsFixed(1)}%)', '- ${_currencyFmt.format(subtotal * orderDisc / 100)}', isDiscount: true),
+                            _summaryRow('Taxable Value', _currencyFmt.format(taxable)),
+                            _summaryRow('CGST (9%)', _currencyFmt.format(cgst)),
+                            _summaryRow('SGST (9%)', _currencyFmt.format(sgst)),
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 8),
                               child: Divider(height: 1, color: AppTheme.cardBorder),
@@ -372,7 +372,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
     );
   }
 
-  Widget _SummaryRow(String label, String value, {bool isDiscount = false}) {
+  Widget _summaryRow(String label, String value, {bool isDiscount = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(

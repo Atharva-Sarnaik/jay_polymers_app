@@ -155,7 +155,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                                   const SizedBox(height: 4),
                                   ref.watch(repNameProvider(order.employeeId)).when(
                                     loading: () => const Text('Loading...', style: TextStyle(fontSize: 13, color: AppTheme.textMuted)),
-                                    error: (_, __) => const Text('Unknown', style: TextStyle(fontSize: 13)),
+                                    error: (_, _) => const Text('Unknown', style: TextStyle(fontSize: 13)),
                                     data: (name) => Text(name, style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.accentPrimary, fontSize: 14)),
                                   ),
                                 ],

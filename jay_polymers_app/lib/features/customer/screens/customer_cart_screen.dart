@@ -114,8 +114,11 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
               IconButton(
                 icon: const Icon(Icons.arrow_back, color: AppTheme.textPrimary), 
                 onPressed: () {
-                  if (context.canPop()) context.pop();
-                  else context.go(AppRoutes.customerCatalog);
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go(AppRoutes.customerCatalog);
+                  }
                 }
               ),
               const SizedBox(width: 8),

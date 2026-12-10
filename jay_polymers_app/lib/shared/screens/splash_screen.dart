@@ -79,7 +79,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                   borderRadius: BorderRadius.circular(24),
                   boxShadow: [
                     BoxShadow(
-                      color: AppTheme.accentPrimary.withOpacity(0.4),
+                      color: AppTheme.accentPrimary.withValues(alpha: 0.4),
                       blurRadius: 32,
                       offset: const Offset(0, 8),
                     ),
@@ -105,7 +105,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                 child: CircularProgressIndicator(
                   strokeWidth: 2.5,
                   valueColor: AlwaysStoppedAnimation(
-                      AppTheme.accentPrimary.withOpacity(0.6)),
+                      AppTheme.accentPrimary.withValues(alpha: 0.6)),
                 ),
               ),
             ],

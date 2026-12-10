@@ -214,7 +214,7 @@ class _OrderQueueCard extends ConsumerWidget {
                   children: [
                     customerNameAsync.when(
                       loading: () => const Text('Loading...', style: TextStyle(color: AppTheme.textMuted, fontSize: 14)),
-                      error: (_, __) => Text(order.customerId.substring(0, 8), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
+                      error: (_, _) => Text(order.customerId.substring(0, 8), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
                       data: (name) => Text(name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
                     ),
                     const SizedBox(height: 2),
@@ -225,7 +225,7 @@ class _OrderQueueCard extends ConsumerWidget {
                     const SizedBox(height: 3),
                     repNameAsync.when(
                       loading: () => const SizedBox.shrink(),
-                      error: (_, __) => const SizedBox.shrink(),
+                      error: (_, _) => const SizedBox.shrink(),
                       data: (name) => Text(
                         'Placed by: $name',
                         style: const TextStyle(fontSize: 12, color: AppTheme.accentPrimary, fontWeight: FontWeight.w500),

@@ -187,7 +187,7 @@ class AppQtyStepper extends StatelessWidget {
                 child: Icon(
                   Icons.remove,
                   size: 16,
-                  color: canDecrement ? AppTheme.textPrimary : AppTheme.textMuted.withOpacity(0.4),
+                  color: canDecrement ? AppTheme.textPrimary : AppTheme.textMuted.withValues(alpha: 0.4),
                 ),
               ),
             ),
@@ -214,7 +214,7 @@ class AppQtyStepper extends StatelessWidget {
                 child: Icon(
                   Icons.add,
                   size: 16,
-                  color: canIncrement ? AppTheme.accentPrimary : AppTheme.textMuted.withOpacity(0.4),
+                  color: canIncrement ? AppTheme.accentPrimary : AppTheme.textMuted.withValues(alpha: 0.4),
                 ),
               ),
             ),

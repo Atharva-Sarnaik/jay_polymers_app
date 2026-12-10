@@ -120,7 +120,7 @@ class CustomerShell extends ConsumerWidget {
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                 ),
-                error: (_, __) => const SizedBox.shrink(),
+                error: (_, _) => const SizedBox.shrink(),
               ),
             ),
             Expanded(
@@ -145,7 +145,7 @@ class CustomerShell extends ConsumerWidget {
           ),
           customerAsync.when(
             loading: () => const SizedBox.shrink(),
-            error: (_, __) => const SizedBox.shrink(),
+            error: (_, _) => const SizedBox.shrink(),
             data: (customer) => customer == null
                 ? const SizedBox.shrink()
                 : Padding(

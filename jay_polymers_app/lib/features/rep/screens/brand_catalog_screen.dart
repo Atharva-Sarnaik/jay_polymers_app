@@ -145,7 +145,7 @@ class _BrandTile extends StatelessWidget {
                   ? CachedNetworkImage(
                       imageUrl: brand.logoUrl!,
                       fit: BoxFit.contain,
-                      placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
+                      placeholder: (_, _) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
                     )
                   : const Center(
                       child: Icon(Icons.water_damage_outlined, color: AppTheme.accentPrimary, size: 40),

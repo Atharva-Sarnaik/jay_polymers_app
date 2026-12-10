@@ -376,7 +376,9 @@ class _CustomerDialogState extends State<_CustomerDialog> {
 
   @override
   void dispose() {
-    for (final c in [_nameCtrl, _phoneCtrl, _emailCtrl, _addressCtrl, _gstinCtrl, _creditLimitCtrl]) c.dispose();
+    for (final c in [_nameCtrl, _phoneCtrl, _emailCtrl, _addressCtrl, _gstinCtrl, _creditLimitCtrl]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
