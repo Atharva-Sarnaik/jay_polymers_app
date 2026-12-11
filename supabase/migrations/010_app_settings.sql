@@ -4,7 +4,7 @@
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS app_settings (
-  id                          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   -- Company / Seller Profile
   company_name                TEXT NOT NULL DEFAULT 'Jay Polymers',
   seller_gstin                TEXT NOT NULL DEFAULT '',
