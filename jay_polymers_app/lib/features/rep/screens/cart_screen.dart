@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/config/app_settings_provider.dart';
+import '../../../core/config/credit_limit_helper.dart';
 import '../../../core/db/offline_repository.dart';
 import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
@@ -46,6 +48,17 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final localDraftId = _uuid.v4();
 
       if (isOnline) {
+        final settings = ref.read(appSettingsProvider).valueOrNull;
+        final cartTotal = ref.read(cartProvider.notifier).totalAfterDiscount;
+        final creditError = await CreditLimitHelper.checkLimit(
+          customer: customer,
+          cartTotal: cartTotal,
+          enforceCreditLimit: settings?.enforceCreditLimit ?? false,
+        );
+        if (creditError != null) {
+          throw Exception(creditError);
+        }
+
         final orderRes = await supabase.from('orders').insert({
           'customer_id': customer.id,
           'employee_id': userId,

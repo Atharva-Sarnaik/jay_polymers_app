@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/config/app_settings_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
@@ -56,15 +57,47 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
   }
 
   Future<void> _save(Order order) async {
+    final settings = ref.read(appSettingsProvider).valueOrNull;
+    final maxDisc = settings?.maxAccountantDiscountPct ?? 100.0;
+    final allowStacking = settings?.allowDiscountStacking ?? false;
+
+    if (_useOrderFlat) {
+      final rate = double.tryParse(_flatRateCtrl.text) ?? 0;
+      if (rate < 0 || rate > maxDisc) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Order discount cannot exceed ${maxDisc.toStringAsFixed(0)}% (configured limit).'),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+        return;
+      }
+    } else {
+      for (final item in order.lineItems) {
+        final rate = double.tryParse(_lineCtrlMap[item.id]?.text ?? '') ?? 0;
+        if (rate < 0 || rate > maxDisc) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Line discount cannot exceed ${maxDisc.toStringAsFixed(0)}% (configured limit).'),
+              backgroundColor: AppTheme.errorRed,
+            ),
+          );
+          return;
+        }
+      }
+    }
+
     setState(() => _saving = true);
     try {
       if (_useOrderFlat) {
         final rate = double.tryParse(_flatRateCtrl.text) ?? 0;
-        // Clear any prior per-line discounts so they don't stack with flat order discount
-        await supabase
-            .from('order_line_items')
-            .update({'additional_discount_rate': 0})
-            .eq('order_id', widget.orderId);
+        if (!allowStacking) {
+          // Clear any prior per-line discounts so they don't stack with flat order discount
+          await supabase
+              .from('order_line_items')
+              .update({'additional_discount_rate': 0})
+              .eq('order_id', widget.orderId);
+        }
         await supabase.from('orders').update({
           'order_discount_pct': rate,
           'status': 'DISCOUNTED',

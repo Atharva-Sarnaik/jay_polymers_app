@@ -14,12 +14,23 @@ class TallyInvoicePdf {
     required Customer customer,
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
+    AppSettings? settings,
   }) async {
     final doc = pw.Document();
     final dateStr = DateFormat('dd MMM yyyy').format(DateTime.now());
     final orderDiscPct = order.orderDiscountPct ?? 0.0;
 
-    final sellerGstin = AppConfig.sellerGstin;
+    final companyName = (settings?.companyName.isNotEmpty ?? false)
+        ? settings!.companyName
+        : AppConfig.companyName;
+    final sellerGstin = (settings?.sellerGstin.isNotEmpty ?? false)
+        ? settings!.sellerGstin
+        : AppConfig.sellerGstin;
+    final sellerAddress = (settings?.sellerAddress.isNotEmpty ?? false)
+        ? settings!.sellerAddress
+        : AppConfig.sellerAddress;
+    final roundOffEnabled = settings?.roundOffEnabled ?? true;
+    final footerTerms = settings?.invoiceTerms ?? '';
     final sellerState = RegExp(r'^\d{2}').hasMatch(sellerGstin)
         ? sellerGstin.substring(0, 2)
         : null;
@@ -59,7 +70,9 @@ class TallyInvoicePdf {
     taxableTotal = double.parse(taxableTotal.toStringAsFixed(2));
     totalTax = double.parse(totalTax.toStringAsFixed(2));
     final rawGrand = taxableTotal + totalTax;
-    final grandTotal = rawGrand.roundToDouble();
+    final grandTotal = roundOffEnabled
+        ? rawGrand.roundToDouble()
+        : double.parse(rawGrand.toStringAsFixed(2));
     final roundOff = double.parse((grandTotal - rawGrand).toStringAsFixed(2));
     final cgst = isInterState ? 0.0 : double.parse((totalTax / 2).toStringAsFixed(2));
     final sgst = isInterState ? 0.0 : double.parse((totalTax - cgst).toStringAsFixed(2));
@@ -90,7 +103,7 @@ class TallyInvoicePdf {
                     ),
                     pw.SizedBox(height: 4),
                     pw.Text(
-                      AppConfig.companyName,
+                      companyName,
                       style: pw.TextStyle(
                         color: PdfColors.white,
                         fontSize: 13,
@@ -102,9 +115,9 @@ class TallyInvoicePdf {
                         'GSTIN: $sellerGstin',
                         style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 9),
                       ),
-                    if (AppConfig.sellerAddress.isNotEmpty)
+                    if (sellerAddress.isNotEmpty)
                       pw.Text(
-                        AppConfig.sellerAddress,
+                        sellerAddress,
                         style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 8.5),
                       ),
                   ],
@@ -212,6 +225,13 @@ class TallyInvoicePdf {
             'Synced with TallyPrime (Voucher No: $invoiceNumber) — Computer-generated Tax Invoice.',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
           ),
+          if (footerTerms.isNotEmpty) ...[
+            pw.SizedBox(height: 4),
+            pw.Text(
+              footerTerms,
+              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+            ),
+          ],
         ],
       ),
     );

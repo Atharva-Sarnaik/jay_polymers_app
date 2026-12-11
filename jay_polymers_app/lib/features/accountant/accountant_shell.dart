@@ -25,6 +25,7 @@ class AccountantShell extends ConsumerWidget {
       const AppNavItem(AppRoutes.accountantDashboard, Icons.analytics_outlined, Icons.analytics, 'Overview'),
       const AppNavItem(AppRoutes.accountantBrands, Icons.category_outlined, Icons.category, 'Catalog'),
       const AppNavItem(AppRoutes.accountantTallySettings, Icons.sync_alt_outlined, Icons.sync_alt, 'Tally'),
+      const AppNavItem(AppRoutes.accountantSettings, Icons.settings_outlined, Icons.settings, 'Settings'),
     ];
 
     int selectedIndex = navItems.indexWhere((n) => location.startsWith(n.path));

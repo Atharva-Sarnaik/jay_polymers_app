@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/config/app_config.dart';
+import '../../../core/config/app_settings_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/storage_service.dart';
 import '../../../core/supabase/supabase_client.dart';
@@ -119,13 +120,18 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
     }
 
     // 4. Post Sales Voucher to Tally (creates the single official invoice)
+    final appSettings = ref.read(appSettingsProvider).valueOrNull;
+    final sellerGstin = (appSettings?.sellerGstin.isNotEmpty ?? false)
+        ? appSettings!.sellerGstin
+        : AppConfig.sellerGstin;
+
     final vchRes = await TallyClient.postSalesVoucher(
       config: cfg,
       order: order,
       customer: customer,
       lineItems: order.lineItems,
       variantsById: variantsById,
-      sellerGstin: AppConfig.sellerGstin,
+      sellerGstin: sellerGstin,
     );
 
     if (!vchRes.success) {
@@ -145,6 +151,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
       customer: customer,
       lineItems: order.lineItems,
       variantsById: variantsById,
+      settings: appSettings,
     );
 
     final storagePath = 'invoices/${order.id}_tally_${DateTime.now().millisecondsSinceEpoch}.pdf';

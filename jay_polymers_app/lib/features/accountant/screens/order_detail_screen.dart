@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 
 import '../../../core/config/app_config.dart';
+import '../../../core/config/app_settings_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/storage_service.dart';
 import '../../../core/supabase/supabase_client.dart';
@@ -286,6 +287,22 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           isLoading: _generatingChit,
                           onPressed: () => _generateChit(order),
                         ),
+                        if (!(ref.watch(appSettingsProvider).valueOrNull?.requireChitBeforeInvoice ?? true)) ...[
+                          const SizedBox(height: 8),
+                          AppSecondaryButton(
+                            label: 'Skip Chit & Apply Discount',
+                            icon: Icons.discount_outlined,
+                            width: double.infinity,
+                            onPressed: () => context.push(AppRoutes.accountantDiscount.replaceFirst(':orderId', order.id)),
+                          ),
+                          const SizedBox(height: 8),
+                          AppSecondaryButton(
+                            label: 'Skip Chit & Generate Invoice',
+                            icon: Icons.receipt_long_outlined,
+                            width: double.infinity,
+                            onPressed: () => context.push(AppRoutes.accountantInvoice.replaceFirst(':orderId', order.id)),
+                          ),
+                        ],
                       ],
 
                       if (order.chitPdfUrl != null) ...[

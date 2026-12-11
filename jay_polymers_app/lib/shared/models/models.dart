@@ -421,3 +421,88 @@ class TallyConfig {
         'updated_at': DateTime.now().toIso8601String(),
       };
 }
+
+class AppSettings {
+  final String id;
+  final String companyName;
+  final String sellerGstin;
+  final String sellerAddress;
+  final String sellerPhone;
+  final String sellerEmail;
+  final String invoicePrefix;
+  final String invoiceTerms;
+  final double defaultGstRatePct;
+  final bool roundOffEnabled;
+  final double maxAccountantDiscountPct;
+  final bool allowDiscountStacking;
+  final bool enforcePkgMultiples;
+  final bool requireChitBeforeInvoice;
+  final bool enforceCreditLimit;
+  final bool autoApproveCustomers;
+  final bool customerSelfOrderEnabled;
+  final bool customerShowDiscounts;
+
+  const AppSettings({
+    required this.id,
+    this.companyName = 'Jay Polymers',
+    this.sellerGstin = '',
+    this.sellerAddress = '',
+    this.sellerPhone = '',
+    this.sellerEmail = '',
+    this.invoicePrefix = 'JP',
+    this.invoiceTerms = 'Goods once sold will not be taken back.',
+    this.defaultGstRatePct = 18.0,
+    this.roundOffEnabled = true,
+    this.maxAccountantDiscountPct = 100.0,
+    this.allowDiscountStacking = false,
+    this.enforcePkgMultiples = false,
+    this.requireChitBeforeInvoice = true,
+    this.enforceCreditLimit = false,
+    this.autoApproveCustomers = false,
+    this.customerSelfOrderEnabled = true,
+    this.customerShowDiscounts = true,
+  });
+
+  factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
+        id: j['id'] as String? ?? '',
+        companyName: j['company_name'] as String? ?? 'Jay Polymers',
+        sellerGstin: j['seller_gstin'] as String? ?? '',
+        sellerAddress: j['seller_address'] as String? ?? '',
+        sellerPhone: j['seller_phone'] as String? ?? '',
+        sellerEmail: j['seller_email'] as String? ?? '',
+        invoicePrefix: j['invoice_prefix'] as String? ?? 'JP',
+        invoiceTerms: j['invoice_terms'] as String? ?? 'Goods once sold will not be taken back.',
+        defaultGstRatePct: (j['default_gst_rate_pct'] as num?)?.toDouble() ?? 18.0,
+        roundOffEnabled: j['round_off_enabled'] as bool? ?? true,
+        maxAccountantDiscountPct: (j['max_accountant_discount_pct'] as num?)?.toDouble() ?? 100.0,
+        allowDiscountStacking: j['allow_discount_stacking'] as bool? ?? false,
+        enforcePkgMultiples: j['enforce_pkg_multiples'] as bool? ?? false,
+        requireChitBeforeInvoice: j['require_chit_before_invoice'] as bool? ?? true,
+        enforceCreditLimit: j['enforce_credit_limit'] as bool? ?? false,
+        autoApproveCustomers: j['auto_approve_customers'] as bool? ?? false,
+        customerSelfOrderEnabled: j['customer_self_order_enabled'] as bool? ?? true,
+        customerShowDiscounts: j['customer_show_discounts'] as bool? ?? true,
+      );
+
+  Map<String, dynamic> toUpdateJson({String? updatedBy}) => {
+        'company_name': companyName,
+        'seller_gstin': sellerGstin,
+        'seller_address': sellerAddress,
+        'seller_phone': sellerPhone,
+        'seller_email': sellerEmail,
+        'invoice_prefix': invoicePrefix,
+        'invoice_terms': invoiceTerms,
+        'default_gst_rate_pct': defaultGstRatePct,
+        'round_off_enabled': roundOffEnabled,
+        'max_accountant_discount_pct': maxAccountantDiscountPct,
+        'allow_discount_stacking': allowDiscountStacking,
+        'enforce_pkg_multiples': enforcePkgMultiples,
+        'require_chit_before_invoice': requireChitBeforeInvoice,
+        'enforce_credit_limit': enforceCreditLimit,
+        'auto_approve_customers': autoApproveCustomers,
+        'customer_self_order_enabled': customerSelfOrderEnabled,
+        'customer_show_discounts': customerShowDiscounts,
+        'updated_at': DateTime.now().toIso8601String(),
+        if (updatedBy != null) 'updated_by': updatedBy,
+      };
+}
