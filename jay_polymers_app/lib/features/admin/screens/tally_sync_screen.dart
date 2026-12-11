@@ -27,11 +27,38 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   List<Variant> _variants = [];
   List<TallyLedger> _tallyLedgers = [];
   List<TallyStockItem> _tallyItems = [];
+  final _variantSearchCtrl = TextEditingController();
+  String _variantQuery = '';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadAll());
+  }
+
+  @override
+  void dispose() {
+    _variantSearchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<List<Variant>> _fetchAllActiveVariants() async {
+    const pageSize = 1000;
+    int offset = 0;
+    final all = <Variant>[];
+    while (true) {
+      final batch = await supabase
+          .from('variants')
+          .select()
+          .eq('is_active', true)
+          .order('name')
+          .range(offset, offset + pageSize - 1);
+      final rows = batch as List;
+      all.addAll(rows.map((j) => Variant.fromJson(j as Map<String, dynamic>)));
+      if (rows.length < pageSize) break;
+      offset += pageSize;
+    }
+    return all;
   }
 
   Future<void> _loadAll() async {
@@ -45,7 +72,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       if (cfg == null) throw Exception('Tally config not found.');
 
       final custRes = await supabase.from('customers').select().eq('is_active', true).order('name');
-      final varRes = await supabase.from('variants').select().eq('is_active', true).order('name').limit(500);
+      final allVariants = await _fetchAllActiveVariants();
 
       final ledgers = await TallyClient.fetchLedgers(cfg.host, cfg.companyName);
       final items = await TallyClient.fetchStockItems(cfg.host, cfg.companyName);
@@ -53,7 +80,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       if (mounted) {
         setState(() {
           _customers = (custRes as List).map((j) => Customer.fromJson(j)).toList();
-          _variants = (varRes as List).map((j) => Variant.fromJson(j)).toList();
+          _variants = allVariants;
           _tallyLedgers = ledgers;
           _tallyItems = items;
           _loading = false;
@@ -66,6 +93,48 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
           _error = e.toString();
         });
       }
+    }
+  }
+
+  Future<void> _syncStockQuantities() async {
+    final cfg = await ref.read(tallyConfigProvider.future);
+    if (cfg == null) return;
+    setState(() => _syncing = true);
+    int updated = 0;
+    try {
+      final balances = await TallyClient.fetchStockSummary(cfg.host, cfg.companyName);
+      final byName = <String, TallyStockBalance>{
+        for (final b in balances) b.name.toLowerCase(): b,
+      };
+      final nowIso = DateTime.now().toIso8601String();
+      for (final v in _variants) {
+        final key = (v.tallyStockItemName ?? v.name).trim().toLowerCase();
+        final match = byName[key];
+        if (match != null) {
+          await supabase.from('variants').update({
+            'stock_qty': match.closingQty,
+            'stock_synced_at': nowIso,
+          }).eq('id', v.id);
+          updated++;
+        }
+      }
+      await _loadAll();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Synced stock quantities for $updated variant(s)!'),
+            backgroundColor: AppTheme.statusSuccess,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Stock sync error: $e'), backgroundColor: AppTheme.errorRed),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
     }
   }
 
@@ -420,65 +489,103 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                       ],
                     ),
                     // Tab 2: Variants
-                    Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            children: [
-                              AppSecondaryButton(
-                                label: 'Auto-Match (${_tallyItems.length} in Tally)',
-                                icon: Icons.auto_fix_high_rounded,
-                                isLoading: _syncing,
-                                onPressed: _autoMatchVariants,
-                              ),
-                              AppPrimaryButton(
-                                label: 'Push Unmapped to Tally',
-                                icon: Icons.cloud_upload_outlined,
-                                isLoading: _syncing,
-                                onPressed: _pushMissingVariants,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            itemCount: _variants.length,
-                            itemBuilder: (_, i) {
-                              final v = _variants[i];
-                              final mapped = v.tallyStockItemName != null && v.tallyStockItemName!.isNotEmpty;
-                              return AppCard(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                statusColor: mapped ? AppTheme.statusSuccess : AppTheme.statusPending,
-                                padding: const EdgeInsets.all(12),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(v.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                                          Text(
-                                            mapped ? 'Tally: ${v.tallyStockItemName}' : 'Not mapped to Tally',
-                                            style: TextStyle(fontSize: 12, color: mapped ? AppTheme.statusSuccess : AppTheme.statusPending),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () => _pickManualStockItem(v),
-                                      child: Text(mapped ? 'Change' : 'Map'),
-                                    ),
-                                  ],
+                    Builder(
+                      builder: (context) {
+                        final filteredVariants = _variantQuery.isEmpty
+                            ? _variants
+                            : _variants
+                                .where((v) => v.name.toLowerCase().contains(_variantQuery.toLowerCase()))
+                                .toList();
+                        return Column(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+                              child: TextField(
+                                controller: _variantSearchCtrl,
+                                decoration: InputDecoration(
+                                  hintText: 'Filter ${_variants.length} variants...',
+                                  prefixIcon: const Icon(Icons.search, size: 18),
+                                  isDense: true,
+                                  suffixIcon: _variantQuery.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(Icons.clear, size: 18),
+                                          onPressed: () {
+                                            _variantSearchCtrl.clear();
+                                            setState(() => _variantQuery = '');
+                                          },
+                                        )
+                                      : null,
                                 ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
+                                onChanged: (val) => setState(() => _variantQuery = val.trim()),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                              child: Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                children: [
+                                  AppSecondaryButton(
+                                    label: 'Auto-Match (${_tallyItems.length} in Tally)',
+                                    icon: Icons.auto_fix_high_rounded,
+                                    isLoading: _syncing,
+                                    onPressed: _autoMatchVariants,
+                                  ),
+                                  AppSecondaryButton(
+                                    label: 'Sync Stock Qty',
+                                    icon: Icons.inventory_2_outlined,
+                                    isLoading: _syncing,
+                                    onPressed: _syncStockQuantities,
+                                  ),
+                                  AppPrimaryButton(
+                                    label: 'Push Unmapped to Tally',
+                                    icon: Icons.cloud_upload_outlined,
+                                    isLoading: _syncing,
+                                    onPressed: _pushMissingVariants,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: ListView.builder(
+                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                itemCount: filteredVariants.length,
+                                itemBuilder: (_, i) {
+                                  final v = filteredVariants[i];
+                                  final mapped = v.tallyStockItemName != null && v.tallyStockItemName!.isNotEmpty;
+                                  return AppCard(
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    statusColor: mapped ? AppTheme.statusSuccess : AppTheme.statusPending,
+                                    padding: const EdgeInsets.all(12),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(v.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                                              Text(
+                                                mapped
+                                                    ? 'Tally: ${v.tallyStockItemName} • Stock: ${v.stockQty.toStringAsFixed(0)} ${v.tallyUnit}'
+                                                    : 'Not mapped to Tally • Stock: ${v.stockQty.toStringAsFixed(0)} ${v.tallyUnit}',
+                                                style: TextStyle(fontSize: 12, color: mapped ? AppTheme.statusSuccess : AppTheme.statusPending),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: () => _pickManualStockItem(v),
+                                          child: Text(mapped ? 'Change' : 'Map'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),

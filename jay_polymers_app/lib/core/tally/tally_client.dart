@@ -88,10 +88,29 @@ class TallyPendingBill {
   });
 }
 
+class TallyStockBalance {
+  final String name;
+  final double closingQty;
+  final String? unit;
+
+  const TallyStockBalance({
+    required this.name,
+    required this.closingQty,
+    this.unit,
+  });
+}
+
 class TallyClient {
   TallyClient._();
 
-  static const Duration _timeout = Duration(seconds: 10);
+  static const Duration _timeout = Duration(seconds: 25);
+
+  /// Parses Tally stock balance strings like "120.00 Nos" or "-5.00 Pcs" into a double.
+  static double parseStockClosingQty(String raw) {
+    final match = RegExp(r'-?[\d,]+(?:\.\d+)?').firstMatch(raw);
+    if (match == null) return 0.0;
+    return double.tryParse(match.group(0)!.replaceAll(',', '')) ?? 0.0;
+  }
 
   static String escapeXml(String input) {
     return input
@@ -438,7 +457,141 @@ class TallyClient {
     return (voucherNumber: vchNum, guid: guid);
   }
 
+  /// Checks if a Sales Voucher with [reference] (e.g. `ORD-12345678`) already exists
+  /// in Tally so retries after timeouts never create duplicate invoices.
+  static Future<({String? voucherNumber, String? masterId, String? guid})?> findVoucherByReference(
+    String host,
+    String companyName,
+    String reference,
+  ) async {
+    final safeCompany = escapeXml(companyName);
+    final safeRef = escapeXml(reference);
+    final xmlPayload = '''<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>VoucherByRef</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVCURRENTCOMPANY>$safeCompany</SVCURRENTCOMPANY>
+        <SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="VoucherByRef" ISMODIFY="No">
+            <TYPE>Voucher</TYPE>
+            <FETCH>VOUCHERNUMBER, GUID, MASTERID, REFERENCE</FETCH>
+            <FILTER>RefFilter</FILTER>
+          </COLLECTION>
+          <SYSTEM TYPE="Formulae" NAME="RefFilter">\$Reference = "$safeRef"</SYSTEM>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>''';
+
+    final doc = await _postXml(host, xmlPayload);
+    final voucher = doc.findAllElements('VOUCHER').firstOrNull;
+    if (voucher == null) return null;
+
+    final vchNum = voucher.findElements('VOUCHERNUMBER').firstOrNull?.innerText.trim();
+    final masterId = voucher.findElements('MASTERID').firstOrNull?.innerText.trim();
+    final guid = voucher.findElements('GUID').firstOrNull?.innerText.trim();
+    return (voucherNumber: vchNum, masterId: masterId, guid: guid);
+  }
+
+  /// Ensures required Sales, Tax, and Round Off ledgers exist in Tally.
+  /// Returns the list of ledger names that were newly created.
+  static Future<List<String>> ensureSystemLedgers(TallyConfig cfg) async {
+    final safeCompany = escapeXml(cfg.companyName);
+    final listXml = '''<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>AllLedgerNames</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVCURRENTCOMPANY>$safeCompany</SVCURRENTCOMPANY>
+        <SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="AllLedgerNames" ISMODIFY="No">
+            <TYPE>Ledger</TYPE>
+            <FETCH>NAME</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>''';
+
+    final doc = await _postXml(cfg.host, listXml);
+    final existing = <String>{};
+    for (final el in doc.findAllElements('LEDGER')) {
+      final n = el.getAttribute('NAME')?.trim() ??
+          el.findElements('NAME').firstOrNull?.innerText.trim() ??
+          '';
+      if (n.isNotEmpty) existing.add(n.toLowerCase());
+    }
+
+    final requiredLedgers = <({String name, String parent})>[
+      (name: cfg.salesLedgerName.trim(), parent: 'Sales Accounts'),
+      (name: cfg.cgstLedgerName.trim(), parent: 'Duties & Taxes'),
+      (name: cfg.sgstLedgerName.trim(), parent: 'Duties & Taxes'),
+      (name: cfg.igstLedgerName.trim(), parent: 'Duties & Taxes'),
+      if (cfg.roundOffLedgerName.trim().isNotEmpty)
+        (name: cfg.roundOffLedgerName.trim(), parent: 'Indirect Expenses'),
+    ];
+
+    final created = <String>[];
+    for (final req in requiredLedgers) {
+      if (req.name.isEmpty || existing.contains(req.name.toLowerCase())) continue;
+      final safeName = escapeXml(req.name);
+      final safeParent = escapeXml(req.parent);
+      final createXml = '''<ENVELOPE>
+  <HEADER>
+    <TALLYREQUEST>Import Data</TALLYREQUEST>
+  </HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>All Masters</REPORTNAME>
+        <STATICVARIABLES>
+          <SVCURRENTCOMPANY>$safeCompany</SVCURRENTCOMPANY>
+        </STATICVARIABLES>
+      </REQUESTDESC>
+      <REQUESTDATA>
+        <TALLYMESSAGE xmlns:UDF="TallyUDF">
+          <LEDGER NAME="$safeName" ACTION="Create">
+            <NAME.LIST>
+              <NAME>$safeName</NAME>
+            </NAME.LIST>
+            <PARENT>$safeParent</PARENT>
+          </LEDGER>
+        </TALLYMESSAGE>
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>''';
+      final resDoc = await _postXml(cfg.host, createXml);
+      final res = parseImportResponse(resDoc);
+      if (!res.success) {
+        throw Exception('Failed to create Tally ledger "${req.name}": ${res.error}');
+      }
+      created.add(req.name);
+    }
+    return created;
+  }
+
   /// Posts a Sales Voucher to Tally and returns Tally's official VoucherNumber & GUID.
+  /// Idempotent by `ORD-<shortId>` reference to prevent duplicate vouchers on retry.
   static Future<TallyVoucherResult> postSalesVoucher({
     required TallyConfig config,
     required Order order,
@@ -455,6 +608,24 @@ class TallyClient {
       final tallyDate = DateFormat('yyyyMMdd').format(DateTime.now());
       final refNo = 'ORD-${order.id.substring(0, 8).toUpperCase()}';
       final orderDiscPct = order.orderDiscountPct ?? 0.0;
+
+      // 1. Duplicate-voucher guard: check if this order reference already exists in Tally
+      final existingVch = await findVoucherByReference(
+        config.host,
+        config.companyName,
+        refNo,
+      );
+      if (existingVch != null && (existingVch.voucherNumber?.isNotEmpty ?? false)) {
+        return TallyVoucherResult(
+          success: true,
+          voucherNumber: existingVch.voucherNumber,
+          masterId: existingVch.masterId,
+          guid: existingVch.guid,
+        );
+      }
+
+      // 2. Ensure Sales, CGST, SGST, IGST, Round Off ledgers exist in Tally
+      await ensureSystemLedgers(config);
 
       // Determine CGST+SGST vs IGST
       final sellerState = RegExp(r'^\d{2}').hasMatch(sellerGstin)
@@ -662,5 +833,52 @@ $inventoryXml
     }
 
     return bills;
+  }
+
+  /// Exports closing stock quantities for all Stock Items from Tally.
+  static Future<List<TallyStockBalance>> fetchStockSummary(
+    String host,
+    String companyName,
+  ) async {
+    final safeCompany = escapeXml(companyName);
+    final xmlPayload = '''<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>StockSummaryCollection</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVCURRENTCOMPANY>$safeCompany</SVCURRENTCOMPANY>
+        <SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="StockSummaryCollection" ISMODIFY="No">
+            <TYPE>StockItem</TYPE>
+            <FETCH>NAME, BASEUNITS, CLOSINGBALANCE</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>''';
+
+    final doc = await _postXml(host, xmlPayload);
+    return doc.findAllElements('STOCKITEM').map((el) {
+      final name = el.getAttribute('NAME')?.trim() ??
+          el.findElements('NAME').firstOrNull?.innerText.trim() ??
+          '';
+      final unit = el.findElements('BASEUNITS').firstOrNull?.innerText.trim();
+      final rawBal =
+          el.findElements('CLOSINGBALANCE').firstOrNull?.innerText.trim() ?? '0';
+      return TallyStockBalance(
+        name: name,
+        closingQty: parseStockClosingQty(rawBal),
+        unit: unit,
+      );
+    }).where((s) => s.name.isNotEmpty).toList();
   }
 }

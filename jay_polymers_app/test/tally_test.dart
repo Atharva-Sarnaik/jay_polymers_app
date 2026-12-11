@@ -3,6 +3,7 @@ import 'package:xml/xml.dart';
 
 import 'package:jay_polymers_app/core/tally/tally_client.dart';
 import 'package:jay_polymers_app/core/tally/tally_invoice_pdf.dart';
+import 'package:jay_polymers_app/core/tally/tally_payment_sync.dart';
 import 'package:jay_polymers_app/shared/models/models.dart';
 
 void main() {
@@ -124,6 +125,63 @@ void main() {
       expect(bytes, isNotEmpty);
       // PDF magic header "%PDF-"
       expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    });
+  });
+
+  group('Stock qty & per-item GST fixes', () {
+    test('parseStockClosingQty parses Tally balance strings', () {
+      expect(TallyClient.parseStockClosingQty('120.00 Nos'), closeTo(120.0, 0.001));
+      expect(TallyClient.parseStockClosingQty('1,250.50 Box'), closeTo(1250.5, 0.001));
+      expect(TallyClient.parseStockClosingQty('-5.00 Pcs'), closeTo(-5.0, 0.001));
+      expect(TallyClient.parseStockClosingQty(''), closeTo(0.0, 0.001));
+    });
+
+    test('computeOrderGrandTotal uses per-variant gst_rate_pct instead of hardcoded 18%', () {
+      final total = TallyPaymentSyncService.computeOrderGrandTotal(
+        lineItems: [
+          {
+            'qty': 2,
+            'mrp_snapshot': 100.0,
+            'std_discount_rate_snapshot': 0.0,
+            'additional_discount_rate': 0.0,
+            'variants': {'gst_rate_pct': 12.0},
+          },
+          {
+            'qty': 1,
+            'mrp_snapshot': 100.0,
+            'std_discount_rate_snapshot': 0.0,
+            'additional_discount_rate': 0.0,
+            'variants': {'gst_rate_pct': 28.0},
+          },
+        ],
+        orderDiscountPct: 0.0,
+      );
+      // 200 * 1.12 (224) + 100 * 1.28 (128) = 352.0
+      expect(total, closeTo(352.0, 0.001));
+    });
+
+    test('Variant.fromJson and OrderLineItem.fromJson parse stockQty and gstRatePct', () {
+      final v = Variant.fromJson({
+        'id': 'v1',
+        'series_id': 's1',
+        'name': 'Pipe 40mm',
+        'mrp': 250.0,
+        'stock_qty': 45.0,
+        'gst_rate_pct': 12.0,
+        'created_at': '2026-12-09T00:00:00Z',
+      });
+      expect(v.stockQty, closeTo(45.0, 0.001));
+      expect(v.gstRatePct, closeTo(12.0, 0.001));
+
+      final li = OrderLineItem.fromJson({
+        'id': 'li1',
+        'order_id': 'o1',
+        'variant_id': 'v1',
+        'qty': 3,
+        'mrp_snapshot': 250.0,
+        'variants': {'name': 'Pipe 40mm', 'gst_rate_pct': 12.0},
+      });
+      expect(li.gstRatePct, closeTo(12.0, 0.001));
     });
   });
 }

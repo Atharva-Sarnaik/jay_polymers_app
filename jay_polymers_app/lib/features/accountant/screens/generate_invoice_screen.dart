@@ -208,16 +208,20 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
           if (order == null) return const Center(child: Text('Order not found'));
 
           final lineItems = order.lineItems;
+          final orderDisc = order.orderDiscountPct ?? 0;
           double subtotal = 0;
+          double taxable = 0;
+          double totalTax = 0;
           for (final item in lineItems) {
             subtotal += item.computedLineTotal;
+            final lineAfterOrderDisc =
+                item.computedUnitPrice * (1 - orderDisc / 100) * item.qty;
+            taxable += lineAfterOrderDisc;
+            totalTax += lineAfterOrderDisc * (item.gstRatePct / 100);
           }
-          final orderDisc = order.orderDiscountPct ?? 0;
-          final afterOrderDisc = subtotal * (1 - orderDisc / 100);
-          final taxable = afterOrderDisc;
-          final cgst = taxable * 0.09;
-          final sgst = taxable * 0.09;
-          final total = taxable + cgst + sgst;
+          final cgst = totalTax / 2;
+          final sgst = totalTax / 2;
+          final total = (taxable + totalTax).roundToDouble();
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -309,8 +313,8 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                             if (orderDisc > 0)
                               _summaryRow('Order Discount (${orderDisc.toStringAsFixed(1)}%)', '- ${_currencyFmt.format(subtotal * orderDisc / 100)}', isDiscount: true),
                             _summaryRow('Taxable Value', _currencyFmt.format(taxable)),
-                            _summaryRow('CGST (9%)', _currencyFmt.format(cgst)),
-                            _summaryRow('SGST (9%)', _currencyFmt.format(sgst)),
+                            _summaryRow('CGST (by item slab)', _currencyFmt.format(cgst)),
+                            _summaryRow('SGST (by item slab)', _currencyFmt.format(sgst)),
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 8),
                               child: Divider(height: 1, color: AppTheme.cardBorder),

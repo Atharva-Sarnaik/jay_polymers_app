@@ -26,7 +26,7 @@ final orderDetailProvider = FutureProvider.autoDispose.family<Order?, String>((r
         customers(name, phone, address, gstin),
         order_line_items(
           *,
-          variants(name, hsn_code, series(name, brands(name)))
+          variants(name, hsn_code, gst_rate_pct, series(name, brands(name)))
         )
       ''')
       .eq('id', orderId)

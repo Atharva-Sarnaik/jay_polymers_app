@@ -17,6 +17,36 @@ class TallyPaymentSyncResult {
 class TallyPaymentSyncService {
   TallyPaymentSyncService._();
 
+  /// Computes the rounded grand total for an order using each line item's
+  /// `variants.gst_rate_pct` (falling back to 18% if missing), matching
+  /// `TallyClient.postSalesVoucher` and `TallyInvoicePdf.build`.
+  static double computeOrderGrandTotal({
+    required List<dynamic> lineItems,
+    required double orderDiscountPct,
+  }) {
+    double taxableTotal = 0;
+    double totalTax = 0;
+
+    for (final item in lineItems) {
+      final mrp = (item['mrp_snapshot'] as num).toDouble();
+      final stdDisc = (item['std_discount_rate_snapshot'] as num?)?.toDouble() ?? 0;
+      final addlDisc = (item['additional_discount_rate'] as num?)?.toDouble() ?? 0;
+      final qty = (item['qty'] as int?) ?? 0;
+      final variantMap = item['variants'] as Map<String, dynamic>?;
+      final gstRate = (variantMap?['gst_rate_pct'] as num?)?.toDouble() ?? 18.0;
+
+      final effectiveRate =
+          mrp * (1 - stdDisc / 100) * (1 - addlDisc / 100) * (1 - orderDiscountPct / 100);
+      final lineAmount = double.parse((effectiveRate * qty).toStringAsFixed(2));
+      taxableTotal += lineAmount;
+      totalTax += lineAmount * (gstRate / 100);
+    }
+
+    taxableTotal = double.parse(taxableTotal.toStringAsFixed(2));
+    totalTax = double.parse(totalTax.toStringAsFixed(2));
+    return (taxableTotal + totalTax).roundToDouble();
+  }
+
   /// Reconciles unpaid/partial Tally-posted orders in Supabase against
   /// Tally's live `Bills Receivable` report.
   static Future<TallyPaymentSyncResult> syncPayments(TallyConfig cfg) async {
@@ -29,7 +59,7 @@ class TallyPaymentSyncService {
         .from('orders')
         .select(
           'id, invoice_number, payment_status, paid_amount, order_discount_pct, '
-          'order_line_items(qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate)',
+          'order_line_items(qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate, variants(gst_rate_pct))',
         )
         .eq('tally_sync_status', 'POSTED')
         .neq('payment_status', 'PAID');
@@ -45,18 +75,12 @@ class TallyPaymentSyncService {
 
       checked++;
 
-      // Compute order grand total (incl. 18% GST, rounded)
       final items = (row['order_line_items'] as List? ?? []);
-      double subtotal = 0;
-      for (final item in items) {
-        final mrp = (item['mrp_snapshot'] as num).toDouble();
-        final stdDisc = (item['std_discount_rate_snapshot'] as num?)?.toDouble() ?? 0;
-        final addlDisc = (item['additional_discount_rate'] as num?)?.toDouble() ?? 0;
-        final qty = (item['qty'] as int?) ?? 0;
-        subtotal += mrp * (1 - stdDisc / 100) * (1 - addlDisc / 100) * qty;
-      }
       final orderDisc = (row['order_discount_pct'] as num?)?.toDouble() ?? 0;
-      final grandTotal = (subtotal * (1 - orderDisc / 100) * 1.18).roundToDouble();
+      final grandTotal = computeOrderGrandTotal(
+        lineItems: items,
+        orderDiscountPct: orderDisc,
+      );
 
       final pending = billsByRef[invNum.toLowerCase()];
 

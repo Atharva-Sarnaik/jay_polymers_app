@@ -94,6 +94,7 @@ class Variant {
   final String? tallyStockItemName;
   final String tallyUnit;
   final double gstRatePct;
+  final double stockQty;
   final DateTime createdAt;
   // Denormalized for display
   final double currentDiscountRate;
@@ -111,6 +112,7 @@ class Variant {
     this.tallyStockItemName,
     this.tallyUnit = 'Nos',
     this.gstRatePct = 18.0,
+    this.stockQty = 0,
     required this.createdAt,
     this.currentDiscountRate = 0,
     this.specs = const [],
@@ -128,6 +130,7 @@ class Variant {
         tallyStockItemName: j['tally_stock_item_name'] as String?,
         tallyUnit: j['tally_unit'] as String? ?? 'Nos',
         gstRatePct: (j['gst_rate_pct'] as num?)?.toDouble() ?? 18.0,
+        stockQty: (j['stock_qty'] as num?)?.toDouble() ?? 0,
         createdAt: DateTime.parse(j['created_at'] as String),
         currentDiscountRate: (j['current_discount_rate'] as num?)?.toDouble() ?? 0,
         specs: (j['variant_spec_attributes'] as List<dynamic>? ?? [])
@@ -315,6 +318,7 @@ class OrderLineItem {
   final String? seriesName;
   final String? brandName;
   final String? hsnCode;
+  final double gstRatePct;
 
   const OrderLineItem({
     required this.id,
@@ -330,6 +334,7 @@ class OrderLineItem {
     this.seriesName,
     this.brandName,
     this.hsnCode,
+    this.gstRatePct = 18.0,
   });
 
   factory OrderLineItem.fromJson(Map<String, dynamic> j) => OrderLineItem(
@@ -346,6 +351,7 @@ class OrderLineItem {
         seriesName: j['variants']?['series']?['name'] as String?,
         brandName: j['variants']?['series']?['brands']?['name'] as String?,
         hsnCode: j['variants']?['hsn_code'] as String?,
+        gstRatePct: (j['variants']?['gst_rate_pct'] as num?)?.toDouble() ?? 18.0,
       );
 
   /// Computed effective price (before order-level discount)

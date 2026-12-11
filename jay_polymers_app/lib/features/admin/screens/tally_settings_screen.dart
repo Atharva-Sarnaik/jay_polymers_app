@@ -221,13 +221,52 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
                                 ),
                               ),
                               const SizedBox(height: 14),
-                              Row(
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
                                 children: [
                                   AppSecondaryButton(
                                     label: _testing ? 'Testing...' : 'Test Connection',
                                     icon: Icons.wifi_tethering_rounded,
                                     isLoading: _testing,
                                     onPressed: _testConnection,
+                                  ),
+                                  AppSecondaryButton(
+                                    label: 'Verify / Create System Ledgers',
+                                    icon: Icons.verified_outlined,
+                                    onPressed: () async {
+                                      try {
+                                        final currentCfg = TallyConfig(
+                                          id: cfg.id,
+                                          host: _hostCtrl.text.trim(),
+                                          companyName: _companyCtrl.text.trim(),
+                                          salesVoucherType: _voucherTypeCtrl.text.trim(),
+                                          salesLedgerName: _salesLedgerCtrl.text.trim(),
+                                          cgstLedgerName: _cgstCtrl.text.trim(),
+                                          sgstLedgerName: _sgstCtrl.text.trim(),
+                                          igstLedgerName: _igstCtrl.text.trim(),
+                                          roundOffLedgerName: _roundOffCtrl.text.trim(),
+                                          isEnabled: _isEnabled,
+                                        );
+                                        final created = await TallyClient.ensureSystemLedgers(currentCfg);
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              content: Text(created.isEmpty
+                                                  ? 'All required Sales & GST ledgers exist in Tally!'
+                                                  : 'Created missing ledgers in Tally: ${created.join(", ")}'),
+                                              backgroundColor: AppTheme.statusSuccess,
+                                            ),
+                                          );
+                                        }
+                                      } catch (e) {
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed),
+                                          );
+                                        }
+                                      }
+                                    },
                                   ),
                                 ],
                               ),
