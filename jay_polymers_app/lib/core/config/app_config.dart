@@ -36,4 +36,8 @@ class AppConfig {
   static const String bucketBrandLogos = 'brand-logos';
   static const String bucketChits = 'chits';
   static const String bucketInvoices = 'invoices';
+  static const String bucketAppReleases = 'app-releases';
+
+  static String get latestReleaseManifestUrl =>
+      '$supabaseUrl/storage/v1/object/public/$bucketAppReleases/latest.json';
 }

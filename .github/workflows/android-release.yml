@@ -1,0 +1,108 @@
+name: Android OTA Release
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'jay_polymers_app/**'
+  workflow_dispatch:
+
+jobs:
+  build-and-publish-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: jay_polymers_app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify signing secrets exist
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PW" ] || [ -z "$KEY_PW" ] || [ -z "$KEY_ALIAS" ] || [ -z "$SB_KEY" ]; then
+            echo "::error::Missing required secrets (ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS, SUPABASE_SERVICE_ROLE_KEY)."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Decode Android release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+          cat <<EOF > android/key.properties
+          storePassword=$STORE_PW
+          keyPassword=$KEY_PW
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build signed release APK
+        id: build
+        run: |
+          BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 10))
+          VERSION_NAME="1.0.${BUILD_NUMBER}"
+          echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          flutter build apk --release --build-name="$VERSION_NAME" --build-number="$BUILD_NUMBER"
+
+      - name: Upload APK and manifest to Supabase Storage
+        env:
+          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BUILD_NUMBER: ${{ steps.build.outputs.build_number }}
+          VERSION_NAME: ${{ steps.build.outputs.version_name }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          BASE_URL="https://rhyayyhodpsrzmqnlhvi.supabase.co"
+          APK_NAME="jay-polymers-oms-v${BUILD_NUMBER}.apk"
+          APK_FILE="build/app/outputs/flutter-apk/app-release.apk"
+
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer ${SB_KEY}" \
+            -H "apikey: ${SB_KEY}" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            -H "x-upsert: true" \
+            --data-binary "@${APK_FILE}" \
+            "${BASE_URL}/storage/v1/object/app-releases/${APK_NAME}"
+
+          APK_URL="${BASE_URL}/storage/v1/object/public/app-releases/${APK_NAME}"
+          python3 -c '
+          import json, os
+          manifest = {
+            "build_number": int(os.environ["BUILD_NUMBER"]),
+            "version_name": os.environ["VERSION_NAME"],
+            "apk_url": os.environ["APK_URL"],
+            "release_notes": os.environ.get("COMMIT_MSG", "").splitlines()[0] if os.environ.get("COMMIT_MSG") else "New update available."
+          }
+          with open("latest.json", "w") as f:
+              json.dump(manifest, f, indent=2)
+          '
+
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer ${SB_KEY}" \
+            -H "apikey: ${SB_KEY}" \
+            -H "Content-Type: application/json" \
+            -H "Cache-Control: max-age=0, no-cache" \
+            -H "x-upsert: true" \
+            --data-binary "@latest.json" \
+            "${BASE_URL}/storage/v1/object/app-releases/latest.json"
