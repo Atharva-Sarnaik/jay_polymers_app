@@ -64,7 +64,7 @@ jobs:
           VERSION_NAME="1.0.${BUILD_NUMBER}"
           echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          flutter build apk --release --build-name="$VERSION_NAME" --build-number="$BUILD_NUMBER"
+          flutter build apk --release --target-platform android-arm,android-arm64 --build-name="$VERSION_NAME" --build-number="$BUILD_NUMBER"
 
       - name: Upload APK and manifest to Supabase Storage
         env:
