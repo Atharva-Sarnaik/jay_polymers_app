@@ -87,7 +87,7 @@ jobs:
             --data-binary "@${APK_FILE}" \
             "${BASE_URL}/storage/v1/object/app-releases/${APK_NAME}"
 
-          APK_URL="${BASE_URL}/storage/v1/object/public/app-releases/${APK_NAME}"
+          export APK_URL="${BASE_URL}/storage/v1/object/public/app-releases/${APK_NAME}"
           python3 -c '
           import json, os
           manifest = {
