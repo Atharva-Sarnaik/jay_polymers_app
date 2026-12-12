@@ -87,14 +87,23 @@ jobs:
             exit 0
           fi
 
-          RELEASES_JSON=$(shorebird releases list --json 2>/dev/null || echo '{"data":{"releases":[]}}')
+          RELEASES_OUT=$(shorebird releases list --json 2>&1 || true)
           EXISTS=$(APP_VERSION="$APP_VERSION" python3 -c '
           import json, os, sys
-          data = json.loads(sys.stdin.read() or "{}")
           target = os.environ["APP_VERSION"]
-          releases = data.get("data", {}).get("releases", [])
-          print("true" if any(r.get("version") == target for r in releases) else "false")
-          ' <<< "$RELEASES_JSON")
+          found = False
+          for line in sys.stdin:
+              line = line.strip()
+              if line.startswith("{"):
+                  try:
+                      data = json.loads(line)
+                      releases = data.get("data", {}).get("releases", [])
+                      if any(r.get("version") == target for r in releases):
+                          found = True
+                  except Exception:
+                      pass
+          print("true" if found else "false")
+          ' <<< "$RELEASES_OUT")
 
           if [ "$EXISTS" = "true" ]; then
             echo "action=patch" >> "$GITHUB_OUTPUT"
@@ -112,7 +121,7 @@ jobs:
         if: steps.plan.outputs.action == 'release'
         uses: actions/upload-artifact@v4
         with:
-          name: jay-polymers-oms-v${{ steps.plan.outputs.app_version }}-apk
+          name: jay-polymers-oms-android-apk
           path: jay_polymers_app/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
 
