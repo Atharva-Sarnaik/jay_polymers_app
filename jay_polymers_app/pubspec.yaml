@@ -1,7 +1,7 @@
 name: jay_polymers_app
 description: "Jay Polymers Order Management App — Pipe & Tap Fittings Distributor"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+1
 
 environment:
   sdk: ^3.10.4
@@ -75,3 +75,4 @@ flutter:
 
   assets:
     - assets/images/
+    - shorebird.yaml

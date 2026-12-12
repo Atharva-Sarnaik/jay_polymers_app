@@ -7,9 +7,19 @@ on:
       - 'jay_polymers_app/**'
       - '.github/workflows/android-release.yml'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'auto = release if new version else Shorebird patch'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - release
+          - patch
 
 jobs:
-  build-and-publish-apk:
+  build-and-publish:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -18,16 +28,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify signing secrets exist
+      - name: Verify signing and Shorebird secrets exist
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SB_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PW" ] || [ -z "$KEY_PW" ] || [ -z "$KEY_ALIAS" ] || [ -z "$SB_KEY" ]; then
-            echo "::error::Missing required secrets (ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS, SUPABASE_SERVICE_ROLE_KEY)."
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PW" ] || [ -z "$KEY_PW" ] || [ -z "$KEY_ALIAS" ] || [ -z "$SB_TOKEN" ]; then
+            echo "::error::Missing required secrets (ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS, SHOREBIRD_TOKEN)."
             exit 1
           fi
 
@@ -40,6 +50,10 @@ jobs:
         with:
           flutter-version: '3.38.5'
           channel: stable
+
+      - uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
 
       - name: Decode Android release keystore
         env:
@@ -59,52 +73,51 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build signed release APK
-        id: build
-        run: |
-          BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 10))
-          VERSION_NAME="1.0.${BUILD_NUMBER}"
-          echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          flutter build apk --release --target-platform android-arm,android-arm64 --build-name="$VERSION_NAME" --build-number="$BUILD_NUMBER"
-
-      - name: Upload APK and manifest to Supabase Storage
+      - name: Determine release vs Shorebird patch
+        id: plan
         env:
-          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          BUILD_NUMBER: ${{ steps.build.outputs.build_number }}
-          VERSION_NAME: ${{ steps.build.outputs.version_name }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          MODE_INPUT: ${{ github.event.inputs.mode || 'auto' }}
         run: |
-          BASE_URL="https://rhyayyhodpsrzmqnlhvi.supabase.co"
-          APK_NAME="jay-polymers-oms-v${BUILD_NUMBER}.apk"
-          APK_FILE="build/app/outputs/flutter-apk/app-release.apk"
+          APP_VERSION=$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
 
-          curl -fsSL -X POST \
-            -H "Authorization: Bearer ${SB_KEY}" \
-            -H "apikey: ${SB_KEY}" \
-            -H "Content-Type: application/vnd.android.package-archive" \
-            -H "x-upsert: true" \
-            --data-binary "@${APK_FILE}" \
-            "${BASE_URL}/storage/v1/object/app-releases/${APK_NAME}"
+          if [ "$MODE_INPUT" = "release" ] || [ "$MODE_INPUT" = "patch" ]; then
+            echo "action=${MODE_INPUT}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
-          export APK_URL="${BASE_URL}/storage/v1/object/public/app-releases/${APK_NAME}"
-          python3 -c '
-          import json, os
-          manifest = {
-            "build_number": int(os.environ["BUILD_NUMBER"]),
-            "version_name": os.environ["VERSION_NAME"],
-            "apk_url": os.environ["APK_URL"],
-            "release_notes": os.environ.get("COMMIT_MSG", "").splitlines()[0] if os.environ.get("COMMIT_MSG") else "New update available."
-          }
-          with open("latest.json", "w") as f:
-              json.dump(manifest, f, indent=2)
-          '
+          RELEASES_JSON=$(shorebird releases list --json 2>/dev/null || echo '{"data":{"releases":[]}}')
+          EXISTS=$(APP_VERSION="$APP_VERSION" python3 -c '
+          import json, os, sys
+          data = json.loads(sys.stdin.read() or "{}")
+          target = os.environ["APP_VERSION"]
+          releases = data.get("data", {}).get("releases", [])
+          print("true" if any(r.get("version") == target for r in releases) else "false")
+          ' <<< "$RELEASES_JSON")
 
-          curl -fsSL -X POST \
-            -H "Authorization: Bearer ${SB_KEY}" \
-            -H "apikey: ${SB_KEY}" \
-            -H "Content-Type: application/json" \
-            -H "Cache-Control: max-age=0, no-cache" \
-            -H "x-upsert: true" \
-            --data-binary "@latest.json" \
-            "${BASE_URL}/storage/v1/object/app-releases/latest.json"
+          if [ "$EXISTS" = "true" ]; then
+            echo "action=patch" >> "$GITHUB_OUTPUT"
+          else
+            echo "action=release" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & publish Shorebird Android release APK
+        if: steps.plan.outputs.action == 'release'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: shorebird release android --artifact apk --flutter-version=3.38.5
+
+      - name: Upload Shorebird release APK artifact
+        if: steps.plan.outputs.action == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jay-polymers-oms-v${{ steps.plan.outputs.app_version }}-apk
+          path: jay_polymers_app/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+
+      - name: Publish Shorebird OTA patch (~1-2 MB)
+        if: steps.plan.outputs.action == 'patch'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: shorebird patch android --release-version="${{ steps.plan.outputs.app_version }}" --track=stable --flutter-version=3.38.5
