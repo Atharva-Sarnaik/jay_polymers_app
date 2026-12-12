@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - 'jay_polymers_app/**'
+      - '.github/workflows/android-release.yml'
   workflow_dispatch:
 
 jobs:
