@@ -5,11 +5,11 @@ import '../../core/theme/responsive.dart';
 import 'app_sidebar.dart';
 import 'sync_indicator.dart';
 
-/// Unified responsive navigation shell:
-/// - Desktop (>= 1024px): full 230px left sidebar
-/// - Tablet (600–1023px): compact 80px NavigationRail
-/// - Mobile (< 600px): bottom NavigationBar (capped at 4 items via More sheet)
-class AdaptiveShell extends StatelessWidget {
+/// Unified responsive navigation shell with Hamburger Menu Drawer & collapsible Desktop bar:
+/// - Desktop (>= 1024px): Direction-style top utility bar (with hamburger collapse toggle + breadcrumb) & collapsible sidebar
+/// - Tablet (600–1023px): Top AppBar with hamburger Drawer + compact 76px NavigationRail
+/// - Mobile (< 600px): Top AppBar with hamburger Drawer + clean bottom quick-nav bar
+class AdaptiveShell extends StatefulWidget {
   final Widget child;
   final List<AppNavItem> navItems;
   final int selectedIndex;
@@ -32,8 +32,47 @@ class AdaptiveShell extends StatelessWidget {
   });
 
   @override
+  State<AdaptiveShell> createState() => _AdaptiveShellState();
+}
+
+class _AdaptiveShellState extends State<AdaptiveShell> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  bool _sidebarCollapsed = false;
+
+  String get _activeLabel {
+    if (widget.navItems.isEmpty) return widget.mobileTitle;
+    final idx = widget.selectedIndex.clamp(0, widget.navItems.length - 1);
+    return widget.navItems[idx].label;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final screen = Responsive.of(context);
+
+    // Full slide-out Hamburger Drawer shared cleanly by Mobile and Tablet
+    final hamburgerDrawer = Drawer(
+      width: 272,
+      backgroundColor: AppTheme.surfaceElevated,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(16)),
+      ),
+      child: AppSidebar(
+        navItems: widget.navItems,
+        selectedIndex: widget.selectedIndex,
+        roleLabel: widget.roleLabel,
+        extraTopWidget: widget.extraTopWidget,
+        showBorder: false,
+        onTap: (i) {
+          Navigator.of(context).pop();
+          widget.onSelectIndex(i);
+        },
+        onSignOut: () {
+          Navigator.of(context).pop();
+          widget.onSignOut();
+        },
+      ),
+    );
 
     if (screen == ScreenSize.desktop) {
       return Scaffold(
@@ -41,17 +80,31 @@ class AdaptiveShell extends StatelessWidget {
         body: Row(
           children: [
             AppSidebar(
-              navItems: navItems,
-              selectedIndex: selectedIndex,
-              roleLabel: roleLabel,
-              onTap: onSelectIndex,
-              onSignOut: onSignOut,
-              extraTopWidget: extraTopWidget,
+              navItems: widget.navItems,
+              selectedIndex: widget.selectedIndex,
+              roleLabel: widget.roleLabel,
+              collapsed: _sidebarCollapsed,
+              onTap: widget.onSelectIndex,
+              onSignOut: widget.onSignOut,
+              extraTopWidget: widget.extraTopWidget,
             ),
             Expanded(
-              child: ColoredBox(
-                color: AppTheme.pageBackground,
-                child: child,
+              child: Column(
+                children: [
+                  _DesktopTopBar(
+                    collapsed: _sidebarCollapsed,
+                    roleLabel: widget.roleLabel,
+                    activeLabel: _activeLabel,
+                    onToggleSidebar: () => setState(() => _sidebarCollapsed = !_sidebarCollapsed),
+                    onSignOut: widget.onSignOut,
+                  ),
+                  Expanded(
+                    child: ColoredBox(
+                      color: AppTheme.pageBackground,
+                      child: widget.child,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -61,47 +114,60 @@ class AdaptiveShell extends StatelessWidget {
 
     if (screen == ScreenSize.tablet) {
       return Scaffold(
+        key: _scaffoldKey,
         backgroundColor: AppTheme.pageBackground,
+        drawer: hamburgerDrawer,
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.menu_rounded),
+            tooltip: 'Open Menu',
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+          ),
+          title: Row(
+            children: [
+              Text(
+                widget.roleLabel,
+                style: const TextStyle(color: AppTheme.textMuted, fontSize: 14, fontWeight: FontWeight.w500),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6),
+                child: Text('/', style: TextStyle(color: AppTheme.textMuted, fontSize: 14)),
+              ),
+              Expanded(
+                child: Text(
+                  _activeLabel,
+                  style: const TextStyle(color: AppTheme.textPrimary, fontSize: 15, fontWeight: FontWeight.w700),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            const Padding(
+              padding: EdgeInsets.only(right: 8),
+              child: Center(child: SyncIndicator()),
+            ),
+            IconButton(
+              icon: const Icon(Icons.logout_outlined, size: 20),
+              tooltip: 'Sign out',
+              onPressed: widget.onSignOut,
+            ),
+          ],
+        ),
         body: Row(
           children: [
             Container(
-              width: 80,
+              width: 76,
               decoration: const BoxDecoration(
                 color: AppTheme.surfaceElevated,
                 border: Border(
-                  right: BorderSide(color: AppTheme.cardBorder, width: 0.5),
+                  right: BorderSide(color: AppTheme.cardBorder, width: 1),
                 ),
               ),
               child: SafeArea(
                 child: Column(
                   children: [
-                    const SizedBox(height: 12),
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: AppTheme.accentPrimary,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.water_drop_rounded,
-                        size: 20,
-                        color: AppTheme.accentText,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      roleLabel.toUpperCase(),
-                      style: const TextStyle(
-                        color: AppTheme.textMuted,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.4,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Expanded(
                       child: LayoutBuilder(
                         builder: (context, constraints) => SingleChildScrollView(
@@ -109,19 +175,19 @@ class AdaptiveShell extends StatelessWidget {
                             constraints: BoxConstraints(minHeight: constraints.maxHeight),
                             child: IntrinsicHeight(
                               child: NavigationRail(
-                                selectedIndex: selectedIndex.clamp(0, navItems.length - 1),
-                                onDestinationSelected: onSelectIndex,
+                                selectedIndex: widget.selectedIndex.clamp(0, widget.navItems.length - 1),
+                                onDestinationSelected: widget.onSelectIndex,
                                 backgroundColor: Colors.transparent,
                                 indicatorColor: AppTheme.accentTint,
                                 labelType: NavigationRailLabelType.all,
-                                minWidth: 76,
+                                minWidth: 74,
                                 selectedIconTheme: const IconThemeData(
                                   color: AppTheme.accentPrimary,
-                                  size: 22,
+                                  size: 21,
                                 ),
                                 unselectedIconTheme: const IconThemeData(
                                   color: AppTheme.textMuted,
-                                  size: 21,
+                                  size: 20,
                                 ),
                                 selectedLabelTextStyle: const TextStyle(
                                   color: AppTheme.accentPrimary,
@@ -130,10 +196,10 @@ class AdaptiveShell extends StatelessWidget {
                                 ),
                                 unselectedLabelTextStyle: const TextStyle(
                                   color: AppTheme.textSecondary,
-                                  fontSize: 10.5,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.w500,
                                 ),
-                                destinations: navItems
+                                destinations: widget.navItems
                                     .map(
                                       (n) => NavigationRailDestination(
                                         icon: Icon(n.icon),
@@ -148,17 +214,6 @@ class AdaptiveShell extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const Divider(height: 1, color: AppTheme.cardBorder),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: SyncIndicator(),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.logout_outlined, size: 20, color: AppTheme.textSecondary),
-                      tooltip: 'Sign out',
-                      onPressed: onSignOut,
-                    ),
-                    const SizedBox(height: 8),
                   ],
                 ),
               ),
@@ -166,7 +221,7 @@ class AdaptiveShell extends StatelessWidget {
             Expanded(
               child: ColoredBox(
                 color: AppTheme.pageBackground,
-                child: child,
+                child: widget.child,
               ),
             ),
           ],
@@ -174,41 +229,58 @@ class AdaptiveShell extends StatelessWidget {
       );
     }
 
-    // Mobile (< 600px): Bottom NavigationBar strictly <= 4 items; extras move to More sheet
-    final hasOverflow = navItems.length > 4;
-    final primaryCount = hasOverflow ? 3 : navItems.length;
-    final primaryItems = navItems.take(primaryCount).toList();
-    final overflowItems = hasOverflow ? navItems.skip(primaryCount).toList() : const <AppNavItem>[];
-    final barSelectedIndex = selectedIndex < primaryCount ? selectedIndex : primaryCount;
+    // Mobile (< 600px): Hamburger menu Drawer + Top AppBar + crisp <=4 item Bottom Bar
+    final hasOverflow = widget.navItems.length > 4;
+    final primaryCount = hasOverflow ? 3 : widget.navItems.length;
+    final primaryItems = widget.navItems.take(primaryCount).toList();
+    final barSelectedIndex = widget.selectedIndex < primaryCount ? widget.selectedIndex : primaryCount;
 
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: AppTheme.pageBackground,
+      drawer: hamburgerDrawer,
       appBar: AppBar(
-        title: Text(mobileTitle, overflow: TextOverflow.ellipsis),
-        actions: [
-          const Padding(
-            padding: EdgeInsets.only(right: 6),
+        leading: IconButton(
+          icon: const Icon(Icons.menu_rounded),
+          tooltip: 'Open Menu',
+          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _activeLabel,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+              overflow: TextOverflow.ellipsis,
+            ),
+            Text(
+              widget.mobileTitle,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: AppTheme.textMuted),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: 12),
             child: Center(child: SyncIndicator()),
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout_outlined, size: 20),
-            tooltip: 'Sign out',
-            onPressed: onSignOut,
           ),
         ],
       ),
-      body: child,
+      body: widget.child,
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+          color: AppTheme.surfaceElevated,
+          border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 1)),
         ),
         child: NavigationBar(
+          height: 64,
           selectedIndex: barSelectedIndex,
           onDestinationSelected: (i) {
             if (hasOverflow && i == primaryCount) {
-              _showMoreSheet(context, overflowItems, primaryCount);
+              _scaffoldKey.currentState?.openDrawer();
             } else {
-              onSelectIndex(i);
+              widget.onSelectIndex(i);
             }
           },
           backgroundColor: AppTheme.surfaceElevated,
@@ -217,79 +289,91 @@ class AdaptiveShell extends StatelessWidget {
           destinations: [
             ...primaryItems.map(
               (n) => NavigationDestination(
-                icon: Icon(n.icon, color: AppTheme.textMuted, size: 22),
-                selectedIcon: Icon(n.selectedIcon, color: AppTheme.accentPrimary, size: 22),
+                icon: Icon(n.icon, color: AppTheme.textMuted, size: 21),
+                selectedIcon: Icon(n.selectedIcon, color: AppTheme.accentPrimary, size: 21),
                 label: n.label,
               ),
             ),
             if (hasOverflow)
               const NavigationDestination(
-                icon: Icon(Icons.grid_view_outlined, color: AppTheme.textMuted, size: 22),
-                selectedIcon: Icon(Icons.grid_view_rounded, color: AppTheme.accentPrimary, size: 22),
-                label: 'More',
+                icon: Icon(Icons.menu_rounded, color: AppTheme.textMuted, size: 21),
+                selectedIcon: Icon(Icons.menu_open_rounded, color: AppTheme.accentPrimary, size: 21),
+                label: 'Menu',
               ),
           ],
         ),
       ),
     );
   }
+}
 
-  void _showMoreSheet(
-    BuildContext context,
-    List<AppNavItem> overflowItems,
-    int offset,
-  ) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppTheme.surfacePrimary,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+class _DesktopTopBar extends StatelessWidget {
+  final bool collapsed;
+  final String roleLabel;
+  final String activeLabel;
+  final VoidCallback onToggleSidebar;
+  final VoidCallback onSignOut;
+
+  const _DesktopTopBar({
+    required this.collapsed,
+    required this.roleLabel,
+    required this.activeLabel,
+    required this.onToggleSidebar,
+    required this.onSignOut,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 54,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: const BoxDecoration(
+        color: AppTheme.surfaceElevated,
+        border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 1)),
       ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Text(
-                  '$roleLabel Menu',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ),
-              ...overflowItems.asMap().entries.map((entry) {
-                final realIndex = offset + entry.key;
-                final item = entry.value;
-                final isSelected = realIndex == selectedIndex;
-                return ListTile(
-                  leading: Icon(
-                    isSelected ? item.selectedIcon : item.icon,
-                    color: isSelected ? AppTheme.accentPrimary : AppTheme.textSecondary,
-                  ),
-                  title: Text(
-                    item.label,
-                    style: TextStyle(
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                      color: isSelected ? AppTheme.accentPrimary : AppTheme.textPrimary,
-                    ),
-                  ),
-                  selected: isSelected,
-                  selectedTileColor: AppTheme.accentTint.withValues(alpha: 0.5),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    onSelectIndex(realIndex);
-                  },
-                );
-              }),
-            ],
+      child: Row(
+        children: [
+          IconButton(
+            icon: Icon(collapsed ? Icons.menu_open_rounded : Icons.menu_rounded, size: 20, color: AppTheme.textSecondary),
+            tooltip: collapsed ? 'Expand navigation menu' : 'Collapse navigation menu',
+            onPressed: onToggleSidebar,
           ),
-        ),
+          const SizedBox(width: 8),
+          Text(
+            roleLabel,
+            style: const TextStyle(color: AppTheme.textMuted, fontSize: 13, fontWeight: FontWeight.w500),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
+            child: Icon(Icons.chevron_right_rounded, size: 16, color: AppTheme.textMuted),
+          ),
+          Text(
+            activeLabel,
+            style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+          const Spacer(),
+          const SyncIndicator(),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceHover,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppTheme.cardBorder, width: 1),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.person_outline_rounded, size: 14, color: AppTheme.textSecondary),
+                const SizedBox(width: 6),
+                Text(
+                  roleLabel,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

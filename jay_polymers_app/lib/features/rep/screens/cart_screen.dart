@@ -14,8 +14,10 @@ import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/cart_item_card.dart';
 import '../providers/cart_provider.dart';
 
 class CartScreen extends ConsumerStatefulWidget {
@@ -136,16 +138,82 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final totalMrp = cartNotifier.totalMrp;
     final totalDiscounted = cartNotifier.totalAfterDiscount;
 
+    final totalQty = cart.fold<int>(0, (s, i) => s + i.qty);
+
+    final summaryCard = AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Order Statement (${cart.length} SKUs · $totalQty pcs)',
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Total MRP', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+              Text(_currencyFmt.format(totalMrp), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+            ],
+          ),
+          if (totalDiscounted < totalMrp) ...[
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Std Discount', style: TextStyle(fontSize: 13, color: AppTheme.statusSuccess)),
+                Text(
+                  '- ${_currencyFmt.format(totalMrp - totalDiscounted)}',
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.statusSuccess),
+                ),
+              ],
+            ),
+          ],
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Divider(height: 1, color: AppTheme.cardBorder),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Estimated Total', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppTheme.textPrimary)),
+              Text(_currencyFmt.format(totalDiscounted), style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 18)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            '* Final pricing & taxes will be confirmed by Accounts.',
+            style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
+          ),
+          const SizedBox(height: 14),
+          AppPrimaryButton(
+            label: 'Submit Order',
+            icon: Icons.send_rounded,
+            width: double.infinity,
+            height: 46,
+            isLoading: _submitting,
+            onPressed: _submitOrder,
+          ),
+        ],
+      ),
+    );
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            padding: Responsive.headerPadding(context),
             decoration: const BoxDecoration(
               color: AppTheme.surfaceElevated,
-              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 1)),
             ),
             child: Row(
               children: [
@@ -161,7 +229,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Review Order',
+                        'Cart',
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -182,7 +250,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 8),
           if (cart.isEmpty)
             Expanded(
               child: Center(
@@ -203,146 +270,66 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 ),
               ),
             )
-          else ...[
+          else
             Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                itemCount: cart.length,
-                itemBuilder: (_, i) {
-                  final item = cart[i];
-                  return AppCard(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(12),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final details = Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.variant.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'MRP ${_currencyFmt.format(item.variant.mrp)} × ${item.qty} = ${_currencyFmt.format(item.variant.mrp * item.qty)}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                            if (item.variant.currentDiscountRate > 0)
-                              Text(
-                                'Est. ${_currencyFmt.format(item.variant.discountedMrp * item.qty)} (${item.variant.currentDiscountRate.toStringAsFixed(0)}% off)',
-                                style: const TextStyle(
-                                  color: AppTheme.accentPrimary,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                          ],
-                        );
-                        final controls = Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AppQtyStepper(
-                              value: item.qty,
-                              step: item.variant.stdPkgQty > 0
-                                  ? item.variant.stdPkgQty
-                                  : 1,
-                              onChanged: (q) => ref
-                                  .read(cartProvider.notifier)
-                                  .setQty(item.variant.id, q),
-                            ),
-                            const SizedBox(width: 6),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 18,
-                                color: AppTheme.errorRed,
-                              ),
-                              onPressed: () => ref
-                                  .read(cartProvider.notifier)
-                                  .removeItem(item.variant.id),
-                            ),
-                          ],
-                        );
-                        if (constraints.maxWidth < 440) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              details,
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: controls,
-                              ),
-                            ],
-                          );
-                        }
-                        return Row(
-                          children: [
-                            Expanded(child: details),
-                            const SizedBox(width: 8),
-                            controls,
-                          ],
-                        );
-                      },
-                    ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 880;
+                  final pad = Responsive.pagePadding(context);
+                  final listColumn = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          'Product list (${cart.length})',
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+                        ),
+                      ),
+                      ...cart.map(
+                        (item) => CartItemCard(
+                          item: item,
+                          currencyFmt: _currencyFmt,
+                          onQtyChanged: (q) => ref.read(cartProvider.notifier).setQty(item.variant.id, q),
+                          onRemove: () => ref.read(cartProvider.notifier).removeItem(item.variant.id),
+                        ),
+                      ),
+                    ],
+                  );
+                  if (wide) {
+                    return SingleChildScrollView(
+                      padding: pad,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 7, child: listColumn),
+                          const SizedBox(width: 20),
+                          SizedBox(width: 360, child: summaryCard),
+                        ],
+                      ),
+                    );
+                  }
+                  return Column(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          padding: pad,
+                          child: listColumn,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                        decoration: const BoxDecoration(
+                          color: AppTheme.surfaceElevated,
+                          border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 1)),
+                        ),
+                        child: SafeArea(top: false, child: summaryCard),
+                      ),
+                    ],
                   );
                 },
               ),
             ),
-            Container(
-              margin: const EdgeInsets.all(16),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppTheme.surfacePrimary,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppTheme.cardBorder, width: 0.5),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Total MRP', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-                      Text(_currencyFmt.format(totalMrp), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
-                    ],
-                  ),
-                  if (totalDiscounted < totalMrp) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Est. Total (after std discount)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.accentPrimary)),
-                        Text(_currencyFmt.format(totalDiscounted), style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 16)),
-                      ],
-                    ),
-                  ],
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 10),
-                    child: Divider(height: 1, color: AppTheme.cardBorder),
-                  ),
-                  const Text(
-                    '* Final pricing and invoice will be approved by Accounts department',
-                    style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
-                  ),
-                  const SizedBox(height: 12),
-                  AppPrimaryButton(
-                    label: 'Submit Order',
-                    icon: Icons.send_rounded,
-                    width: double.infinity,
-                    isLoading: _submitting,
-                    onPressed: _submitOrder,
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );

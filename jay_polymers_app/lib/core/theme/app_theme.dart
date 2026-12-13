@@ -7,66 +7,66 @@ import 'package:google_fonts/google_fonts.dart';
 class AppTheme {
   AppTheme._();
 
-  // ── Brand palette ─────────────────────────────────────────
-  static const Color pageBackground = Color(0xFFF7F5F0);
+  // ── Brand palette (Direction + Crevio inspired crisp light ERP) ──
+  static const Color pageBackground = Color(0xFFF6F8FB);
   static const Color surfaceElevated = Color(0xFFFFFFFF);
   static const Color surfacePrimary = Color(0xFFFFFFFF);
   static const Color surfaceDark = Color(0xFFFFFFFF);
-  static const Color surfaceHover = Color(0xFFF2EFE8);
+  static const Color surfaceHover = Color(0xFFF1F5F9);
 
-  // ── Accent (Teal) ──────────────────────────────────────────
-  static const Color accentPrimary = Color(0xFF147D82);
-  static const Color accentHover = Color(0xFF0F5F63);
-  static const Color accentSecondary = Color(0xFF0F5F63);
-  static const Color accentTint = Color(0xFFE8F5F5);
+  // ── Accent (Modern Cyan-Teal + Sky) ────────────────────────
+  static const Color accentPrimary = Color(0xFF0E7490);
+  static const Color accentHover = Color(0xFF155E75);
+  static const Color accentSecondary = Color(0xFF0EA5E9);
+  static const Color accentTint = Color(0xFFE0F2FE);
   static const Color accentText = Color(0xFFFFFFFF);
 
   // ── Text colors ────────────────────────────────────────────
-  static const Color textPrimary = Color(0xFF1E2A38);
-  static const Color textSecondary = Color(0xFF6B7280);
-  static const Color textMuted = Color(0xFF8A8578);
+  static const Color textPrimary = Color(0xFF0F172A);
+  static const Color textSecondary = Color(0xFF475569);
+  static const Color textMuted = Color(0xFF94A3B8);
 
   // ── Status colors & tints ──────────────────────────────────
-  static const Color statusSuccess = Color(0xFF1F9254);
-  static const Color statusSuccessBg = Color(0xFFE3F5EA);
+  static const Color statusSuccess = Color(0xFF16A34A);
+  static const Color statusSuccessBg = Color(0xFFDCFCE7);
 
-  static const Color statusPending = Color(0xFFC2410C);
-  static const Color statusPendingBg = Color(0xFFFDECE1);
+  static const Color statusPending = Color(0xFFEA580C);
+  static const Color statusPendingBg = Color(0xFFFFEDD5);
 
-  static const Color statusInProgress = Color(0xFF3B5BDB);
-  static const Color statusInProgressBg = Color(0xFFE8ECFB);
+  static const Color statusInProgress = Color(0xFF2563EB);
+  static const Color statusInProgressBg = Color(0xFFDBEAFE);
 
   // Status mapping aliases
-  static const Color statusDraft = Color(0xFF6B7280);
-  static const Color statusDraftBg = Color(0xFFF3F4F6);
+  static const Color statusDraft = Color(0xFF64748B);
+  static const Color statusDraftBg = Color(0xFFF1F5F9);
 
-  static const Color statusSubmitted = Color(0xFFC2410C);
-  static const Color statusSubmittedBg = Color(0xFFFDECE1);
+  static const Color statusSubmitted = Color(0xFFEA580C);
+  static const Color statusSubmittedBg = Color(0xFFFFEDD5);
 
-  static const Color statusChit = Color(0xFF3B5BDB);
-  static const Color statusChitBg = Color(0xFFE8ECFB);
+  static const Color statusChit = Color(0xFF2563EB);
+  static const Color statusChitBg = Color(0xFFDBEAFE);
 
-  static const Color statusDiscounted = Color(0xFF3B5BDB);
-  static const Color statusDiscountedBg = Color(0xFFE8ECFB);
+  static const Color statusDiscounted = Color(0xFF7C3AED);
+  static const Color statusDiscountedBg = Color(0xFFEDE9FE);
 
-  static const Color statusInvoiced = Color(0xFF1F9254);
-  static const Color statusInvoicedBg = Color(0xFFE3F5EA);
+  static const Color statusInvoiced = Color(0xFF16A34A);
+  static const Color statusInvoicedBg = Color(0xFFDCFCE7);
 
-  static const Color statusSent = Color(0xFF1F9254);
-  static const Color statusSentBg = Color(0xFFE3F5EA);
+  static const Color statusSent = Color(0xFF16A34A);
+  static const Color statusSentBg = Color(0xFFDCFCE7);
 
   // Utility colors
   static const Color errorRed = Color(0xFFDC2626);
-  static const Color successGreen = Color(0xFF1F9254);
-  static const Color successTint = Color(0xFFE3F5EA);
-  static const Color pendingTint = Color(0xFFFDECE1);
-  static const Color inProgressTint = Color(0xFFE8ECFB);
-  static const Color warningOrange = Color(0xFFC2410C);
+  static const Color successGreen = Color(0xFF16A34A);
+  static const Color successTint = Color(0xFFDCFCE7);
+  static const Color pendingTint = Color(0xFFFFEDD5);
+  static const Color inProgressTint = Color(0xFFDBEAFE);
+  static const Color warningOrange = Color(0xFFEA580C);
 
   // Borders & Dividers
-  static const Color cardBorder = Color(0xFFEAE5D9);
-  static const Color divider = Color(0xFFE5E1D6);
-  static const Color dividerSubtle = Color(0xFFEEEAE0);
+  static const Color cardBorder = Color(0xFFE2E8F0);
+  static const Color divider = Color(0xFFE2E8F0);
+  static const Color dividerSubtle = Color(0xFFF1F5F9);
 
   // ── Typography ────────────────────────────────────────────
   static TextStyle get monoCode => GoogleFonts.jetBrainsMono(
@@ -162,7 +162,7 @@ class AppTheme {
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: cardBorder, width: 0.5),
+            side: const BorderSide(color: cardBorder, width: 1),
           ),
           margin: EdgeInsets.zero,
         ),

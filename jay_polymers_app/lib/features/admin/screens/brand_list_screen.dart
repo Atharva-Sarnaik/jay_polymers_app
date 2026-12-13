@@ -1,6 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // brand_list_screen.dart — Admin: manage brands
 // ─────────────────────────────────────────────────────────────
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -62,31 +63,17 @@ class BrandListScreen extends ConsumerWidget {
                       builder: (context, constraints) {
                         final cols = Responsive.gridColumns(
                           constraints.maxWidth,
-                          mobile: 1,
-                          tablet: 2,
-                          desktop: 3,
-                          wideDesktop: 4,
+                          mobile: 2,
+                          tablet: 3,
+                          desktop: 4,
+                          wideDesktop: 5,
                         );
                         final pad = Responsive.pagePadding(context);
-                        if (cols == 1) {
-                          return ListView.builder(
-                            padding: pad,
-                            itemCount: brands.length,
-                            itemBuilder: (_, i) => _BrandCard(
-                              brand: brands[i],
-                              onEdit: () => _showBrandDialog(context, ref, brand: brands[i]),
-                              onDelete: () => _deleteBrand(context, ref, brands[i].id),
-                              onTapSeries: () => context.push(
-                                AppRoutes.adminSeries.replaceFirst(':brandId', brands[i].id),
-                              ),
-                            ),
-                          );
-                        }
                         return GridView.builder(
                           padding: pad,
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: cols,
-                            childAspectRatio: 2.5,
+                            childAspectRatio: cols <= 2 ? 0.92 : 0.98,
                             crossAxisSpacing: 14,
                             mainAxisSpacing: 14,
                           ),
@@ -176,60 +163,83 @@ class _BrandCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppCard(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.zero,
       onTap: onTapSeries,
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: AppTheme.pageBackground,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.cardBorder, width: 0.5),
-            ),
-            child: brand.logoUrl != null
-                ? ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.network(brand.logoUrl!, fit: BoxFit.cover),
-                  )
-                : const Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 24),
-          ),
-          const SizedBox(width: 14),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
+            child: Container(
+              color: Colors.white,
+              padding: const EdgeInsets.all(14),
+              child: brand.logoUrl != null
+                  ? CachedNetworkImage(
+                      imageUrl: brand.logoUrl!,
+                      fit: BoxFit.contain,
+                      memCacheWidth: 420,
+                      memCacheHeight: 420,
+                      placeholder: (_, _) => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary),
+                      ),
+                      errorWidget: (_, _, _) => const Center(
+                        child: Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 38),
+                      ),
+                    )
+                  : const Center(
+                      child: Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 38),
+                    ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+            decoration: const BoxDecoration(
+              color: AppTheme.pageBackground,
+              border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 1)),
+              borderRadius: BorderRadius.only(
+                bottomLeft: Radius.circular(12),
+                bottomRight: Radius.circular(12),
+              ),
+            ),
+            child: Row(
               children: [
-                Text(
-                  brand.name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                    color: AppTheme.textPrimary,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        brand.name,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                          color: AppTheme.textPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const Text(
+                        'View series →',
+                        style: TextStyle(fontSize: 10.5, color: AppTheme.textMuted),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 3),
-                const Text(
-                  'Manage series & products →',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.textMuted,
-                  ),
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined, size: 17, color: AppTheme.textSecondary),
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(),
+                  onPressed: onEdit,
+                  tooltip: 'Edit',
+                ),
+                const SizedBox(width: 2),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline_rounded, size: 17, color: AppTheme.errorRed),
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(),
+                  onPressed: onDelete,
+                  tooltip: 'Delete',
                 ),
               ],
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.textSecondary),
-            onPressed: onEdit,
-            tooltip: 'Edit',
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppTheme.errorRed),
-            onPressed: onDelete,
-            tooltip: 'Delete',
           ),
         ],
       ),
@@ -317,18 +327,26 @@ class _BrandDialogState extends State<_BrandDialog> {
             GestureDetector(
               onTap: _pickLogo,
               child: Container(
-                width: 72,
-                height: 72,
+                width: double.infinity,
+                height: 112,
                 decoration: BoxDecoration(
-                  color: AppTheme.pageBackground,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.cardBorder, width: 0.5),
+                  color: (_pickedLogo != null || _logoUrl != null) ? Colors.white : AppTheme.pageBackground,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.cardBorder, width: 1),
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: _pickedLogo != null
-                    ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(_pickedLogo!, fit: BoxFit.cover))
+                    ? Padding(padding: const EdgeInsets.all(8), child: Image.file(_pickedLogo!, fit: BoxFit.contain))
                     : _logoUrl != null
-                        ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(_logoUrl!, fit: BoxFit.cover))
-                        : const Icon(Icons.add_photo_alternate_outlined, color: AppTheme.textMuted, size: 28),
+                        ? Padding(padding: const EdgeInsets.all(8), child: Image.network(_logoUrl!, fit: BoxFit.contain))
+                        : const Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.add_photo_alternate_outlined, color: AppTheme.textMuted, size: 30),
+                              SizedBox(height: 6),
+                              Text('Upload logo', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                            ],
+                          ),
               ),
             ),
             const SizedBox(height: 6),

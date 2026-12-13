@@ -1,19 +1,19 @@
 // ─────────────────────────────────────────────────────────────
 // customer_variant_catalog_screen.dart — Customer: pick variants and set qty
 // ─────────────────────────────────────────────────────────────
+import 'package:badges/badges.dart' as bdg;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:badges/badges.dart' as bdg;
 import 'package:intl/intl.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
-import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
-import '../../../shared/widgets/product_thumbnail.dart';
+import '../../../shared/widgets/catalog_variant_tile.dart';
 import '../../rep/providers/cart_provider.dart';
 
 final variantsForSeriesCustomerProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
@@ -32,14 +32,29 @@ final variantsForSeriesCustomerProvider = FutureProvider.autoDispose.family<List
   }).toList();
 });
 
-class CustomerVariantCatalogScreen extends ConsumerWidget {
+class CustomerVariantCatalogScreen extends ConsumerStatefulWidget {
   final String seriesId;
   const CustomerVariantCatalogScreen({super.key, required this.seriesId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final variantsAsync = ref.watch(variantsForSeriesCustomerProvider(seriesId));
+  ConsumerState<CustomerVariantCatalogScreen> createState() => _CustomerVariantCatalogScreenState();
+}
+
+class _CustomerVariantCatalogScreenState extends ConsumerState<CustomerVariantCatalogScreen> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final variantsAsync = ref.watch(variantsForSeriesCustomerProvider(widget.seriesId));
     final cart = ref.watch(cartProvider);
+    final cartTotal = ref.watch(cartProvider.notifier).totalAfterDiscount;
     final currencyFmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
     return Scaffold(
@@ -48,48 +63,79 @@ class CustomerVariantCatalogScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            padding: Responsive.headerPadding(context),
             decoration: const BoxDecoration(
               color: AppTheme.surfaceElevated,
-              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 1)),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                  onPressed: () {
-                    if (context.canPop()) {
-                      context.pop();
-                    } else {
-                      context.go(AppRoutes.customerCatalog);
-                    }
-                  },
-                ),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'Select Products',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
-                      letterSpacing: -0.3,
+                Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                      onPressed: () {
+                        if (context.canPop()) {
+                          context.pop();
+                        } else {
+                          context.go(AppRoutes.customerCatalog);
+                        }
+                      },
                     ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        'Select Products',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.search_rounded, size: 20, color: AppTheme.textSecondary),
+                      tooltip: 'Global Catalog Search',
+                      onPressed: () => context.push(AppRoutes.customerSearch),
+                    ),
+                    if (cart.isNotEmpty)
+                      bdg.Badge(
+                        badgeContent: Text(
+                          '${cart.length}',
+                          style: const TextStyle(color: AppTheme.accentText, fontSize: 11, fontWeight: FontWeight.w600),
+                        ),
+                        badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
+                        child: IconButton(
+                          icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textPrimary),
+                          onPressed: () => context.push(AppRoutes.customerCart),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _searchCtrl,
+                  onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: InputDecoration(
+                    hintText: 'Filter products in this series...',
+                    prefixIcon: const Icon(Icons.filter_list_rounded, size: 18, color: AppTheme.textMuted),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 17),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _query = '');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: AppTheme.pageBackground,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.search_rounded, size: 20, color: AppTheme.textSecondary),
-                  onPressed: () => context.push(AppRoutes.customerSearch),
-                ),
-                if (cart.isNotEmpty)
-                  bdg.Badge(
-                    badgeContent: Text('${cart.length}', style: const TextStyle(color: AppTheme.accentText, fontSize: 11, fontWeight: FontWeight.w600)),
-                    badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
-                    child: IconButton(
-                      icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textPrimary),
-                      onPressed: () => context.push(AppRoutes.customerCart),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -97,30 +143,43 @@ class CustomerVariantCatalogScreen extends ConsumerWidget {
             child: variantsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
-              data: (variants) => ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
-                itemCount: variants.length,
-                itemBuilder: (_, i) => _CustomerVariantRow(
-                  variant: variants[i],
-                  qty: ref.watch(cartProvider.notifier).qtyFor(variants[i].id),
-                  currencyFmt: currencyFmt,
-                  onQtyChanged: (q) => ref.read(cartProvider.notifier).setVariantQty(variants[i], q),
-                ),
-              ),
+              data: (variants) {
+                final filtered = _query.isEmpty
+                    ? variants
+                    : variants.where((v) {
+                        return v.name.toLowerCase().contains(_query) ||
+                            (v.hsnCode?.toLowerCase().contains(_query) ?? false);
+                      }).toList();
+                if (filtered.isEmpty) {
+                  return const Center(
+                    child: Text('No matching products found.', style: TextStyle(color: AppTheme.textSecondary)),
+                  );
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+                  itemCount: filtered.length,
+                  itemBuilder: (_, i) => CatalogVariantTile(
+                    variant: filtered[i],
+                    qty: ref.watch(cartProvider.notifier).qtyFor(filtered[i].id),
+                    currencyFmt: currencyFmt,
+                    onQtyChanged: (q) => ref.read(cartProvider.notifier).setVariantQty(filtered[i], q),
+                  ),
+                );
+              },
             ),
           ),
         ],
       ),
       bottomNavigationBar: cart.isNotEmpty
           ? Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
               decoration: const BoxDecoration(
                 color: AppTheme.surfaceElevated,
-                border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+                border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 1)),
               ),
               child: SafeArea(
                 child: AppPrimaryButton(
-                  label: 'Review Order (${cart.length} items)',
+                  label: 'View Cart (${cart.length}) · ${currencyFmt.format(cartTotal)}',
                   icon: Icons.shopping_cart_checkout_rounded,
                   height: 48,
                   onPressed: () => context.push(AppRoutes.customerCart),
@@ -128,104 +187,6 @@ class CustomerVariantCatalogScreen extends ConsumerWidget {
               ),
             )
           : null,
-    );
-  }
-}
-
-class _CustomerVariantRow extends StatelessWidget {
-  final Variant variant;
-  final int qty;
-  final NumberFormat currencyFmt;
-  final ValueChanged<int> onQtyChanged;
-
-  const _CustomerVariantRow({
-    required this.variant,
-    required this.qty,
-    required this.currencyFmt,
-    required this.onQtyChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final v = variant;
-    final isInCart = qty > 0;
-    final discountedPrice = v.discountedMrp;
-    final hasDiscount = v.currentDiscountRate > 0;
-
-    return AppCard(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
-      backgroundColor: isInCart ? AppTheme.accentTint.withValues(alpha: 0.4) : AppTheme.surfacePrimary,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          ProductThumbnail(
-            imageUrl: variant.imageUrl,
-            productName: variant.name,
-            size: 76,
-            borderRadius: 12,
-            innerPadding: 6,
-            enableLightbox: true,
-            memCacheSize: 280,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  v.name,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary),
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (hasDiscount) ...[
-                      Text(
-                        currencyFmt.format(v.mrp),
-                        style: const TextStyle(color: AppTheme.textMuted, fontSize: 11, decoration: TextDecoration.lineThrough),
-                      ),
-                      Text(
-                        currencyFmt.format(discountedPrice),
-                        style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 13),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: AppTheme.accentTint,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          '${v.currentDiscountRate.toStringAsFixed(0)}% Off',
-                          style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 10, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ] else
-                      Text(
-                        'MRP ${currencyFmt.format(v.mrp)}',
-                        style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textPrimary, fontSize: 13),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  'Pkg: ${v.stdPkgQty} pcs / Box: ${v.boxPkgQty}',
-                  style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          AppQtyStepper(
-            value: qty,
-            step: v.stdPkgQty > 0 ? v.stdPkgQty : 1,
-            onChanged: onQtyChanged,
-          ),
-        ],
-      ),
     );
   }
 }

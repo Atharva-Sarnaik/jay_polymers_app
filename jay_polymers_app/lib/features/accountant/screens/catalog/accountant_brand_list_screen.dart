@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,7 @@ import '../../../../core/router/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/responsive.dart';
 import '../../../../shared/models/models.dart';
+import '../../../../shared/widgets/app_card.dart';
 import '../../../admin/screens/brand_list_screen.dart' show brandsProvider;
 
 class AccountantBrandListScreen extends ConsumerWidget {
@@ -48,29 +50,17 @@ class AccountantBrandListScreen extends ConsumerWidget {
                       builder: (context, constraints) {
                         final cols = Responsive.gridColumns(
                           constraints.maxWidth,
-                          mobile: 1,
-                          tablet: 2,
-                          desktop: 3,
-                          wideDesktop: 4,
+                          mobile: 2,
+                          tablet: 3,
+                          desktop: 4,
+                          wideDesktop: 5,
                         );
                         final pad = Responsive.pagePadding(context);
-                        if (cols == 1) {
-                          return ListView.builder(
-                            padding: pad,
-                            itemCount: brands.length,
-                            itemBuilder: (_, i) => _BrandCard(
-                              brand: brands[i],
-                              onTapSeries: () => context.push(
-                                AppRoutes.accountantSeries.replaceFirst(':brandId', brands[i].id),
-                              ),
-                            ),
-                          );
-                        }
                         return GridView.builder(
                           padding: pad,
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: cols,
-                            childAspectRatio: 2.8,
+                            childAspectRatio: cols <= 2 ? 0.95 : 1.0,
                             crossAxisSpacing: 12,
                             mainAxisSpacing: 12,
                           ),
@@ -100,44 +90,58 @@ class _BrandCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        onTap: onTapSeries,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              // Logo
-              Container(
-                width: 56, height: 56,
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceHover,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: brand.logoUrl != null
-                    ? ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.network(brand.logoUrl!, fit: BoxFit.cover),
-                      )
-                    : const Icon(Icons.category_outlined, color: AppTheme.textMuted, size: 28),
-              ),
-              const SizedBox(width: 16),
-              // Name
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(brand.name, style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 2),
-                    Text('Tap to view series →', style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
-              ),
-            ],
+    return AppCard(
+      padding: EdgeInsets.zero,
+      onTap: onTapSeries,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Container(
+              color: Colors.white,
+              padding: const EdgeInsets.all(14),
+              child: brand.logoUrl != null
+                  ? CachedNetworkImage(
+                      imageUrl: brand.logoUrl!,
+                      fit: BoxFit.contain,
+                      memCacheWidth: 420,
+                      memCacheHeight: 420,
+                      placeholder: (_, _) => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary),
+                      ),
+                      errorWidget: (_, _, _) => const Center(
+                        child: Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 36),
+                      ),
+                    )
+                  : const Center(
+                      child: Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 36),
+                    ),
+            ),
           ),
-        ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            decoration: const BoxDecoration(
+              color: AppTheme.pageBackground,
+              border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 1)),
+              borderRadius: BorderRadius.only(
+                bottomLeft: Radius.circular(12),
+                bottomRight: Radius.circular(12),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  brand.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: AppTheme.textPrimary),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const Text('View series →', style: TextStyle(fontSize: 10.5, color: AppTheme.textMuted)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
