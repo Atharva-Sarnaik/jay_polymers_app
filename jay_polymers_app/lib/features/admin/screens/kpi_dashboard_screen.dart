@@ -28,6 +28,16 @@ class RecentOrderPreview {
     required this.amount,
     required this.createdAt,
   });
+
+  factory RecentOrderPreview.fromJson(Map<String, dynamic> j) => RecentOrderPreview(
+        id: j['id'] as String,
+        customerName: (j['customer_name'] as String?) ?? 'Walk-in / Direct',
+        status: ((j['status'] as String?) ?? '').toUpperCase(),
+        paymentStatus: ((j['payment_status'] as String?) ?? 'UNPAID').toUpperCase(),
+        itemCount: (j['item_count'] as num?)?.toInt() ?? 0,
+        amount: (j['amount'] as num?)?.toDouble() ?? 0,
+        createdAt: DateTime.tryParse((j['created_at'] as String?) ?? '') ?? DateTime.now(),
+      );
 }
 
 class KpiSummary {
@@ -55,95 +65,27 @@ class KpiSummary {
     required this.recentOrders,
   });
 
+  factory KpiSummary.fromRpcJson(Map<String, dynamic> j) => KpiSummary(
+        pendingOrders: (j['pending_orders'] as num?)?.toInt() ?? 0,
+        submittedCount: (j['submitted_count'] as num?)?.toInt() ?? 0,
+        chitCount: (j['chit_count'] as num?)?.toInt() ?? 0,
+        discountedCount: (j['discounted_count'] as num?)?.toInt() ?? 0,
+        invoicedOrders: (j['invoiced_orders'] as num?)?.toInt() ?? 0,
+        unpaidInvoices: (j['unpaid_invoices'] as num?)?.toInt() ?? 0,
+        activeCustomers: (j['active_customers'] as num?)?.toInt() ?? 0,
+        pendingApprovals: (j['pending_approvals'] as num?)?.toInt() ?? 0,
+        totalInvoicedRevenue: (j['total_invoiced_revenue'] as num?)?.toDouble() ?? 0,
+        recentOrders: (j['recent_orders'] as List<dynamic>? ?? [])
+            .map((e) => RecentOrderPreview.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+
   int get totalPipelineOrders => submittedCount + chitCount + discountedCount + invoicedOrders;
 }
 
 final kpiSummaryProvider = FutureProvider.autoDispose<KpiSummary>((ref) async {
-  final ordersRes = await supabase
-      .from('orders')
-      .select(
-        'id, status, payment_status, created_at, order_discount_pct, customers(name), order_line_items(qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate)',
-      )
-      .order('created_at', ascending: false);
-
-  final customersRes = await supabase.from('customers').select('id, is_active');
-  final profilesRes = await supabase.from('profiles').select('id, is_active');
-
-  int submittedCount = 0;
-  int chitCount = 0;
-  int discountedCount = 0;
-  int invoicedOrders = 0;
-  int unpaidInvoices = 0;
-  double totalRevenue = 0;
-  final recentOrders = <RecentOrderPreview>[];
-
-  for (final o in (ordersRes as List)) {
-    final status = (o['status'] as String? ?? '').toUpperCase();
-    final paymentStatus = (o['payment_status'] as String? ?? 'UNPAID').toUpperCase();
-    final items = (o['order_line_items'] as List? ?? []);
-
-    double subtotal = 0;
-    int totalUnits = 0;
-    for (final item in items) {
-      final mrp = (item['mrp_snapshot'] as num).toDouble();
-      final stdDisc = (item['std_discount_rate_snapshot'] as num?)?.toDouble() ?? 0;
-      final addlDisc = (item['additional_discount_rate'] as num?)?.toDouble() ?? 0;
-      final qty = (item['qty'] as int?) ?? 0;
-      subtotal += mrp * (1 - stdDisc / 100) * (1 - addlDisc / 100) * qty;
-      totalUnits += qty;
-    }
-    final orderDisc = (o['order_discount_pct'] as num?)?.toDouble() ?? 0;
-    final taxable = subtotal * (1 - orderDisc / 100);
-    final approxInclGst = taxable * 1.18;
-
-    if (status == 'SUBMITTED') {
-      submittedCount++;
-    } else if (status == 'CHIT_GENERATED') {
-      chitCount++;
-    } else if (status == 'DISCOUNTED') {
-      discountedCount++;
-    } else if (status == 'INVOICED' || status == 'SENT_TO_CUSTOMER') {
-      invoicedOrders++;
-      if (paymentStatus != 'PAID') unpaidInvoices++;
-      totalRevenue += approxInclGst;
-    }
-
-    if (recentOrders.length < 6) {
-      final custMap = o['customers'] as Map<String, dynamic>?;
-      recentOrders.add(
-        RecentOrderPreview(
-          id: o['id'] as String,
-          customerName: (custMap?['name'] as String?) ?? 'Walk-in / Direct',
-          status: status,
-          paymentStatus: paymentStatus,
-          itemCount: totalUnits > 0 ? totalUnits : items.length,
-          amount: approxInclGst,
-          createdAt: DateTime.tryParse(o['created_at'] as String? ?? '') ?? DateTime.now(),
-        ),
-      );
-    }
-  }
-
-  final pendingOrders = submittedCount + chitCount + discountedCount;
-  final customers = customersRes as List;
-  final profiles = profilesRes as List;
-  final activeCustomers = customers.where((c) => c['is_active'] == true).length;
-  final pendingApprovals =
-      customers.where((c) => c['is_active'] == false).length +
-      profiles.where((p) => p['is_active'] == false).length;
-
-  return KpiSummary(
-    pendingOrders: pendingOrders,
-    submittedCount: submittedCount,
-    chitCount: chitCount,
-    discountedCount: discountedCount,
-    invoicedOrders: invoicedOrders,
-    unpaidInvoices: unpaidInvoices,
-    activeCustomers: activeCustomers,
-    pendingApprovals: pendingApprovals,
-    totalInvoicedRevenue: totalRevenue,
-    recentOrders: recentOrders,
-  );
+  final res = await supabase.rpc('get_dashboard_summary');
+  return KpiSummary.fromRpcJson(res as Map<String, dynamic>);
 });
 
 class KpiDashboardScreen extends ConsumerWidget {

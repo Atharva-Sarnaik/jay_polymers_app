@@ -266,6 +266,7 @@ class Order {
   final DateTime updatedAt;
   // Denormalized
   final String? customerName;
+  final String? employeeName;
   final List<OrderLineItem> lineItems;
 
   const Order({
@@ -286,6 +287,7 @@ class Order {
     required this.createdAt,
     required this.updatedAt,
     this.customerName,
+    this.employeeName,
     this.lineItems = const [],
   });
 
@@ -307,6 +309,7 @@ class Order {
         createdAt: DateTime.parse(j['created_at'] as String),
         updatedAt: DateTime.parse(j['updated_at'] as String),
         customerName: j['customers']?['name'] as String?,
+        employeeName: j['profiles']?['full_name'] as String?,
         lineItems: (j['order_line_items'] as List<dynamic>? ?? [])
             .map((l) => OrderLineItem.fromJson(l as Map<String, dynamic>))
             .toList(),

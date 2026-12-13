@@ -12,6 +12,7 @@ import '../../../core/config/credit_limit_helper.dart';
 import '../../../core/db/offline_repository.dart';
 import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/supabase/order_submission_service.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
@@ -61,27 +62,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           throw Exception(creditError);
         }
 
-        final orderRes = await supabase.from('orders').insert({
-          'customer_id': customer.id,
-          'employee_id': userId,
-          'status': 'SUBMITTED',
-          'local_draft_id': localDraftId,
-          'submitted_at': DateTime.now().toIso8601String(),
-        }).select().single();
-
-        final orderId = orderRes['id'] as String;
-
-        final orderItems = cart
-            .map((item) => {
-                  'order_id': orderId,
-                  'variant_id': item.variant.id,
-                  'qty': item.qty,
-                  'mrp_snapshot': item.variant.mrp,
-                  'std_discount_rate_snapshot': item.variant.currentDiscountRate,
-                })
-            .toList();
-
-        await supabase.from('order_line_items').insert(orderItems);
+        await OrderSubmissionService.submitAtomic(
+          customerId: customer.id,
+          localDraftId: localDraftId,
+          items: cart
+              .map((item) => OrderLinePayload(variantId: item.variant.id, qty: item.qty))
+              .toList(),
+        );
 
         ref.read(cartProvider.notifier).clear();
         ref.read(activeCustomerProvider.notifier).state = null;

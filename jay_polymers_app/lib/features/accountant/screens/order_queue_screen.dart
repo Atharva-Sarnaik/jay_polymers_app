@@ -1,42 +1,23 @@
 // ─────────────────────────────────────────────────────────────
-// order_queue_screen.dart — Accountant: the order inbox
-// Each card shows ONE clear primary action button and 3px status stripe.
+// order_queue_screen.dart — Accountant: paginated order inbox
+// Single-query joins + debounced Realtime + server-side filters
+// to sustain 1,000+ concurrent order bursts without N+1 storms.
 // ─────────────────────────────────────────────────────────────
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
-import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/status_badge.dart';
-
-final orderQueueProvider = StreamProvider.autoDispose<List<Order>>((ref) {
-  return supabase
-      .from('orders')
-      .stream(primaryKey: ['id'])
-      .order('created_at', ascending: false)
-      .map((data) => data.map((j) {
-            return Order(
-              id: j['id'] as String,
-              customerId: j['customer_id'] as String,
-              employeeId: j['employee_id'] as String?,
-              status: j['status'] as String,
-              orderDiscountPct: (j['order_discount_pct'] as num?)?.toDouble(),
-              chitPdfUrl: j['chit_pdf_url'] as String?,
-              invoicePdfUrl: j['invoice_pdf_url'] as String?,
-              invoiceNumber: j['invoice_number'] as String?,
-              createdAt: DateTime.parse(j['created_at'] as String),
-              updatedAt: DateTime.parse(j['updated_at'] as String),
-              customerName: null,
-            );
-          }).toList());
-});
 
 final customerNameProvider = FutureProvider.autoDispose.family<String, String>((ref, customerId) async {
   final data = await supabase.from('customers').select('name').eq('id', customerId).single();
@@ -54,14 +35,146 @@ final repNameProvider = FutureProvider.autoDispose.family<String, String?>((ref,
   }
 });
 
-final orderQueueFilterProvider = StateProvider.autoDispose<String>((ref) => 'All');
+final orderQueueFilterProvider = StateProvider<String>((ref) => 'All');
+
+class OrderQueueState {
+  final List<Order> orders;
+  final bool hasMore;
+  final bool loadingMore;
+
+  const OrderQueueState({
+    required this.orders,
+    this.hasMore = false,
+    this.loadingMore = false,
+  });
+
+  OrderQueueState copyWith({
+    List<Order>? orders,
+    bool? hasMore,
+    bool? loadingMore,
+  }) =>
+      OrderQueueState(
+        orders: orders ?? this.orders,
+        hasMore: hasMore ?? this.hasMore,
+        loadingMore: loadingMore ?? this.loadingMore,
+      );
+}
+
+class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
+  static const int pageSize = 50;
+  RealtimeChannel? _channel;
+  Timer? _debounce;
+
+  String? _statusForFilter(String filter) {
+    switch (filter) {
+      case 'New':
+        return 'SUBMITTED';
+      case 'Chit Sent':
+        return 'CHIT_GENERATED';
+      case 'Ready to Invoice':
+        return 'DISCOUNTED';
+      case 'Complete':
+        return 'INVOICED';
+      default:
+        return null;
+    }
+  }
+
+  Future<List<Order>> _fetchPage(String filter, int offset) async {
+    final status = _statusForFilter(filter);
+    var filterQuery = supabase.from('orders').select('*, customers(name), profiles(full_name)');
+    final filtered = status != null
+        ? filterQuery.eq('status', status)
+        : filterQuery.neq('status', 'DRAFT');
+
+    final data = await filtered
+        .order('created_at', ascending: false)
+        .range(offset, offset + pageSize - 1);
+    return (data as List).map((j) => Order.fromJson(j as Map<String, dynamic>)).toList();
+  }
+
+  void _ensureRealtimeListener() {
+    if (_channel != null) return;
+    _channel = supabase.channel('order-queue-changes')
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'orders',
+        callback: (_) {
+          // Debounce rapid bursts so 1,000 simultaneous inserts trigger 1 refresh
+          _debounce?.cancel();
+          _debounce = Timer(const Duration(milliseconds: 650), refresh);
+        },
+      )
+      ..subscribe();
+
+    ref.onDispose(() {
+      _debounce?.cancel();
+      if (_channel != null) {
+        supabase.removeChannel(_channel!);
+        _channel = null;
+      }
+    });
+  }
+
+  @override
+  Future<OrderQueueState> build() async {
+    _ensureRealtimeListener();
+    final filter = ref.watch(orderQueueFilterProvider);
+    final firstPage = await _fetchPage(filter, 0);
+    return OrderQueueState(
+      orders: firstPage,
+      hasMore: firstPage.length >= pageSize,
+    );
+  }
+
+  Future<void> refresh() async {
+    final filter = ref.read(orderQueueFilterProvider);
+    try {
+      final firstPage = await _fetchPage(filter, 0);
+      state = AsyncData(
+        OrderQueueState(
+          orders: firstPage,
+          hasMore: firstPage.length >= pageSize,
+        ),
+      );
+    } catch (e, st) {
+      state = AsyncError(e, st);
+    }
+  }
+
+  Future<void> loadMore() async {
+    final current = state.valueOrNull;
+    if (current == null || current.loadingMore || !current.hasMore) return;
+
+    state = AsyncData(current.copyWith(loadingMore: true));
+    final filter = ref.read(orderQueueFilterProvider);
+    try {
+      final next = await _fetchPage(filter, current.orders.length);
+      state = AsyncData(
+        OrderQueueState(
+          orders: [...current.orders, ...next],
+          hasMore: next.length >= pageSize,
+          loadingMore: false,
+        ),
+      );
+    } catch (_) {
+      state = AsyncData(current.copyWith(loadingMore: false));
+    }
+  }
+}
+
+final orderQueueControllerProvider =
+    AutoDisposeAsyncNotifierProvider<OrderQueueController, OrderQueueState>(
+  OrderQueueController.new,
+);
 
 class OrderQueueScreen extends ConsumerWidget {
   const OrderQueueScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final queueAsync = ref.watch(orderQueueProvider);
+    final queueAsync = ref.watch(orderQueueControllerProvider);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -69,54 +182,66 @@ class OrderQueueScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+            padding: Responsive.headerPadding(context),
             decoration: const BoxDecoration(
               color: AppTheme.surfaceElevated,
-              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 1)),
             ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Text(
-                  'Order Queue',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.textPrimary,
-                    letterSpacing: -0.3,
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Order Queue',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Actionable orders awaiting chit generation, discounting, or invoicing',
+                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      ),
+                    ],
                   ),
                 ),
-                SizedBox(height: 2),
-                Text(
-                  'Actionable orders awaiting chit generation, discounting, or invoicing',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                IconButton(
+                  icon: const Icon(Icons.refresh_rounded),
+                  tooltip: 'Refresh Queue',
+                  onPressed: () => ref.read(orderQueueControllerProvider.notifier).refresh(),
                 ),
               ],
             ),
           ),
 
-          // Filter chips
           const _StatusFilterChips(),
 
           Expanded(
             child: queueAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
-              data: (orders) {
-                final currentFilter = ref.watch(orderQueueFilterProvider);
-
-                var actionable = orders.where((o) => o.status != 'DRAFT').toList();
-
-                if (currentFilter == 'New') {
-                  actionable = actionable.where((o) => o.status == 'SUBMITTED').toList();
-                } else if (currentFilter == 'Chit Sent') {
-                  actionable = actionable.where((o) => o.status == 'CHIT_GENERATED').toList();
-                } else if (currentFilter == 'Ready to Invoice') {
-                  actionable = actionable.where((o) => o.status == 'DISCOUNTED').toList();
-                } else if (currentFilter == 'Complete') {
-                  actionable = actionable.where((o) => o.status == 'INVOICED').toList();
-                }
-
+              error: (e, _) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Error loading queue: $e', style: const TextStyle(color: AppTheme.errorRed)),
+                      const SizedBox(height: 12),
+                      AppSecondaryButton(
+                        label: 'Retry',
+                        onPressed: () => ref.read(orderQueueControllerProvider.notifier).refresh(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              data: (queueState) {
+                final actionable = queueState.orders;
                 if (actionable.isEmpty) {
                   return const Center(
                     child: Column(
@@ -131,36 +256,67 @@ class OrderQueueScreen extends ConsumerWidget {
                     ),
                   );
                 }
-                return LayoutBuilder(
-                  builder: (context, constraints) {
-                    final pad = Responsive.pagePadding(context);
-                    final cols = Responsive.gridColumns(
-                      constraints.maxWidth,
-                      mobile: 1,
-                      tablet: 2,
-                      desktop: 2,
-                      wideDesktop: 3,
-                    );
-                    if (cols == 1) {
-                      return ListView.builder(
-                        padding: pad,
-                        itemCount: actionable.length,
-                        itemBuilder: (_, i) => _OrderQueueCard(order: actionable[i]),
+
+                return RefreshIndicator(
+                  color: AppTheme.accentPrimary,
+                  onRefresh: () => ref.read(orderQueueControllerProvider.notifier).refresh(),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final pad = Responsive.pagePadding(context);
+                      final cols = Responsive.gridColumns(
+                        constraints.maxWidth,
+                        mobile: 1,
+                        tablet: 2,
+                        desktop: 2,
+                        wideDesktop: 3,
                       );
-                    }
-                    const spacing = 12.0;
-                    final cardWidth = (constraints.maxWidth - pad.horizontal - spacing * (cols - 1)) / cols;
-                    return SingleChildScrollView(
-                      padding: pad,
-                      child: Wrap(
-                        spacing: spacing,
-                        runSpacing: spacing,
-                        children: actionable
-                            .map((o) => SizedBox(width: cardWidth, child: _OrderQueueCard(order: o)))
-                            .toList(),
-                      ),
-                    );
-                  },
+
+                      final footer = queueState.hasMore
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 12, bottom: 20),
+                              child: Center(
+                                child: AppSecondaryButton(
+                                  label: queueState.loadingMore ? 'Loading...' : 'Load More Orders',
+                                  isLoading: queueState.loadingMore,
+                                  onPressed: queueState.loadingMore
+                                      ? null
+                                      : () => ref.read(orderQueueControllerProvider.notifier).loadMore(),
+                                ),
+                              ),
+                            )
+                          : const SizedBox(height: 12);
+
+                      if (cols == 1) {
+                        return ListView.builder(
+                          padding: pad,
+                          itemCount: actionable.length + 1,
+                          itemBuilder: (_, i) => i < actionable.length
+                              ? _OrderQueueCard(order: actionable[i])
+                              : footer,
+                        );
+                      }
+
+                      const spacing = 12.0;
+                      final cardWidth = (constraints.maxWidth - pad.horizontal - spacing * (cols - 1)) / cols;
+                      return SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: pad,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Wrap(
+                              spacing: spacing,
+                              runSpacing: spacing,
+                              children: actionable
+                                  .map((o) => SizedBox(width: cardWidth, child: _OrderQueueCard(order: o)))
+                                  .toList(),
+                            ),
+                            footer,
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 );
               },
             ),
@@ -212,17 +368,16 @@ class _StatusFilterChips extends ConsumerWidget {
   }
 }
 
-class _OrderQueueCard extends ConsumerWidget {
+class _OrderQueueCard extends StatelessWidget {
   final Order order;
   const _OrderQueueCard({required this.order});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final customerNameAsync = ref.watch(customerNameProvider(order.customerId));
-    final repNameAsync = ref.watch(repNameProvider(order.employeeId));
+  Widget build(BuildContext context) {
     final dateFmt = DateFormat('dd MMM yyyy, hh:mm a');
-
     final (actionLabel, actionIcon, actionRoute) = _nextAction(order);
+    final customerName = order.customerName ?? 'Customer #${order.customerId.substring(0, 6)}';
+    final placedBy = order.employeeName ?? (order.employeeId == null ? 'Customer Direct' : 'Sales Rep');
 
     return AppCard(
       margin: const EdgeInsets.only(bottom: 10),
@@ -239,10 +394,11 @@ class _OrderQueueCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    customerNameAsync.when(
-                      loading: () => const Text('Loading...', style: TextStyle(color: AppTheme.textMuted, fontSize: 14)),
-                      error: (_, _) => Text(order.customerId.substring(0, 8), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
-                      data: (name) => Text(name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
+                    Text(
+                      customerName,
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -250,13 +406,11 @@ class _OrderQueueCard extends ConsumerWidget {
                       style: AppTheme.monoCodeSmall,
                     ),
                     const SizedBox(height: 3),
-                    repNameAsync.when(
-                      loading: () => const SizedBox.shrink(),
-                      error: (_, _) => const SizedBox.shrink(),
-                      data: (name) => Text(
-                        'Placed by: $name',
-                        style: const TextStyle(fontSize: 12, color: AppTheme.accentPrimary, fontWeight: FontWeight.w500),
-                      ),
+                    Text(
+                      'Placed by: $placedBy',
+                      style: const TextStyle(fontSize: 12, color: AppTheme.accentPrimary, fontWeight: FontWeight.w500),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
                     Text(

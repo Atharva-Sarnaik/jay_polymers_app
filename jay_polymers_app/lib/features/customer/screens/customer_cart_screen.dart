@@ -12,6 +12,7 @@ import '../../../core/config/credit_limit_helper.dart';
 import '../../../core/db/offline_repository.dart';
 import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/supabase/order_submission_service.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
@@ -73,26 +74,13 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
           throw Exception(creditError);
         }
 
-        // Online: submit directly to Supabase
-        final orderRes = await supabase.from('orders').insert({
-          'customer_id': customer.id,
-          'employee_id': null, // It's a customer
-          'status': 'SUBMITTED',
-          'local_draft_id': localDraftId,
-          'submitted_at': DateTime.now().toIso8601String(),
-        }).select().single();
-
-        final orderId = orderRes['id'] as String;
-
-        final orderItems = cart.map((ci) => {
-          'order_id': orderId,
-          'variant_id': ci.variant.id,
-          'qty': ci.qty,
-          'mrp_snapshot': ci.variant.mrp,
-          'std_discount_rate_snapshot': ci.variant.currentDiscountRate,
-        }).toList();
-
-        await supabase.from('order_line_items').insert(orderItems);
+        await OrderSubmissionService.submitAtomic(
+          customerId: customer.id,
+          localDraftId: localDraftId,
+          items: cart
+              .map((ci) => OrderLinePayload(variantId: ci.variant.id, qty: ci.qty))
+              .toList(),
+        );
       } else {
         await OfflineRepository.saveOfflineOrder(
           localId: localDraftId,

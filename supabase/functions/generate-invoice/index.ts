@@ -11,11 +11,11 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-// ── Seller details (set as Supabase secrets or env vars) ──────
-const SELLER_NAME    = Deno.env.get('SELLER_NAME')    ?? 'Jay Polymers'
-const SELLER_GSTIN   = Deno.env.get('SELLER_GSTIN')   ?? 'GSTIN_PENDING'
-const SELLER_ADDRESS = Deno.env.get('SELLER_ADDRESS') ?? 'Address Pending'
-const GST_RATE       = Number(Deno.env.get('GST_RATE') ?? '18')
+// ── Fallback Seller details (overridden by app_settings table) ──
+const ENV_SELLER_NAME    = Deno.env.get('SELLER_NAME')    ?? 'Jay Polymers'
+const ENV_SELLER_GSTIN   = Deno.env.get('SELLER_GSTIN')   ?? 'GSTIN_PENDING'
+const ENV_SELLER_ADDRESS = Deno.env.get('SELLER_ADDRESS') ?? 'Address Pending'
+const ENV_GST_RATE       = Number(Deno.env.get('GST_RATE') ?? '18')
 
 serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
@@ -58,6 +58,20 @@ serve(async (req: Request) => {
     const { order_id } = await req.json()
     if (!order_id) throw new Error('order_id is required')
 
+    // Fetch seller & GST rules from app_settings (falls back to env)
+    const { data: appSettings } = await supabase
+      .from('app_settings')
+      .select('company_name, seller_gstin, seller_address, default_gst_rate_pct, round_off_enabled, invoice_terms')
+      .limit(1)
+      .maybeSingle()
+
+    const SELLER_NAME = (appSettings?.company_name as string | undefined)?.trim() || ENV_SELLER_NAME
+    const SELLER_GSTIN = (appSettings?.seller_gstin as string | undefined)?.trim() || ENV_SELLER_GSTIN
+    const SELLER_ADDRESS = (appSettings?.seller_address as string | undefined)?.trim() || ENV_SELLER_ADDRESS
+    const DEFAULT_GST_RATE = Number(appSettings?.default_gst_rate_pct ?? ENV_GST_RATE)
+    const ROUND_OFF_ENABLED = Boolean(appSettings?.round_off_enabled ?? true)
+    const INVOICE_TERMS = (appSettings?.invoice_terms as string | undefined)?.trim() || 'E. & O.E.'
+
     // Fetch full order (including existing invoice_number for idempotency)
     const { data: order, error: orderErr } = await supabase
       .from('orders')
@@ -66,7 +80,7 @@ serve(async (req: Request) => {
         customers(name, phone, address, gstin),
         order_line_items(
           id, qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate,
-          variants(name, hsn_code, series(name, brands(name)))
+          variants(name, hsn_code, gst_rate_pct, series(name, brands(name)))
         )
       `)
       .eq('id', order_id)
@@ -87,7 +101,7 @@ serve(async (req: Request) => {
     const lineItems = order.order_line_items as Array<Record<string, unknown>>
     type LineComputed = {
       id: string; variantName: string; brandName: string; seriesName: string
-      hsnCode: string; qty: number; mrp: number
+      hsnCode: string; qty: number; mrp: number; gstRate: number
       stdDisc: number; addlDisc: number; unitPrice: number; lineTotal: number
     }
 
@@ -97,10 +111,11 @@ serve(async (req: Request) => {
       const series = variant.series as Record<string, unknown>
       const brand = series.brands as Record<string, string>
 
-      const mrp = item.mrp_snapshot as number
-      const stdDisc = item.std_discount_rate_snapshot as number
-      const addlDisc = (item.additional_discount_rate as number) ?? 0
-      const qty = item.qty as number
+      const mrp = Number(item.mrp_snapshot ?? 0)
+      const stdDisc = Number(item.std_discount_rate_snapshot ?? 0)
+      const addlDisc = Number(item.additional_discount_rate ?? 0)
+      const gstRate = Number(variant.gst_rate_pct ?? DEFAULT_GST_RATE)
+      const qty = Number(item.qty ?? 0)
       const unitPrice = mrp * (1 - stdDisc / 100) * (1 - addlDisc / 100)
       const lineTotal = unitPrice * qty
       subtotal += lineTotal
@@ -111,7 +126,7 @@ serve(async (req: Request) => {
         brandName: brand.name,
         seriesName: series.name as string,
         hsnCode: (variant.hsn_code as string) ?? '',
-        qty, mrp, stdDisc, addlDisc, unitPrice, lineTotal
+        qty, mrp, gstRate, stdDisc, addlDisc, unitPrice, lineTotal
       }
     })
 
@@ -125,11 +140,18 @@ serve(async (req: Request) => {
     const buyerState = /^\d{2}/.test(buyerGstin) ? buyerGstin.substring(0, 2) : null
     const isInterState = Boolean(sellerState && buyerState && sellerState !== buyerState)
 
-    const totalTax = afterOrderDisc * (GST_RATE / 100)
+    const totalTax = computed.reduce(
+      (sum, c) => sum + (c.lineTotal * (1 - orderDiscPct / 100)) * (c.gstRate / 100),
+      0
+    )
     const cgst = isInterState ? 0 : totalTax / 2
     const sgst = isInterState ? 0 : totalTax / 2
     const igst = isInterState ? totalTax : 0
-    const grandTotal = afterOrderDisc + totalTax
+    const rawGrand = afterOrderDisc + totalTax
+    const grandTotal = ROUND_OFF_ENABLED ? Math.round(rawGrand) : rawGrand
+    const effectiveGstLabel = computed.length > 0 && computed.every((c) => c.gstRate === computed[0].gstRate)
+      ? `${computed[0].gstRate}%`
+      : 'Slabs'
 
     // ── Build PDF ──────────────────────────────────────────────
     const pdfDoc = await PDFDocument.create()
@@ -227,12 +249,14 @@ serve(async (req: Request) => {
     drawTotal('Subtotal', `Rs. ${subtotal.toFixed(2)}`)
     if (orderDiscPct > 0) drawTotal(`Order Disc (${orderDiscPct}%)`, `- Rs. ${(subtotal * orderDiscPct / 100).toFixed(2)}`)
     drawTotal('Taxable Value', `Rs. ${afterOrderDisc.toFixed(2)}`)
+    const halfSlabLabel = computed.length > 0 && computed.every((c) => c.gstRate === computed[0].gstRate)
+      ? `${computed[0].gstRate / 2}%`
+      : 'Slabs'
     if (isInterState) {
-      drawTotal(`IGST @${GST_RATE}%`, `Rs. ${igst.toFixed(2)}`)
+      drawTotal(`IGST (${effectiveGstLabel})`, `Rs. ${igst.toFixed(2)}`)
     } else {
-      const halfRate = GST_RATE / 2
-      drawTotal(`CGST @${halfRate}%`, `Rs. ${cgst.toFixed(2)}`)
-      drawTotal(`SGST @${halfRate}%`, `Rs. ${sgst.toFixed(2)}`)
+      drawTotal(`CGST (${halfSlabLabel})`, `Rs. ${cgst.toFixed(2)}`)
+      drawTotal(`SGST (${halfSlabLabel})`, `Rs. ${sgst.toFixed(2)}`)
     }
     y -= 4
     page.drawLine({ start: { x: totalsX, y }, end: { x: width - margin, y }, thickness: 0.5, color: rgb(0.91, 0.63, 0.12) })
@@ -245,7 +269,7 @@ serve(async (req: Request) => {
       x: margin, y, font, size: 8, color: rgb(0.6, 0.6, 0.6)
     })
     y -= 12
-    page.drawText(`E. & O.E. — ${SELLER_NAME} — Thank you for your business!`, {
+    page.drawText(`${INVOICE_TERMS.substring(0, 75)} — ${SELLER_NAME}`, {
       x: margin, y, font, size: 8, color: rgb(0.6, 0.6, 0.6)
     })
 
