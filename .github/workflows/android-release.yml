@@ -129,4 +129,4 @@ jobs:
         if: steps.plan.outputs.action == 'patch'
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-        run: shorebird patch android --release-version="${{ steps.plan.outputs.app_version }}" --track=stable --flutter-version=3.38.5
+        run: shorebird patch android --release-version="${{ steps.plan.outputs.app_version }}" --track=stable
