@@ -13,6 +13,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/catalog_helpers.dart';
 import '../../../shared/widgets/series_category_bar.dart';
 import '../providers/cart_provider.dart';
 
@@ -36,6 +37,7 @@ class _SeriesCatalogScreenState extends ConsumerState<SeriesCatalogScreen> {
   @override
   Widget build(BuildContext context) {
     final seriesAsync = ref.watch(seriesForBrandRepProvider(widget.brandId));
+    final brandName = ref.watch(brandTitleProvider(widget.brandId)).valueOrNull;
     final cart = ref.watch(cartProvider);
 
     return Scaffold(
@@ -58,15 +60,17 @@ class _SeriesCatalogScreenState extends ConsumerState<SeriesCatalogScreen> {
                   },
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Select Series',
-                    style: TextStyle(
+                    brandName != null ? '$brandName — Series' : 'Select Series',
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: AppTheme.textPrimary,
                       letterSpacing: -0.3,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 if (cart.isNotEmpty)

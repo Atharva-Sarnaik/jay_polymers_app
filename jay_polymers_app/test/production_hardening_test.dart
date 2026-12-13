@@ -1,7 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jay_polymers_app/core/supabase/order_submission_service.dart';
 import 'package:jay_polymers_app/features/admin/screens/kpi_dashboard_screen.dart';
 import 'package:jay_polymers_app/shared/models/models.dart';
+import 'package:jay_polymers_app/shared/widgets/catalog_helpers.dart';
 
 void main() {
   group('OrderSubmissionService', () {
@@ -72,6 +74,36 @@ void main() {
 
       expect(order.customerName, 'Kisan Agencies');
       expect(order.employeeName, 'Rohan Rep');
+    });
+  });
+
+  group('CatalogBulkActionBar', () {
+    testWidgets('shows count, Select All, and Delete callback triggers cleanly', (tester) async {
+      bool deleted = false;
+      bool selectedAll = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CatalogBulkActionBar(
+              selectedCount: 2,
+              totalCount: 5,
+              busy: false,
+              onSelectAll: () => selectedAll = true,
+              onClearSelection: () {},
+              onCancel: () {},
+              onDeleteSelected: () => deleted = true,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('2 selected'), findsOneWidget);
+      expect(find.text('Select All (5)'), findsOneWidget);
+      await tester.tap(find.text('Select All (5)'));
+      expect(selectedAll, isTrue);
+      await tester.tap(find.text('Delete (2)'));
+      expect(deleted, isTrue);
     });
   });
 }

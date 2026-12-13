@@ -1,0 +1,192 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/supabase/supabase_client.dart';
+import '../../core/theme/app_theme.dart';
+import 'app_buttons.dart';
+
+final brandTitleProvider = FutureProvider.autoDispose.family<String?, String>((ref, brandId) async {
+  final row = await supabase.from('brands').select('name').eq('id', brandId).maybeSingle();
+  return row?['name'] as String?;
+});
+
+final seriesHeaderProvider = FutureProvider.autoDispose
+    .family<({String? seriesName, String? brandName}), String>((ref, seriesId) async {
+  final row = await supabase.from('series').select('name, brands(name)').eq('id', seriesId).maybeSingle();
+  if (row == null) return (seriesName: null, brandName: null);
+  final brandMap = row['brands'];
+  return (
+    seriesName: row['name'] as String?,
+    brandName: brandMap is Map ? brandMap['name'] as String? : null,
+  );
+});
+
+/// Selection action toolbar shared by Admin Brands, Series, and Variants.
+class CatalogBulkActionBar extends StatelessWidget {
+  final int selectedCount;
+  final int totalCount;
+  final bool busy;
+  final VoidCallback onSelectAll;
+  final VoidCallback onClearSelection;
+  final VoidCallback onCancel;
+  final VoidCallback onDeleteSelected;
+
+  const CatalogBulkActionBar({
+    super.key,
+    required this.selectedCount,
+    required this.totalCount,
+    required this.busy,
+    required this.onSelectAll,
+    required this.onClearSelection,
+    required this.onCancel,
+    required this.onDeleteSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final allSelected = totalCount > 0 && selectedCount >= totalCount;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: const BoxDecoration(
+        color: AppTheme.accentTint,
+        border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 1)),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.close_rounded, size: 20, color: AppTheme.textPrimary),
+                tooltip: 'Exit selection mode',
+                onPressed: busy ? null : onCancel,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '$selectedCount selected',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: busy ? null : (allSelected ? onClearSelection : onSelectAll),
+                child: Text(allSelected ? 'Clear All' : 'Select All ($totalCount)'),
+              ),
+              const SizedBox(width: 6),
+              ElevatedButton.icon(
+                onPressed: (selectedCount == 0 || busy) ? null : onDeleteSelected,
+                icon: busy
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.delete_sweep_rounded, size: 17),
+                label: Text('Delete ($selectedCount)'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.errorRed,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: AppTheme.errorRed.withValues(alpha: 0.4),
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bulk deletes rows by ID with a confirmation modal and graceful fallback
+/// if any selected items are referenced by existing orders (`23503`).
+Future<bool> bulkDeleteCatalogRows({
+  required BuildContext context,
+  required String table,
+  required String singularLabel,
+  required String pluralLabel,
+  required List<String> ids,
+  String? extraWarning,
+}) async {
+  if (ids.isEmpty) return false;
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: AppTheme.surfacePrimary,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      title: Text(
+        'Delete ${ids.length} ${ids.length == 1 ? singularLabel : pluralLabel}?',
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+      ),
+      content: Text(
+        extraWarning ??
+            'This will permanently delete the selected ${ids.length == 1 ? singularLabel.toLowerCase() : pluralLabel.toLowerCase()}. Items linked to existing orders will be preserved safely.',
+        style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.4),
+      ),
+      actions: [
+        AppSecondaryButton(
+          label: 'Cancel',
+          height: 38,
+          onPressed: () => Navigator.pop(ctx, false),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.errorRed,
+            foregroundColor: Colors.white,
+            elevation: 0,
+          ),
+          child: Text('Delete ${ids.length}'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirmed != true) return false;
+
+  int deleted = 0;
+  int blocked = 0;
+
+  try {
+    await supabase.from(table).delete().inFilter('id', ids);
+    deleted = ids.length;
+  } catch (_) {
+    // Batch delete hit an FK constraint (e.g. variant referenced in historical orders).
+    // Delete safe rows individually and report blocked ones clearly.
+    for (final id in ids) {
+      try {
+        await supabase.from(table).delete().eq('id', id);
+        deleted++;
+      } catch (_) {
+        blocked++;
+      }
+    }
+  }
+
+  if (context.mounted) {
+    final msg = blocked > 0
+        ? 'Deleted $deleted $pluralLabel. $blocked kept because they are used in past orders.'
+        : 'Deleted $deleted ${deleted == 1 ? singularLabel : pluralLabel}.';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: blocked > 0 ? AppTheme.warningOrange : AppTheme.statusSuccess,
+      ),
+    );
+  }
+  return deleted > 0;
+}

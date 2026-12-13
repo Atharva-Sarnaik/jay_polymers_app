@@ -12,6 +12,7 @@ import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/catalog_helpers.dart';
 import '../../../shared/widgets/series_category_bar.dart';
 import '../../rep/providers/cart_provider.dart';
 
@@ -34,6 +35,7 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
   @override
   Widget build(BuildContext context) {
     final seriesAsync = ref.watch(seriesForBrandCustomerProvider(widget.brandId));
+    final brandName = ref.watch(brandTitleProvider(widget.brandId)).valueOrNull;
     final cart = ref.watch(cartProvider);
 
     return Scaffold(
@@ -60,15 +62,17 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
                   },
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Select Series',
-                    style: TextStyle(
+                    brandName != null ? '$brandName — Series' : 'Select Series',
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: AppTheme.textPrimary,
                       letterSpacing: -0.3,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 IconButton(

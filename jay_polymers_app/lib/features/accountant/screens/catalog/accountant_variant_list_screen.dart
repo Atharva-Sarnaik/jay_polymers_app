@@ -6,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/responsive.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../shared/models/models.dart';
+import '../../../../shared/widgets/catalog_helpers.dart';
 import '../../../../shared/widgets/product_thumbnail.dart';
 import '../../../admin/screens/variant_list_screen.dart' show variantsForSeriesProvider;
 
@@ -16,6 +17,7 @@ class AccountantVariantListScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final variantsAsync = ref.watch(variantsForSeriesProvider(seriesId));
+    final header = ref.watch(seriesHeaderProvider(seriesId)).valueOrNull;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -28,8 +30,18 @@ class AccountantVariantListScreen extends ConsumerWidget {
               IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
               const SizedBox(width: 8),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Variants', style: Theme.of(context).textTheme.displayMedium),
-                Text('Products within this series', style: Theme.of(context).textTheme.bodyMedium),
+                Text(
+                  header?.seriesName != null ? '${header!.seriesName} — Variants' : 'Variants',
+                  style: Theme.of(context).textTheme.displayMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  header?.brandName != null ? '${header!.brandName} · Products within this series' : 'Products within this series',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ])),
             ]),
           ),

@@ -16,6 +16,7 @@ import '../../../core/router/app_router.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/catalog_helpers.dart';
 
 // ── Provider ─────────────────────────────────────────────────
 
@@ -26,12 +27,59 @@ final brandsProvider = FutureProvider.autoDispose<List<Brand>>((ref) async {
 
 // ── Screen ───────────────────────────────────────────────────
 
-class BrandListScreen extends ConsumerWidget {
+class BrandListScreen extends ConsumerStatefulWidget {
   const BrandListScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BrandListScreen> createState() => _BrandListScreenState();
+}
+
+class _BrandListScreenState extends ConsumerState<BrandListScreen> {
+  bool _selectionMode = false;
+  bool _deletingBulk = false;
+  final Set<String> _selectedIds = {};
+
+  void _toggleSelection(String id) {
+    setState(() {
+      if (_selectedIds.contains(id)) {
+        _selectedIds.remove(id);
+        if (_selectedIds.isEmpty) _selectionMode = false;
+      } else {
+        _selectionMode = true;
+        _selectedIds.add(id);
+      }
+    });
+  }
+
+  void _exitSelection() => setState(() {
+        _selectionMode = false;
+        _selectedIds.clear();
+      });
+
+  Future<void> _bulkDeleteSelected() async {
+    setState(() => _deletingBulk = true);
+    try {
+      final didDelete = await bulkDeleteCatalogRows(
+        context: context,
+        table: 'brands',
+        singularLabel: 'Brand',
+        pluralLabel: 'Brands',
+        ids: _selectedIds.toList(),
+        extraWarning: 'Deleting selected brands also deletes their series and unreferenced variants. Items used in existing orders are preserved safely.',
+      );
+      if (didDelete) {
+        ref.invalidate(brandsProvider);
+      }
+      _exitSelection();
+    } finally {
+      if (mounted) setState(() => _deletingBulk = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final brandsAsync = ref.watch(brandsProvider);
+    final brandsList = brandsAsync.valueOrNull ?? const <Brand>[];
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -43,7 +91,24 @@ class BrandListScreen extends ConsumerWidget {
             subtitle: 'Manage your product catalog brands',
             onAdd: () => _showBrandDialog(context, ref),
             onSearch: () => context.push(AppRoutes.adminSearch),
+            onToggleSelect: brandsList.isNotEmpty
+                ? () => setState(() {
+                      _selectionMode = !_selectionMode;
+                      if (!_selectionMode) _selectedIds.clear();
+                    })
+                : null,
+            selectionMode: _selectionMode,
           ),
+          if (_selectionMode)
+            CatalogBulkActionBar(
+              selectedCount: _selectedIds.length,
+              totalCount: brandsList.length,
+              busy: _deletingBulk,
+              onSelectAll: () => setState(() => _selectedIds.addAll(brandsList.map((b) => b.id))),
+              onClearSelection: () => setState(() => _selectedIds.clear()),
+              onCancel: _exitSelection,
+              onDeleteSelected: _bulkDeleteSelected,
+            ),
           Expanded(
             child: brandsAsync.when(
               loading: () => const Center(
@@ -78,14 +143,22 @@ class BrandListScreen extends ConsumerWidget {
                             mainAxisSpacing: 14,
                           ),
                           itemCount: brands.length,
-                          itemBuilder: (_, i) => _BrandCard(
-                            brand: brands[i],
-                            onEdit: () => _showBrandDialog(context, ref, brand: brands[i]),
-                            onDelete: () => _deleteBrand(context, ref, brands[i].id),
-                            onTapSeries: () => context.push(
-                              AppRoutes.adminSeries.replaceFirst(':brandId', brands[i].id),
-                            ),
-                          ),
+                          itemBuilder: (_, i) {
+                            final b = brands[i];
+                            return _BrandCard(
+                              brand: b,
+                              selectionMode: _selectionMode,
+                              selected: _selectedIds.contains(b.id),
+                              onLongPress: () => _toggleSelection(b.id),
+                              onEdit: () => _showBrandDialog(context, ref, brand: b),
+                              onDelete: () => _deleteBrand(context, ref, b.id),
+                              onTapSeries: _selectionMode
+                                  ? () => _toggleSelection(b.id)
+                                  : () => context.push(
+                                        AppRoutes.adminSeries.replaceFirst(':brandId', b.id),
+                                      ),
+                            );
+                          },
                         );
                       },
                     ),
@@ -93,13 +166,15 @@ class BrandListScreen extends ConsumerWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showBrandDialog(context, ref),
-        backgroundColor: AppTheme.accentPrimary,
-        foregroundColor: AppTheme.accentText,
-        icon: const Icon(Icons.add_rounded, size: 20),
-        label: const Text('Add Brand', style: TextStyle(fontWeight: FontWeight.w600)),
-      ),
+      floatingActionButton: _selectionMode
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _showBrandDialog(context, ref),
+              backgroundColor: AppTheme.accentPrimary,
+              foregroundColor: AppTheme.accentText,
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: const Text('Add Brand', style: TextStyle(fontWeight: FontWeight.w600)),
+            ),
     );
   }
 
@@ -149,12 +224,18 @@ class BrandListScreen extends ConsumerWidget {
 
 class _BrandCard extends StatelessWidget {
   final Brand brand;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback onLongPress;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback onTapSeries;
 
   const _BrandCard({
     required this.brand,
+    required this.selectionMode,
+    required this.selected,
+    required this.onLongPress,
     required this.onEdit,
     required this.onDelete,
     required this.onTapSeries,
@@ -162,86 +243,106 @@ class _BrandCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: EdgeInsets.zero,
-      onTap: onTapSeries,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Container(
-              color: Colors.white,
-              padding: const EdgeInsets.all(14),
-              child: brand.logoUrl != null
-                  ? CachedNetworkImage(
-                      imageUrl: brand.logoUrl!,
-                      fit: BoxFit.contain,
-                      memCacheWidth: 420,
-                      memCacheHeight: 420,
-                      placeholder: (_, _) => const Center(
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary),
-                      ),
-                      errorWidget: (_, _, _) => const Center(
-                        child: Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 38),
-                      ),
-                    )
-                  : const Center(
-                      child: Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 38),
-                    ),
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-            decoration: const BoxDecoration(
-              color: AppTheme.pageBackground,
-              border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 1)),
-              borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(12),
-                bottomRight: Radius.circular(12),
-              ),
-            ),
-            child: Row(
+    return GestureDetector(
+      onLongPress: onLongPress,
+      child: AppCard(
+        padding: EdgeInsets.zero,
+        backgroundColor: selected ? AppTheme.accentTint.withValues(alpha: 0.35) : AppTheme.surfacePrimary,
+        onTap: onTapSeries,
+        child: Stack(
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Container(
+                    color: Colors.white,
+                    padding: const EdgeInsets.all(14),
+                    child: brand.logoUrl != null
+                        ? CachedNetworkImage(
+                            imageUrl: brand.logoUrl!,
+                            fit: BoxFit.contain,
+                            memCacheWidth: 420,
+                            memCacheHeight: 420,
+                            placeholder: (_, _) => const Center(
+                              child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary),
+                            ),
+                            errorWidget: (_, _, _) => const Center(
+                              child: Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 38),
+                            ),
+                          )
+                        : const Center(
+                            child: Icon(Icons.category_outlined, color: AppTheme.accentPrimary, size: 38),
+                          ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                  decoration: BoxDecoration(
+                    color: selected ? AppTheme.accentTint.withValues(alpha: 0.55) : AppTheme.pageBackground,
+                    border: const Border(top: BorderSide(color: AppTheme.cardBorder, width: 1)),
+                    borderRadius: const BorderRadius.only(
+                      bottomLeft: Radius.circular(12),
+                      bottomRight: Radius.circular(12),
+                    ),
+                  ),
+                  child: Row(
                     children: [
-                      Text(
-                        brand.name,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13.5,
-                          color: AppTheme.textPrimary,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              brand.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                                color: AppTheme.textPrimary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const Text(
+                              'View series →',
+                              style: TextStyle(fontSize: 10.5, color: AppTheme.textMuted),
+                            ),
+                          ],
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      const Text(
-                        'View series →',
-                        style: TextStyle(fontSize: 10.5, color: AppTheme.textMuted),
-                      ),
+                      if (!selectionMode) ...[
+                        IconButton(
+                          icon: const Icon(Icons.edit_outlined, size: 17, color: AppTheme.textSecondary),
+                          padding: const EdgeInsets.all(6),
+                          constraints: const BoxConstraints(),
+                          onPressed: onEdit,
+                          tooltip: 'Edit',
+                        ),
+                        const SizedBox(width: 2),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, size: 17, color: AppTheme.errorRed),
+                          padding: const EdgeInsets.all(6),
+                          constraints: const BoxConstraints(),
+                          onPressed: onDelete,
+                          tooltip: 'Delete',
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 17, color: AppTheme.textSecondary),
-                  padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(),
-                  onPressed: onEdit,
-                  tooltip: 'Edit',
-                ),
-                const SizedBox(width: 2),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, size: 17, color: AppTheme.errorRed),
-                  padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(),
-                  onPressed: onDelete,
-                  tooltip: 'Delete',
-                ),
               ],
             ),
-          ),
-        ],
+            if (selectionMode)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Icon(
+                  selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                  size: 22,
+                  color: selected ? AppTheme.accentPrimary : AppTheme.textMuted,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -385,8 +486,17 @@ class _Header extends StatelessWidget {
   final String subtitle;
   final VoidCallback onAdd;
   final VoidCallback? onSearch;
+  final VoidCallback? onToggleSelect;
+  final bool selectionMode;
 
-  const _Header({required this.title, required this.subtitle, required this.onAdd, this.onSearch});
+  const _Header({
+    required this.title,
+    required this.subtitle,
+    required this.onAdd,
+    this.onSearch,
+    this.onToggleSelect,
+    this.selectionMode = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -416,6 +526,16 @@ class _Header extends StatelessWidget {
               ),
             ]),
           ),
+          if (onToggleSelect != null)
+            IconButton(
+              icon: Icon(
+                Icons.checklist_rounded,
+                size: 20,
+                color: selectionMode ? AppTheme.accentPrimary : AppTheme.textSecondary,
+              ),
+              onPressed: onToggleSelect,
+              tooltip: selectionMode ? 'Cancel selection' : 'Bulk select & delete',
+            ),
           if (onSearch != null)
             IconButton(
               icon: const Icon(Icons.search_rounded, size: 20, color: AppTheme.textSecondary),

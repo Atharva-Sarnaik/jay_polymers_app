@@ -13,6 +13,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/catalog_helpers.dart';
 import '../../../shared/widgets/catalog_variant_tile.dart';
 import '../providers/cart_provider.dart';
 
@@ -54,6 +55,7 @@ class _VariantCatalogScreenState extends ConsumerState<VariantCatalogScreen> {
   @override
   Widget build(BuildContext context) {
     final variantsAsync = ref.watch(variantsForSeriesRepProvider(widget.seriesId));
+    final header = ref.watch(seriesHeaderProvider(widget.seriesId)).valueOrNull;
     final cart = ref.watch(cartProvider);
     final cartTotal = ref.watch(cartProvider.notifier).totalAfterDiscount;
     final currencyFmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
@@ -81,15 +83,29 @@ class _VariantCatalogScreenState extends ConsumerState<VariantCatalogScreen> {
                       },
                     ),
                     const SizedBox(width: 6),
-                    const Expanded(
-                      child: Text(
-                        'Select Products',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.textPrimary,
-                          letterSpacing: -0.3,
-                        ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            header?.seriesName ?? 'Select Products',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                              letterSpacing: -0.3,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (header?.brandName != null)
+                            Text(
+                              '${header!.brandName} · Select Products',
+                              style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
                       ),
                     ),
                     if (cart.isNotEmpty)

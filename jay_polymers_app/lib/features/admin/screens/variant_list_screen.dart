@@ -13,6 +13,7 @@ import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/catalog_helpers.dart';
 import '../../../shared/widgets/product_thumbnail.dart';
 
 final variantsForSeriesProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
@@ -31,13 +32,66 @@ final variantsForSeriesProvider = FutureProvider.autoDispose.family<List<Variant
   }).toList();
 });
 
-class VariantListScreen extends ConsumerWidget {
+class VariantListScreen extends ConsumerStatefulWidget {
   final String seriesId;
   const VariantListScreen({super.key, required this.seriesId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final variantsAsync = ref.watch(variantsForSeriesProvider(seriesId));
+  ConsumerState<VariantListScreen> createState() => _VariantListScreenState();
+}
+
+class _VariantListScreenState extends ConsumerState<VariantListScreen> {
+  bool _selectionMode = false;
+  bool _deletingBulk = false;
+  final Set<String> _selectedIds = {};
+
+  void _toggleSelection(String id) {
+    setState(() {
+      if (_selectedIds.contains(id)) {
+        _selectedIds.remove(id);
+        if (_selectedIds.isEmpty) _selectionMode = false;
+      } else {
+        _selectionMode = true;
+        _selectedIds.add(id);
+      }
+    });
+  }
+
+  void _exitSelection() => setState(() {
+        _selectionMode = false;
+        _selectedIds.clear();
+      });
+
+  Future<void> _bulkDeleteSelected() async {
+    setState(() => _deletingBulk = true);
+    try {
+      final didDelete = await bulkDeleteCatalogRows(
+        context: context,
+        table: 'variants',
+        singularLabel: 'Variant',
+        pluralLabel: 'Variants',
+        ids: _selectedIds.toList(),
+      );
+      if (didDelete) {
+        ref.invalidate(variantsForSeriesProvider(widget.seriesId));
+      }
+      _exitSelection();
+    } finally {
+      if (mounted) setState(() => _deletingBulk = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final variantsAsync = ref.watch(variantsForSeriesProvider(widget.seriesId));
+    final seriesHeader = ref.watch(seriesHeaderProvider(widget.seriesId)).valueOrNull;
+    final variantsList = variantsAsync.valueOrNull ?? const <Variant>[];
+    final titleText = seriesHeader?.seriesName != null
+        ? '${seriesHeader!.seriesName} — Variants'
+        : 'Variants & Products';
+    final subtitleText = seriesHeader?.brandName != null
+        ? '${seriesHeader!.brandName} · Manage sizes, MRP, and packaging units'
+        : 'Manage individual sizes, MRP, and packaging units';
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -57,29 +111,56 @@ class VariantListScreen extends ConsumerWidget {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Variants & Products',
-                        style: TextStyle(
+                        titleText,
+                        style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
                           color: AppTheme.textPrimary,
                           letterSpacing: -0.3,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        'Manage individual sizes, MRP, and packaging units',
-                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        subtitleText,
+                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
+                if (variantsList.isNotEmpty)
+                  IconButton(
+                    icon: Icon(
+                      Icons.checklist_rounded,
+                      size: 20,
+                      color: _selectionMode ? AppTheme.accentPrimary : AppTheme.textSecondary,
+                    ),
+                    tooltip: _selectionMode ? 'Cancel selection' : 'Bulk select & delete',
+                    onPressed: () => setState(() {
+                      _selectionMode = !_selectionMode;
+                      if (!_selectionMode) _selectedIds.clear();
+                    }),
+                  ),
               ],
             ),
           ),
+          if (_selectionMode)
+            CatalogBulkActionBar(
+              selectedCount: _selectedIds.length,
+              totalCount: variantsList.length,
+              busy: _deletingBulk,
+              onSelectAll: () => setState(() => _selectedIds.addAll(variantsList.map((v) => v.id))),
+              onClearSelection: () => setState(() => _selectedIds.clear()),
+              onCancel: _exitSelection,
+              onDeleteSelected: _bulkDeleteSelected,
+            ),
           Expanded(
             child: variantsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
@@ -104,23 +185,32 @@ class VariantListScreen extends ConsumerWidget {
                   : ListView.builder(
                       padding: Responsive.pagePadding(context),
                       itemCount: variants.length,
-                      itemBuilder: (_, i) => _VariantCard(
-                        variant: variants[i],
-                        onEdit: () => _showDialog(context, ref, variant: variants[i]),
-                        onDelete: () => _delete(context, ref, variants[i].id),
-                      ),
+                      itemBuilder: (_, i) {
+                        final v = variants[i];
+                        return _VariantCard(
+                          variant: v,
+                          selectionMode: _selectionMode,
+                          selected: _selectedIds.contains(v.id),
+                          onTap: _selectionMode ? () => _toggleSelection(v.id) : null,
+                          onLongPress: () => _toggleSelection(v.id),
+                          onEdit: () => _showDialog(context, ref, variant: v),
+                          onDelete: () => _delete(context, ref, v.id),
+                        );
+                      },
                     ),
             ),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showDialog(context, ref),
-        backgroundColor: AppTheme.accentPrimary,
-        foregroundColor: AppTheme.accentText,
-        icon: const Icon(Icons.add_rounded, size: 20),
-        label: const Text('Add Variant', style: TextStyle(fontWeight: FontWeight.w600)),
-      ),
+      floatingActionButton: _selectionMode
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _showDialog(context, ref),
+              backgroundColor: AppTheme.accentPrimary,
+              foregroundColor: AppTheme.accentText,
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: const Text('Add Variant', style: TextStyle(fontWeight: FontWeight.w600)),
+            ),
     );
   }
 
@@ -128,9 +218,9 @@ class VariantListScreen extends ConsumerWidget {
     showDialog(
       context: context,
       builder: (_) => _VariantDialog(
-        seriesId: seriesId,
+        seriesId: widget.seriesId,
         variant: variant,
-        onSaved: () => ref.invalidate(variantsForSeriesProvider(seriesId)),
+        onSaved: () => ref.invalidate(variantsForSeriesProvider(widget.seriesId)),
       ),
     );
   }
@@ -155,102 +245,128 @@ class VariantListScreen extends ConsumerWidget {
     );
     if (ok == true) {
       await supabase.from('variants').delete().eq('id', id);
-      ref.invalidate(variantsForSeriesProvider(seriesId));
+      ref.invalidate(variantsForSeriesProvider(widget.seriesId));
     }
   }
 }
 
 class _VariantCard extends StatelessWidget {
   final Variant variant;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback? onTap;
+  final VoidCallback onLongPress;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
-  const _VariantCard({required this.variant, required this.onEdit, required this.onDelete});
+  const _VariantCard({
+    required this.variant,
+    required this.selectionMode,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
     final discountedPrice = variant.mrp * (1 - variant.currentDiscountRate / 100);
-    return AppCard(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          ProductThumbnail(
-            imageUrl: variant.imageUrl,
-            productName: variant.name,
-            size: 64,
-            borderRadius: 10,
-            innerPadding: 5,
-            enableLightbox: true,
-            memCacheSize: 220,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  variant.name,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppTheme.pageBackground,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppTheme.cardBorder, width: 0.5),
-                      ),
-                      child: Text(
-                        'MRP ₹${variant.mrp.toStringAsFixed(2)}',
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AppTheme.textPrimary),
-                      ),
-                    ),
-                    if (variant.currentDiscountRate > 0)
+    return GestureDetector(
+      onLongPress: onLongPress,
+      child: AppCard(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(14),
+        backgroundColor: selected ? AppTheme.accentTint.withValues(alpha: 0.35) : AppTheme.surfacePrimary,
+        onTap: onTap,
+        child: Row(
+          children: [
+            if (selectionMode) ...[
+              Icon(
+                selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                size: 22,
+                color: selected ? AppTheme.accentPrimary : AppTheme.textMuted,
+              ),
+              const SizedBox(width: 10),
+            ],
+            ProductThumbnail(
+              imageUrl: variant.imageUrl,
+              productName: variant.name,
+              size: 64,
+              borderRadius: 10,
+              innerPadding: 5,
+              enableLightbox: !selectionMode,
+              memCacheSize: 220,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    variant.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: AppTheme.accentTint,
+                          color: AppTheme.pageBackground,
                           borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppTheme.cardBorder, width: 0.5),
                         ),
                         child: Text(
-                          '${variant.currentDiscountRate.toStringAsFixed(1)}% Off → ₹${discountedPrice.toStringAsFixed(2)}',
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11, color: AppTheme.accentPrimary),
+                          'MRP ₹${variant.mrp.toStringAsFixed(2)}',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AppTheme.textPrimary),
                         ),
                       ),
-                    Text(
-                      'Pkg: ${variant.stdPkgQty} / Box: ${variant.boxPkgQty}',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                    ),
-                    if (variant.hsnCode != null)
+                      if (variant.currentDiscountRate > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppTheme.accentTint,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '${variant.currentDiscountRate.toStringAsFixed(1)}% Off → ₹${discountedPrice.toStringAsFixed(2)}',
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11, color: AppTheme.accentPrimary),
+                          ),
+                        ),
                       Text(
-                        'HSN: ${variant.hsnCode}',
-                        style: AppTheme.monoCodeSmall,
+                        'Pkg: ${variant.stdPkgQty} / Box: ${variant.boxPkgQty}',
+                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                       ),
-                  ],
-                ),
-              ],
+                      if (variant.hsnCode != null)
+                        Text(
+                          'HSN: ${variant.hsnCode}',
+                          style: AppTheme.monoCodeSmall,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert, size: 18, color: AppTheme.textSecondary),
-            color: AppTheme.surfacePrimary,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            onSelected: (v) {
-              if (v == 'edit') onEdit();
-              if (v == 'delete') onDelete();
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'edit', child: Text('Edit Variant', style: TextStyle(fontSize: 13))),
-              const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppTheme.errorRed, fontSize: 13))),
-            ],
-          ),
-        ],
+            if (!selectionMode)
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, size: 18, color: AppTheme.textSecondary),
+                color: AppTheme.surfacePrimary,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                onSelected: (v) {
+                  if (v == 'edit') onEdit();
+                  if (v == 'delete') onDelete();
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'edit', child: Text('Edit Variant', style: TextStyle(fontSize: 13))),
+                  const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppTheme.errorRed, fontSize: 13))),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }

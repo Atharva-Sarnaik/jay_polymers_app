@@ -9,6 +9,7 @@ import '../../../../core/theme/responsive.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../shared/models/models.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/catalog_helpers.dart';
 import '../../../../shared/widgets/series_category_bar.dart';
 import '../../../admin/screens/series_list_screen.dart' show seriesForBrandProvider;
 
@@ -26,6 +27,7 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
   @override
   Widget build(BuildContext context) {
     final seriesAsync = ref.watch(seriesForBrandProvider(widget.brandId));
+    final brandName = ref.watch(brandTitleProvider(widget.brandId)).valueOrNull;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -41,8 +43,18 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
               ),
               const SizedBox(width: 8),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Series', style: Theme.of(context).textTheme.displayMedium),
-                Text('Select a series to manage discounts', style: Theme.of(context).textTheme.bodyMedium),
+                Text(
+                  brandName != null ? '$brandName — Series' : 'Series',
+                  style: Theme.of(context).textTheme.displayMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  brandName != null ? 'Select a $brandName series to manage discounts' : 'Select a series to manage discounts',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ])),
             ]),
           ),
