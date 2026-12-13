@@ -49,3 +49,21 @@ app.*.map.json
 *.jks
 *.keystore
 key.properties
+
+# Local catalog extraction & 2026 image generation workspaces (assets live in Supabase Storage)
+/ai_catalog_engine/
+/branded_input_2026/
+/branded_pipeline_2026/
+/master_catalog_2026/
+/sample_unbranded_images/
+/stkgrpsum_pipeline_2026/
+/unbranded_pipeline_2026/
+/data/unified_brand_catalog.json
+/scripts/reorganize_workspace.py
+/catalog_viewer.html
+/README_catalog_engine.md
+/upload_2026_supabase_report.csv
+/*.pdf
+/*.png
+/*.xlsx
+/*.csv

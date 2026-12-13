@@ -1,6 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // series_list_screen.dart — Admin: manage series within a brand
 // ─────────────────────────────────────────────────────────────
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -212,9 +213,22 @@ class _SeriesCard extends StatelessWidget {
         children: [
           Expanded(
             child: Container(
-              color: AppTheme.pageBackground,
+              color: series.heroImageUrl != null ? Colors.white : AppTheme.pageBackground,
+              padding: series.heroImageUrl != null ? const EdgeInsets.all(10) : EdgeInsets.zero,
               child: series.heroImageUrl != null
-                  ? Image.network(series.heroImageUrl!, fit: BoxFit.cover)
+                  ? CachedNetworkImage(
+                      imageUrl: series.heroImageUrl!,
+                      fit: BoxFit.contain,
+                      memCacheWidth: 420,
+                      memCacheHeight: 420,
+                      fadeInDuration: const Duration(milliseconds: 160),
+                      placeholder: (_, _) => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary),
+                      ),
+                      errorWidget: (_, _, _) => const Center(
+                        child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                      ),
+                    )
                   : const Center(
                       child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
                     ),
@@ -365,14 +379,15 @@ class _SeriesDialogState extends State<_SeriesDialog> {
                 width: double.infinity,
                 height: 120,
                 decoration: BoxDecoration(
-                  color: AppTheme.pageBackground,
+                  color: (_pickedImage != null || _imageUrl != null) ? Colors.white : AppTheme.pageBackground,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: AppTheme.cardBorder, width: 0.5),
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: _pickedImage != null
-                    ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(_pickedImage!, fit: BoxFit.cover))
+                    ? Padding(padding: const EdgeInsets.all(8), child: Image.file(_pickedImage!, fit: BoxFit.contain))
                     : _imageUrl != null
-                        ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(_imageUrl!, fit: BoxFit.cover))
+                        ? Padding(padding: const EdgeInsets.all(8), child: Image.network(_imageUrl!, fit: BoxFit.contain))
                         : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                             Icon(Icons.add_photo_alternate_outlined, color: AppTheme.textMuted, size: 32),
                             SizedBox(height: 6),

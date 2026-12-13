@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -123,12 +124,27 @@ class _SeriesCard extends StatelessWidget {
         children: [
           // Hero image
           Expanded(
-            child: series.heroImageUrl != null
-                ? Image.network(series.heroImageUrl!, fit: BoxFit.cover)
-                : Container(
-                    color: AppTheme.pageBackground,
-                    child: const Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
-                  ),
+            child: Container(
+              color: series.heroImageUrl != null ? Colors.white : AppTheme.pageBackground,
+              padding: series.heroImageUrl != null ? const EdgeInsets.all(10) : EdgeInsets.zero,
+              child: series.heroImageUrl != null
+                  ? CachedNetworkImage(
+                      imageUrl: series.heroImageUrl!,
+                      fit: BoxFit.contain,
+                      memCacheWidth: 420,
+                      memCacheHeight: 420,
+                      fadeInDuration: const Duration(milliseconds: 160),
+                      placeholder: (_, _) => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary),
+                      ),
+                      errorWidget: (_, _, _) => const Center(
+                        child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                      ),
+                    )
+                  : const Center(
+                      child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                    ),
+            ),
           ),
           // Name
           Padding(
