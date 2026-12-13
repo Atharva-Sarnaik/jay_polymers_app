@@ -99,7 +99,7 @@ class ProductThumbnail extends StatelessWidget {
                   border: Border.all(color: AppTheme.cardBorder, width: 0.8),
                 ),
                 child: const Icon(
-                  Icons.zoom_in_rounded,
+                  Icons.search_rounded,
                   size: 12,
                   color: AppTheme.textSecondary,
                 ),
@@ -214,7 +214,7 @@ Future<void> showProductImageLightbox(
                         ),
                       ),
                       errorWidget: (context, url, error) => const Icon(
-                        Icons.broken_image_outlined,
+                        Icons.inventory_2_outlined,
                         size: 56,
                         color: AppTheme.textMuted,
                       ),
@@ -232,7 +232,7 @@ Future<void> showProductImageLightbox(
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.pinch_outlined, size: 15, color: AppTheme.textMuted),
+                  Icon(Icons.info_outline_rounded, size: 15, color: AppTheme.textMuted),
                   SizedBox(width: 6),
                   Text(
                     'Pinch or scroll to zoom product details',
