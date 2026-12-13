@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../shared/models/models.dart';
+import '../../../../shared/widgets/product_thumbnail.dart';
 import '../../../admin/screens/variant_list_screen.dart' show variantsForSeriesProvider;
 
 class AccountantVariantListScreen extends ConsumerWidget {
@@ -69,6 +70,16 @@ class _VariantCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(children: [
+          ProductThumbnail(
+            imageUrl: variant.imageUrl,
+            productName: variant.name,
+            size: 60,
+            borderRadius: 10,
+            innerPadding: 5,
+            enableLightbox: true,
+            memCacheSize: 220,
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(variant.name, style: Theme.of(context).textTheme.titleMedium),

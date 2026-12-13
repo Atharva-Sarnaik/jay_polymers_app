@@ -1,19 +1,23 @@
 // ─────────────────────────────────────────────────────────────
 // variant_list_screen.dart — Admin: manage variants within a series
 // ─────────────────────────────────────────────────────────────
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/product_thumbnail.dart';
 
 final variantsForSeriesProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
   final data = await supabase
       .from('variants')
-      .select('*, variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
+      .select('*, series(hero_image_url), variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
       .eq('series_id', seriesId)
       .order('name');
 
@@ -170,6 +174,16 @@ class _VariantCard extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       child: Row(
         children: [
+          ProductThumbnail(
+            imageUrl: variant.imageUrl,
+            productName: variant.name,
+            size: 64,
+            borderRadius: 10,
+            innerPadding: 5,
+            enableLightbox: true,
+            memCacheSize: 220,
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -258,6 +272,8 @@ class _VariantDialogState extends State<_VariantDialog> {
   final _boxPkgCtrl = TextEditingController(text: '1');
   final _hsnCtrl = TextEditingController();
   bool _loading = false;
+  String? _imageUrl;
+  File? _pickedImage;
   List<Map<String, TextEditingController>> _specs = [];
 
   @override
@@ -270,11 +286,18 @@ class _VariantDialogState extends State<_VariantDialog> {
       _stdPkgCtrl.text = v.stdPkgQty.toString();
       _boxPkgCtrl.text = v.boxPkgQty.toString();
       _hsnCtrl.text = v.hsnCode ?? '';
+      _imageUrl = v.imageUrl;
       _specs = v.specs.map((s) => {
         'key': TextEditingController(text: s.key),
         'value': TextEditingController(text: s.value),
       }).toList();
     }
+  }
+
+  Future<void> _pickImage() async {
+    final picker = ImagePicker();
+    final xfile = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1000, imageQuality: 88);
+    if (xfile != null) setState(() => _pickedImage = File(xfile.path));
   }
 
   @override
@@ -290,6 +313,14 @@ class _VariantDialogState extends State<_VariantDialog> {
     if (_nameCtrl.text.trim().isEmpty || _mrpCtrl.text.trim().isEmpty) return;
     setState(() => _loading = true);
     try {
+      String? imageUrl = _imageUrl;
+      if (_pickedImage != null) {
+        final ext = _pickedImage!.path.split('.').last.toLowerCase();
+        final fileName = 'manual/${DateTime.now().millisecondsSinceEpoch}.$ext';
+        await supabase.storage.from(AppConfig.bucketProductImages).upload(fileName, _pickedImage!);
+        imageUrl = supabase.storage.from(AppConfig.bucketProductImages).getPublicUrl(fileName);
+      }
+
       final payload = {
         'series_id': widget.seriesId,
         'name': _nameCtrl.text.trim(),
@@ -297,6 +328,7 @@ class _VariantDialogState extends State<_VariantDialog> {
         'std_pkg_qty': int.tryParse(_stdPkgCtrl.text) ?? 1,
         'box_pkg_qty': int.tryParse(_boxPkgCtrl.text) ?? 1,
         'hsn_code': _hsnCtrl.text.trim().isEmpty ? null : _hsnCtrl.text.trim(),
+        'image_url': imageUrl,
       };
 
       String variantId;
@@ -336,6 +368,54 @@ class _VariantDialogState extends State<_VariantDialog> {
         width: 400,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+            GestureDetector(
+              onTap: _pickImage,
+              child: Container(
+                width: double.infinity,
+                height: 112,
+                decoration: BoxDecoration(
+                  color: (_pickedImage != null || _imageUrl != null) ? Colors.white : AppTheme.pageBackground,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.cardBorder),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _pickedImage != null
+                    ? Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Image.file(_pickedImage!, fit: BoxFit.contain),
+                      )
+                    : _imageUrl != null
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Image.network(_imageUrl!, fit: BoxFit.contain),
+                              ),
+                              Positioned(
+                                top: 6,
+                                right: 6,
+                                child: IconButton(
+                                  tooltip: 'Clear image',
+                                  onPressed: () => setState(() => _imageUrl = null),
+                                  icon: const Icon(Icons.close_rounded, size: 16, color: AppTheme.textSecondary),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: Colors.white.withValues(alpha: 0.9),
+                                    padding: const EdgeInsets.all(4),
+                                    minimumSize: const Size(26, 26),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            Icon(Icons.add_photo_alternate_outlined, color: AppTheme.textMuted, size: 28),
+                            SizedBox(height: 4),
+                            Text('Tap to upload product image', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                          ]),
+              ),
+            ),
+            const SizedBox(height: 12),
             TextField(controller: _nameCtrl, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Variant Name *')),
             const SizedBox(height: 12),
             Row(children: [

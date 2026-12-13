@@ -90,6 +90,7 @@ class Variant {
   final int stdPkgQty;
   final int boxPkgQty;
   final String? hsnCode;
+  final String? imageUrl;
   final bool isActive;
   final String? tallyStockItemName;
   final String tallyUnit;
@@ -108,6 +109,7 @@ class Variant {
     this.stdPkgQty = 1,
     this.boxPkgQty = 1,
     this.hsnCode,
+    this.imageUrl,
     this.isActive = true,
     this.tallyStockItemName,
     this.tallyUnit = 'Nos',
@@ -118,6 +120,12 @@ class Variant {
     this.specs = const [],
   });
 
+  static String? _nonEmpty(dynamic value) {
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
   factory Variant.fromJson(Map<String, dynamic> j) => Variant(
         id: j['id'] as String,
         seriesId: j['series_id'] as String,
@@ -126,6 +134,8 @@ class Variant {
         stdPkgQty: j['std_pkg_qty'] as int? ?? 1,
         boxPkgQty: j['box_pkg_qty'] as int? ?? 1,
         hsnCode: j['hsn_code'] as String?,
+        imageUrl: _nonEmpty(j['image_url']) ??
+            (j['series'] is Map ? _nonEmpty(j['series']['hero_image_url']) : null),
         isActive: j['is_active'] as bool? ?? true,
         tallyStockItemName: j['tally_stock_item_name'] as String?,
         tallyUnit: j['tally_unit'] as String? ?? 'Nos',

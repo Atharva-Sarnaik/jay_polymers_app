@@ -13,12 +13,13 @@ import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/product_thumbnail.dart';
 import '../../rep/providers/cart_provider.dart';
 
 final variantsForSeriesCustomerProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
   final data = await supabase
       .from('variants')
-      .select('*, variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
+      .select('*, series(hero_image_url), variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
       .eq('series_id', seriesId)
       .eq('is_active', true)
       .order('name');
@@ -158,6 +159,16 @@ class _CustomerVariantRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          ProductThumbnail(
+            imageUrl: variant.imageUrl,
+            productName: variant.name,
+            size: 76,
+            borderRadius: 12,
+            innerPadding: 6,
+            enableLightbox: true,
+            memCacheSize: 280,
+          ),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

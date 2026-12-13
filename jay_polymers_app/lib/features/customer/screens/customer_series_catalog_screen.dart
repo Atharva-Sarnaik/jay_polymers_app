@@ -139,12 +139,19 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
                                         children: [
                                           Expanded(
                                             child: Container(
-                                              color: AppTheme.pageBackground,
+                                              color: series.heroImageUrl != null ? Colors.white : AppTheme.pageBackground,
+                                              padding: series.heroImageUrl != null ? const EdgeInsets.all(10) : EdgeInsets.zero,
                                               child: series.heroImageUrl != null
                                                   ? CachedNetworkImage(
                                                       imageUrl: series.heroImageUrl!,
-                                                      fit: BoxFit.cover,
+                                                      fit: BoxFit.contain,
+                                                      memCacheWidth: 420,
+                                                      memCacheHeight: 420,
+                                                      fadeInDuration: const Duration(milliseconds: 160),
                                                       placeholder: (_, _) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
+                                                      errorWidget: (_, _, _) => const Center(
+                                                        child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                                                      ),
                                                     )
                                                   : const Center(
                                                       child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
