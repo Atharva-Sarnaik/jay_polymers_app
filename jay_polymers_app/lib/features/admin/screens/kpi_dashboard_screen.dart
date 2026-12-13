@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/tally/tally_payment_sync.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../shared/widgets/app_card.dart';
 import 'tally_settings_screen.dart';
 
@@ -95,7 +96,7 @@ class KpiDashboardScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+            padding: Responsive.headerPadding(context),
             decoration: const BoxDecoration(
               color: AppTheme.surfaceElevated,
               border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
@@ -103,24 +104,28 @@ class KpiDashboardScreen extends ConsumerWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Operations Overview',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.textPrimary,
-                        letterSpacing: -0.3,
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Operations Overview',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
                       ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Live order pipeline, revenue, and approval metrics',
-                      style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                    ),
-                  ],
+                      SizedBox(height: 2),
+                      Text(
+                        'Live order pipeline, revenue, and approval metrics',
+                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
                 ),
                 Row(
                   children: [
@@ -173,42 +178,61 @@ class KpiDashboardScreen extends ConsumerWidget {
             child: kpiAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Error loading KPIs: $e', style: const TextStyle(color: AppTheme.errorRed))),
-              data: (kpi) => SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Wrap(
-                  spacing: 14,
-                  runSpacing: 14,
-                  children: [
-                    _KpiTile(
-                      title: 'Pending Orders',
-                      value: '${kpi.pendingOrders}',
-                      subtitle: 'Awaiting chit, discount, or invoice',
-                      icon: Icons.pending_actions_rounded,
-                      color: AppTheme.statusPending,
+              data: (kpi) => LayoutBuilder(
+                builder: (context, constraints) {
+                  final pad = Responsive.pagePadding(context);
+                  final avail = constraints.maxWidth - pad.horizontal;
+                  final cols = Responsive.gridColumns(
+                    constraints.maxWidth,
+                    mobile: 1,
+                    tablet: 2,
+                    desktop: 4,
+                    wideDesktop: 4,
+                  );
+                  const spacing = 14.0;
+                  final tileWidth = (avail - spacing * (cols - 1)) / cols;
+                  return SingleChildScrollView(
+                    padding: pad,
+                    child: Wrap(
+                      spacing: spacing,
+                      runSpacing: spacing,
+                      children: [
+                        _KpiTile(
+                          width: tileWidth,
+                          title: 'Pending Orders',
+                          value: '${kpi.pendingOrders}',
+                          subtitle: 'Awaiting chit, discount, or invoice',
+                          icon: Icons.pending_actions_rounded,
+                          color: AppTheme.statusPending,
+                        ),
+                        _KpiTile(
+                          width: tileWidth,
+                          title: 'Invoiced Revenue',
+                          value: currencyFmt.format(kpi.totalInvoicedRevenue),
+                          subtitle: '${kpi.invoicedOrders} invoiced orders (incl. GST)',
+                          icon: Icons.currency_rupee_rounded,
+                          color: AppTheme.accentPrimary,
+                        ),
+                        _KpiTile(
+                          width: tileWidth,
+                          title: 'Unpaid Invoices',
+                          value: '${kpi.unpaidInvoices}',
+                          subtitle: 'Unpaid or partial payment',
+                          icon: Icons.receipt_long_outlined,
+                          color: AppTheme.errorRed,
+                        ),
+                        _KpiTile(
+                          width: tileWidth,
+                          title: 'Active Customers',
+                          value: '${kpi.activeCustomers}',
+                          subtitle: '${kpi.pendingApprovals} pending account approvals',
+                          icon: Icons.people_outline_rounded,
+                          color: AppTheme.statusSuccess,
+                        ),
+                      ],
                     ),
-                    _KpiTile(
-                      title: 'Invoiced Revenue',
-                      value: currencyFmt.format(kpi.totalInvoicedRevenue),
-                      subtitle: '${kpi.invoicedOrders} invoiced orders (incl. GST)',
-                      icon: Icons.currency_rupee_rounded,
-                      color: AppTheme.accentPrimary,
-                    ),
-                    _KpiTile(
-                      title: 'Unpaid Invoices',
-                      value: '${kpi.unpaidInvoices}',
-                      subtitle: 'Unpaid or partial payment',
-                      icon: Icons.receipt_long_outlined,
-                      color: AppTheme.errorRed,
-                    ),
-                    _KpiTile(
-                      title: 'Active Customers',
-                      value: '${kpi.activeCustomers}',
-                      subtitle: '${kpi.pendingApprovals} pending account approvals',
-                      icon: Icons.people_outline_rounded,
-                      color: AppTheme.statusSuccess,
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
             ),
           ),
@@ -219,6 +243,7 @@ class KpiDashboardScreen extends ConsumerWidget {
 }
 
 class _KpiTile extends StatelessWidget {
+  final double width;
   final String title;
   final String value;
   final String subtitle;
@@ -226,6 +251,7 @@ class _KpiTile extends StatelessWidget {
   final Color color;
 
   const _KpiTile({
+    required this.width,
     required this.title,
     required this.value,
     required this.subtitle,
@@ -236,7 +262,7 @@ class _KpiTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 260,
+      width: width,
       child: AppCard(
         statusColor: color,
         padding: const EdgeInsets.all(18),
@@ -246,7 +272,15 @@ class _KpiTile extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary)),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Icon(icon, size: 20, color: color),
               ],
             ),

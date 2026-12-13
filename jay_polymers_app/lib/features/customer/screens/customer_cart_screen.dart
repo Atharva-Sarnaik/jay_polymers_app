@@ -178,46 +178,98 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: AppCard(
-                      child: Row(children: [
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(item.variant.name, style: Theme.of(context).textTheme.titleMedium),
-                            const SizedBox(height: 4),
-                            RichText(
-                              text: TextSpan(
-                                style: Theme.of(context).textTheme.bodySmall,
-                                children: [
-                                  const TextSpan(text: 'MRP: '),
-                                  TextSpan(text: _currencyFmt.format(item.variant.mrp), style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
-                                  TextSpan(text: ' × ${item.qty}'),
-                                ],
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final details = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.variant.name,
+                                style: Theme.of(context).textTheme.titleMedium,
                               ),
-                            ),
-                            if (item.variant.currentDiscountRate > 0)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2.0),
-                                child: Text('After ${item.variant.currentDiscountRate.toStringAsFixed(0)}% std discount: ${_currencyFmt.format(item.variant.discountedMrp * item.qty)}',
-                                    style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 4),
+                              RichText(
+                                text: TextSpan(
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                  children: [
+                                    const TextSpan(text: 'MRP: '),
+                                    TextSpan(
+                                      text: _currencyFmt.format(item.variant.mrp),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.textPrimary,
+                                      ),
+                                    ),
+                                    TextSpan(text: ' × ${item.qty}'),
+                                  ],
+                                ),
                               ),
-                          ]),
-                        ),
-                        const SizedBox(width: 8),
-                        AppQtyStepper(
-                          value: item.qty,
-                          onChanged: (val) {
-                            if (val <= 0) {
-                              ref.read(cartProvider.notifier).removeItem(item.variant.id);
-                            } else {
-                              ref.read(cartProvider.notifier).setQty(item.variant.id, val);
-                            }
-                          },
-                        ),
-                        const SizedBox(width: 4),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 20, color: AppTheme.errorRed),
-                          onPressed: () => ref.read(cartProvider.notifier).removeItem(item.variant.id),
-                        ),
-                      ]),
+                              if (item.variant.currentDiscountRate > 0)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2.0),
+                                  child: Text(
+                                    'After ${item.variant.currentDiscountRate.toStringAsFixed(0)}% std discount: ${_currencyFmt.format(item.variant.discountedMrp * item.qty)}',
+                                    style: const TextStyle(
+                                      color: AppTheme.accentPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                          final controls = Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AppQtyStepper(
+                                value: item.qty,
+                                onChanged: (val) {
+                                  if (val <= 0) {
+                                    ref
+                                        .read(cartProvider.notifier)
+                                        .removeItem(item.variant.id);
+                                  } else {
+                                    ref
+                                        .read(cartProvider.notifier)
+                                        .setQty(item.variant.id, val);
+                                  }
+                                },
+                              ),
+                              const SizedBox(width: 4),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 20,
+                                  color: AppTheme.errorRed,
+                                ),
+                                onPressed: () => ref
+                                    .read(cartProvider.notifier)
+                                    .removeItem(item.variant.id),
+                              ),
+                            ],
+                          );
+                          if (constraints.maxWidth < 440) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                details,
+                                const SizedBox(height: 8),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: controls,
+                                ),
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: details),
+                              const SizedBox(width: 8),
+                              controls,
+                            ],
+                          );
+                        },
+                      ),
                     ),
                   );
                 },

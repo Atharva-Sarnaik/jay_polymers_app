@@ -10,6 +10,7 @@ import 'dart:io';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../core/router/app_router.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
@@ -30,7 +31,6 @@ class BrandListScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final brandsAsync = ref.watch(brandsProvider);
-    final isDesktop = MediaQuery.of(context).size.width >= 800;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -58,12 +58,35 @@ class BrandListScreen extends ConsumerWidget {
                       action: 'Add Brand',
                       onAction: () => _showBrandDialog(context, ref),
                     )
-                  : isDesktop
-                      ? GridView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 380,
-                            childAspectRatio: 2.6,
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cols = Responsive.gridColumns(
+                          constraints.maxWidth,
+                          mobile: 1,
+                          tablet: 2,
+                          desktop: 3,
+                          wideDesktop: 4,
+                        );
+                        final pad = Responsive.pagePadding(context);
+                        if (cols == 1) {
+                          return ListView.builder(
+                            padding: pad,
+                            itemCount: brands.length,
+                            itemBuilder: (_, i) => _BrandCard(
+                              brand: brands[i],
+                              onEdit: () => _showBrandDialog(context, ref, brand: brands[i]),
+                              onDelete: () => _deleteBrand(context, ref, brands[i].id),
+                              onTapSeries: () => context.push(
+                                AppRoutes.adminSeries.replaceFirst(':brandId', brands[i].id),
+                              ),
+                            ),
+                          );
+                        }
+                        return GridView.builder(
+                          padding: pad,
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: cols,
+                            childAspectRatio: 2.5,
                             crossAxisSpacing: 14,
                             mainAxisSpacing: 14,
                           ),
@@ -76,19 +99,9 @@ class BrandListScreen extends ConsumerWidget {
                               AppRoutes.adminSeries.replaceFirst(':brandId', brands[i].id),
                             ),
                           ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: brands.length,
-                          itemBuilder: (_, i) => _BrandCard(
-                            brand: brands[i],
-                            onEdit: () => _showBrandDialog(context, ref, brand: brands[i]),
-                            onDelete: () => _deleteBrand(context, ref, brands[i].id),
-                            onTapSeries: () => context.push(
-                              AppRoutes.adminSeries.replaceFirst(':brandId', brands[i].id),
-                            ),
-                          ),
-                        ),
+                        );
+                      },
+                    ),
             ),
           ),
         ],
@@ -297,7 +310,7 @@ class _BrandDialogState extends State<_BrandDialog> {
         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
       ),
       content: SizedBox(
-        width: 360,
+        width: Responsive.dialogWidth(context, maxWidth: 360),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

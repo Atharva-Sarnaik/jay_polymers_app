@@ -213,40 +213,84 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   return AppCard(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final details = Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.variant.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'MRP ${_currencyFmt.format(item.variant.mrp)} × ${item.qty} = ${_currencyFmt.format(item.variant.mrp * item.qty)}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                            if (item.variant.currentDiscountRate > 0)
+                              Text(
+                                'Est. ${_currencyFmt.format(item.variant.discountedMrp * item.qty)} (${item.variant.currentDiscountRate.toStringAsFixed(0)}% off)',
+                                style: const TextStyle(
+                                  color: AppTheme.accentPrimary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
+                        );
+                        final controls = Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppQtyStepper(
+                              value: item.qty,
+                              step: item.variant.stdPkgQty > 0
+                                  ? item.variant.stdPkgQty
+                                  : 1,
+                              onChanged: (q) => ref
+                                  .read(cartProvider.notifier)
+                                  .setQty(item.variant.id, q),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: AppTheme.errorRed,
+                              ),
+                              onPressed: () => ref
+                                  .read(cartProvider.notifier)
+                                  .removeItem(item.variant.id),
+                            ),
+                          ],
+                        );
+                        if (constraints.maxWidth < 440) {
+                          return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                item.variant.name,
-                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
+                              details,
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: controls,
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                'MRP ${_currencyFmt.format(item.variant.mrp)} × ${item.qty} = ${_currencyFmt.format(item.variant.mrp * item.qty)}',
-                                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                              ),
-                              if (item.variant.currentDiscountRate > 0)
-                                Text(
-                                  'Est. ${_currencyFmt.format(item.variant.discountedMrp * item.qty)} (${item.variant.currentDiscountRate.toStringAsFixed(0)}% off)',
-                                  style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 11, fontWeight: FontWeight.w600),
-                                ),
                             ],
-                          ),
-                        ),
-                        AppQtyStepper(
-                          value: item.qty,
-                          step: item.variant.stdPkgQty > 0 ? item.variant.stdPkgQty : 1,
-                          onChanged: (q) => ref.read(cartProvider.notifier).setQty(item.variant.id, q),
-                        ),
-                        const SizedBox(width: 6),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppTheme.errorRed),
-                          onPressed: () => ref.read(cartProvider.notifier).removeItem(item.variant.id),
-                        ),
-                      ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: details),
+                            const SizedBox(width: 8),
+                            controls,
+                          ],
+                        );
+                      },
                     ),
                   );
                 },

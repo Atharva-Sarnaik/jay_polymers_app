@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
@@ -130,10 +131,36 @@ class OrderQueueScreen extends ConsumerWidget {
                     ),
                   );
                 }
-                return ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: actionable.length,
-                  itemBuilder: (_, i) => _OrderQueueCard(order: actionable[i]),
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final pad = Responsive.pagePadding(context);
+                    final cols = Responsive.gridColumns(
+                      constraints.maxWidth,
+                      mobile: 1,
+                      tablet: 2,
+                      desktop: 2,
+                      wideDesktop: 3,
+                    );
+                    if (cols == 1) {
+                      return ListView.builder(
+                        padding: pad,
+                        itemCount: actionable.length,
+                        itemBuilder: (_, i) => _OrderQueueCard(order: actionable[i]),
+                      );
+                    }
+                    const spacing = 12.0;
+                    final cardWidth = (constraints.maxWidth - pad.horizontal - spacing * (cols - 1)) / cols;
+                    return SingleChildScrollView(
+                      padding: pad,
+                      child: Wrap(
+                        spacing: spacing,
+                        runSpacing: spacing,
+                        children: actionable
+                            .map((o) => SizedBox(width: cardWidth, child: _OrderQueueCard(order: o)))
+                            .toList(),
+                      ),
+                    );
+                  },
                 );
               },
             ),

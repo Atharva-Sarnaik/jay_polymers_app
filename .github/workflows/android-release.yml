@@ -115,7 +115,7 @@ jobs:
         if: steps.plan.outputs.action == 'release'
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-        run: shorebird release android --artifact apk --flutter-version=3.38.5
+        run: shorebird release android --artifact apk --flutter-version=3.38.5 -- --no-tree-shake-icons
 
       - name: Upload Shorebird release APK artifact
         if: steps.plan.outputs.action == 'release'
@@ -129,4 +129,4 @@ jobs:
         if: steps.plan.outputs.action == 'patch'
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-        run: shorebird patch android --release-version="${{ steps.plan.outputs.app_version }}" --track=stable
+        run: shorebird patch android --release-version="${{ steps.plan.outputs.app_version }}" --track=stable -- --no-tree-shake-icons

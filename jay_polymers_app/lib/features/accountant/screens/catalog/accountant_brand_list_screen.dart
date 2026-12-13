@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/responsive.dart';
 import '../../../../shared/models/models.dart';
 import '../../../admin/screens/brand_list_screen.dart' show brandsProvider;
 
@@ -43,15 +44,45 @@ class AccountantBrandListScreen extends ConsumerWidget {
               error: (e, _) => Center(child: Text('Error: $e')),
               data: (brands) => brands.isEmpty
                   ? Center(child: Text('No brands available', style: Theme.of(context).textTheme.bodyMedium))
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: brands.length,
-                      itemBuilder: (_, i) => _BrandCard(
-                        brand: brands[i],
-                        onTapSeries: () => context.push(
-                          AppRoutes.accountantSeries.replaceFirst(':brandId', brands[i].id),
-                        ),
-                      ),
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cols = Responsive.gridColumns(
+                          constraints.maxWidth,
+                          mobile: 1,
+                          tablet: 2,
+                          desktop: 3,
+                          wideDesktop: 4,
+                        );
+                        final pad = Responsive.pagePadding(context);
+                        if (cols == 1) {
+                          return ListView.builder(
+                            padding: pad,
+                            itemCount: brands.length,
+                            itemBuilder: (_, i) => _BrandCard(
+                              brand: brands[i],
+                              onTapSeries: () => context.push(
+                                AppRoutes.accountantSeries.replaceFirst(':brandId', brands[i].id),
+                              ),
+                            ),
+                          );
+                        }
+                        return GridView.builder(
+                          padding: pad,
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: cols,
+                            childAspectRatio: 2.8,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                          ),
+                          itemCount: brands.length,
+                          itemBuilder: (_, i) => _BrandCard(
+                            brand: brands[i],
+                            onTapSeries: () => context.push(
+                              AppRoutes.accountantSeries.replaceFirst(':brandId', brands[i].id),
+                            ),
+                          ),
+                        );
+                      },
                     ),
             ),
           ),

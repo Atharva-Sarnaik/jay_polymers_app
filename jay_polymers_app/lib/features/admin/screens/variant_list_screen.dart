@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
@@ -101,7 +102,7 @@ class VariantListScreen extends ConsumerWidget {
                       ),
                     )
                   : ListView.builder(
-                      padding: const EdgeInsets.all(16),
+                      padding: Responsive.pagePadding(context),
                       itemCount: variants.length,
                       itemBuilder: (_, i) => _VariantCard(
                         variant: variants[i],
@@ -365,7 +366,7 @@ class _VariantDialogState extends State<_VariantDialog> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       title: Text(widget.variant == null ? 'Add Variant' : 'Edit Variant', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
       content: SizedBox(
-        width: 400,
+        width: Responsive.dialogWidth(context, maxWidth: 400),
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             GestureDetector(

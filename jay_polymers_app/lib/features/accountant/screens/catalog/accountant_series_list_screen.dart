@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/supabase/supabase_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/responsive.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../shared/models/models.dart';
 import '../../../../shared/widgets/app_card.dart';
@@ -32,7 +33,7 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            padding: Responsive.headerPadding(context),
             child: Row(children: [
               IconButton(
                 icon: const Icon(Icons.arrow_back),
@@ -71,21 +72,23 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
                                 style: Theme.of(context).textTheme.bodyMedium,
                               ),
                             )
-                          : GridView.builder(
-                              padding: const EdgeInsets.all(16),
-                              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 220,
-                                childAspectRatio: 0.8,
-                                crossAxisSpacing: 12,
-                                mainAxisSpacing: 12,
-                              ),
-                              itemCount: filtered.length,
-                              itemBuilder: (_, i) => _SeriesCard(
-                                series: filtered[i],
-                                onTapVariants: () => context.push(
-                                  AppRoutes.accountantVariants.replaceFirst(':seriesId', filtered[i].id),
+                          : LayoutBuilder(
+                              builder: (context, constraints) => GridView.builder(
+                                padding: Responsive.pagePadding(context),
+                                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: Responsive.gridColumns(constraints.maxWidth),
+                                  childAspectRatio: 0.8,
+                                  crossAxisSpacing: 12,
+                                  mainAxisSpacing: 12,
                                 ),
-                                onSetDiscount: () => _showDiscountDialog(context, filtered[i]),
+                                itemCount: filtered.length,
+                                itemBuilder: (_, i) => _SeriesCard(
+                                  series: filtered[i],
+                                  onTapVariants: () => context.push(
+                                    AppRoutes.accountantVariants.replaceFirst(':seriesId', filtered[i].id),
+                                  ),
+                                  onSetDiscount: () => _showDiscountDialog(context, filtered[i]),
+                                ),
                               ),
                             ),
                     ),

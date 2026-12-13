@@ -11,6 +11,7 @@ import 'dart:io';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../core/router/app_router.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
@@ -119,21 +120,23 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                                         style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
                                       ),
                                     )
-                                  : GridView.builder(
-                                      padding: const EdgeInsets.all(20),
-                                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                                        maxCrossAxisExtent: 240,
-                                        childAspectRatio: 0.85,
-                                        crossAxisSpacing: 14,
-                                        mainAxisSpacing: 14,
-                                      ),
-                                      itemCount: filtered.length,
-                                      itemBuilder: (_, i) => _SeriesCard(
-                                        series: filtered[i],
-                                        onEdit: () => _showDialog(context, ref, series: filtered[i]),
-                                        onDelete: () => _delete(context, ref, filtered[i].id),
-                                        onTapVariants: () => context.push(
-                                          AppRoutes.adminVariants.replaceFirst(':seriesId', filtered[i].id),
+                                  : LayoutBuilder(
+                                      builder: (context, constraints) => GridView.builder(
+                                        padding: Responsive.pagePadding(context),
+                                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: Responsive.gridColumns(constraints.maxWidth),
+                                          childAspectRatio: 0.85,
+                                          crossAxisSpacing: 14,
+                                          mainAxisSpacing: 14,
+                                        ),
+                                        itemCount: filtered.length,
+                                        itemBuilder: (_, i) => _SeriesCard(
+                                          series: filtered[i],
+                                          onEdit: () => _showDialog(context, ref, series: filtered[i]),
+                                          onDelete: () => _delete(context, ref, filtered[i].id),
+                                          onTapVariants: () => context.push(
+                                            AppRoutes.adminVariants.replaceFirst(':seriesId', filtered[i].id),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -369,7 +372,7 @@ class _SeriesDialogState extends State<_SeriesDialog> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       title: Text(widget.series == null ? 'Add Series' : 'Edit Series', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
       content: SizedBox(
-        width: 360,
+        width: Responsive.dialogWidth(context, maxWidth: 360),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

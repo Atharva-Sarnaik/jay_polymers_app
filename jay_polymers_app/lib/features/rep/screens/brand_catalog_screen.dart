@@ -10,6 +10,7 @@ import 'package:badges/badges.dart' as bdg;
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../providers/cart_provider.dart';
@@ -95,24 +96,35 @@ class BrandCatalogScreen extends ConsumerWidget {
             child: brandsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
-              data: (brands) => GridView.builder(
-                padding: const EdgeInsets.all(16),
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 200,
-                  childAspectRatio: 1.0,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
-                ),
-                itemCount: brands.length,
-                itemBuilder: (_, i) {
-                  final b = brands[i];
-                  return _BrandTile(
-                    brand: b,
-                    onTap: () => context.push(
-                      AppRoutes.repSeriesCatalog
-                          .replaceFirst(':customerId', customerId)
-                          .replaceFirst(':brandId', b.id),
+              data: (brands) => LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = Responsive.gridColumns(
+                    constraints.maxWidth,
+                    mobile: 2,
+                    tablet: 3,
+                    desktop: 4,
+                    wideDesktop: 5,
+                  );
+                  return GridView.builder(
+                    padding: Responsive.pagePadding(context),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      childAspectRatio: cols <= 2 ? 0.95 : 1.0,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
                     ),
+                    itemCount: brands.length,
+                    itemBuilder: (_, i) {
+                      final b = brands[i];
+                      return _BrandTile(
+                        brand: b,
+                        onTap: () => context.push(
+                          AppRoutes.repSeriesCatalog
+                              .replaceFirst(':customerId', customerId)
+                              .replaceFirst(':brandId', b.id),
+                        ),
+                      );
+                    },
                   );
                 },
               ),

@@ -10,6 +10,7 @@ import 'package:badges/badges.dart' as bdg;
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/series_category_bar.dart';
@@ -102,15 +103,16 @@ class _SeriesCatalogScreenState extends ConsumerState<SeriesCatalogScreen> {
                                 style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
                               ),
                             )
-                          : GridView.builder(
-                              padding: const EdgeInsets.all(16),
-                              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 220,
-                                childAspectRatio: 0.85,
-                                crossAxisSpacing: 12,
-                                mainAxisSpacing: 12,
-                              ),
-                              itemCount: filtered.length,
+                          : LayoutBuilder(
+                              builder: (context, constraints) => GridView.builder(
+                                padding: Responsive.pagePadding(context),
+                                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: Responsive.gridColumns(constraints.maxWidth),
+                                  childAspectRatio: 0.85,
+                                  crossAxisSpacing: 12,
+                                  mainAxisSpacing: 12,
+                                ),
+                                itemCount: filtered.length,
                               itemBuilder: (_, i) {
                                 final s = filtered[i];
                                 return AppCard(
@@ -164,6 +166,7 @@ class _SeriesCatalogScreenState extends ConsumerState<SeriesCatalogScreen> {
                                   ),
                                 );
                               },
+                            ),
                             ),
                     ),
                   ],
