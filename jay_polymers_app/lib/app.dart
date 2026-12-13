@@ -8,7 +8,6 @@ import 'core/db/sync_service.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/config/app_config.dart';
-import 'core/updater/app_updater_service.dart';
 
 class JayPolymersApp extends ConsumerStatefulWidget {
   const JayPolymersApp({super.key});
@@ -18,17 +17,6 @@ class JayPolymersApp extends ConsumerStatefulWidget {
 }
 
 class _JayPolymersAppState extends ConsumerState<JayPolymersApp> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final router = ref.read(routerProvider);
-      AppUpdaterService.checkForUpdateOnStartup(
-        router.routerDelegate.navigatorKey,
-      );
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.watch(syncAutoTriggerProvider);

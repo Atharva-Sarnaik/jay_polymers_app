@@ -55,12 +55,12 @@ void main() {
         ),
       );
 
-      expect(find.byIcon(Icons.menu_rounded), findsAtLeastNWidgets(1));
+      expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+      expect(find.text('Menu'), findsNothing);
       await tester.tap(find.byTooltip('Open Menu'));
       await tester.pumpAndSettle();
 
       expect(find.byType(Drawer), findsOneWidget);
-      expect(find.text('Team'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
     });
 

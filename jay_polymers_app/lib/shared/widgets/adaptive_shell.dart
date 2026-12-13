@@ -229,11 +229,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       );
     }
 
-    // Mobile (< 600px): Hamburger menu Drawer + Top AppBar + crisp <=4 item Bottom Bar
-    final hasOverflow = widget.navItems.length > 4;
-    final primaryCount = hasOverflow ? 3 : widget.navItems.length;
-    final primaryItems = widget.navItems.take(primaryCount).toList();
-    final barSelectedIndex = widget.selectedIndex < primaryCount ? widget.selectedIndex : primaryCount;
+    // Mobile (< 600px): Hamburger Drawer in top-left AppBar + clean <=4 item footer bar (no duplicate Menu tab)
+    final footerItems = widget.navItems.take(4).toList();
 
     return Scaffold(
       key: _scaffoldKey,
@@ -273,34 +270,51 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           color: AppTheme.surfaceElevated,
           border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 1)),
         ),
-        child: NavigationBar(
-          height: 64,
-          selectedIndex: barSelectedIndex,
-          onDestinationSelected: (i) {
-            if (hasOverflow && i == primaryCount) {
-              _scaffoldKey.currentState?.openDrawer();
-            } else {
-              widget.onSelectIndex(i);
-            }
-          },
-          backgroundColor: AppTheme.surfaceElevated,
-          indicatorColor: AppTheme.accentTint,
-          elevation: 0,
-          destinations: [
-            ...primaryItems.map(
-              (n) => NavigationDestination(
-                icon: Icon(n.icon, color: AppTheme.textMuted, size: 21),
-                selectedIcon: Icon(n.selectedIcon, color: AppTheme.accentPrimary, size: 21),
-                label: n.label,
-              ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 60,
+            child: Row(
+              children: footerItems.asMap().entries.map((entry) {
+                final index = entry.key;
+                final item = entry.value;
+                final selected = index == widget.selectedIndex;
+                return Expanded(
+                  child: InkWell(
+                    onTap: () => widget.onSelectIndex(index),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: selected ? AppTheme.accentTint : Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(
+                            selected ? item.selectedIcon : item.icon,
+                            color: selected ? AppTheme.accentPrimary : AppTheme.textMuted,
+                            size: 21,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                            color: selected ? AppTheme.accentPrimary : AppTheme.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
             ),
-            if (hasOverflow)
-              const NavigationDestination(
-                icon: Icon(Icons.menu_rounded, color: AppTheme.textMuted, size: 21),
-                selectedIcon: Icon(Icons.menu_open_rounded, color: AppTheme.accentPrimary, size: 21),
-                label: 'Menu',
-              ),
-          ],
+          ),
         ),
       ),
     );

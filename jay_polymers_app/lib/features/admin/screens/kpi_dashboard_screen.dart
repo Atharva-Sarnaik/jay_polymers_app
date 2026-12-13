@@ -137,42 +137,44 @@ class KpiDashboardScreen extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Row(
                   children: [
-                    _ToolbarIconBtn(
-                      icon: Icons.payments_outlined,
-                      tooltip: 'Sync Payments from Tally',
-                      onPressed: () async {
-                        final cfg = await ref.read(tallyConfigProvider.future);
-                        if (cfg == null || !cfg.isEnabled) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Enable Tally Mode in Tally Settings first.')),
-                            );
+                    if (Responsive.isDesktop(context)) ...[
+                      _ToolbarIconBtn(
+                        icon: Icons.payments_outlined,
+                        tooltip: 'Sync Payments from Tally',
+                        onPressed: () async {
+                          final cfg = await ref.read(tallyConfigProvider.future);
+                          if (cfg == null || !cfg.isEnabled) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Enable Tally Mode in Tally Settings first.')),
+                              );
+                            }
+                            return;
                           }
-                          return;
-                        }
-                        try {
-                          final res = await TallyPaymentSyncService.syncPayments(cfg);
-                          ref.invalidate(kpiSummaryProvider);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Synced Tally Payments (${res.checkedCount} checked: ${res.markedPaid} Paid, ${res.markedPartial} Partial)',
+                          try {
+                            final res = await TallyPaymentSyncService.syncPayments(cfg);
+                            ref.invalidate(kpiSummaryProvider);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Synced Tally Payments (${res.checkedCount} checked: ${res.markedPaid} Paid, ${res.markedPartial} Partial)',
+                                  ),
+                                  backgroundColor: AppTheme.statusSuccess,
                                 ),
-                                backgroundColor: AppTheme.statusSuccess,
-                              ),
-                            );
+                              );
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Sync failed: $e'), backgroundColor: AppTheme.errorRed),
+                              );
+                            }
                           }
-                        } catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Sync failed: $e'), backgroundColor: AppTheme.errorRed),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                    const SizedBox(width: 8),
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     _ToolbarIconBtn(
                       icon: Icons.refresh_rounded,
                       tooltip: 'Refresh Overview',
