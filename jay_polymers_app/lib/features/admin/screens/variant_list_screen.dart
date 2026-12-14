@@ -44,6 +44,14 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
   bool _selectionMode = false;
   bool _deletingBulk = false;
   final Set<String> _selectedIds = {};
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   void _toggleSelection(String id) {
     setState(() {
@@ -165,39 +173,70 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
             child: variantsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
-              data: (variants) => variants.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.tune_outlined, size: 56, color: AppTheme.textMuted),
-                          const SizedBox(height: 14),
-                          const Text('No variants yet', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
-                          const SizedBox(height: 16),
-                          AppPrimaryButton(
-                            label: 'Add Variant',
-                            icon: Icons.add_rounded,
-                            onPressed: () => _showDialog(context, ref),
-                          ),
-                        ],
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: Responsive.pagePadding(context),
-                      itemCount: variants.length,
-                      itemBuilder: (_, i) {
-                        final v = variants[i];
-                        return _VariantCard(
-                          variant: v,
-                          selectionMode: _selectionMode,
-                          selected: _selectedIds.contains(v.id),
-                          onTap: _selectionMode ? () => _toggleSelection(v.id) : null,
-                          onLongPress: () => _toggleSelection(v.id),
-                          onEdit: () => _showDialog(context, ref, variant: v),
-                          onDelete: () => _delete(context, ref, v.id),
-                        );
-                      },
+              data: (variants) {
+                if (variants.isEmpty) {
+                  return Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.tune_outlined, size: 56, color: AppTheme.textMuted),
+                        const SizedBox(height: 14),
+                        const Text('No variants yet', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                        const SizedBox(height: 16),
+                        AppPrimaryButton(
+                          label: 'Add Variant',
+                          icon: Icons.add_rounded,
+                          onPressed: () => _showDialog(context, ref),
+                        ),
+                      ],
                     ),
+                  );
+                }
+                final q = _query.trim().toLowerCase();
+                final filtered = q.isEmpty
+                    ? variants
+                    : variants
+                        .where((v) =>
+                            v.name.toLowerCase().contains(q) ||
+                            (v.hsnCode?.toLowerCase().contains(q) ?? false))
+                        .toList();
+                return Column(
+                  children: [
+                    CatalogSearchField(
+                      controller: _searchCtrl,
+                      query: _query,
+                      hintText: 'Search variants or HSN...',
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No variants matching "$_query"',
+                                style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: Responsive.pagePadding(context),
+                              itemCount: filtered.length,
+                              itemBuilder: (_, i) {
+                                final v = filtered[i];
+                                return _VariantCard(
+                                  variant: v,
+                                  selectionMode: _selectionMode,
+                                  selected: _selectedIds.contains(v.id),
+                                  onTap: _selectionMode ? () => _toggleSelection(v.id) : null,
+                                  onLongPress: () => _toggleSelection(v.id),
+                                  onEdit: () => _showDialog(context, ref, variant: v),
+                                  onDelete: () => _delete(context, ref, v.id),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],

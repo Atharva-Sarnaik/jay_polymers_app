@@ -38,6 +38,14 @@ class _BrandListScreenState extends ConsumerState<BrandListScreen> {
   bool _selectionMode = false;
   bool _deletingBulk = false;
   final Set<String> _selectedIds = {};
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   void _toggleSelection(String id) {
     setState(() {
@@ -117,35 +125,58 @@ class _BrandListScreenState extends ConsumerState<BrandListScreen> {
               error: (e, _) => Center(
                 child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed)),
               ),
-              data: (brands) => brands.isEmpty
-                  ? _EmptyState(
-                      icon: Icons.category_outlined,
-                      message: 'No brands yet',
-                      action: 'Add Brand',
-                      onAction: () => _showBrandDialog(context, ref),
-                    )
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        final cols = Responsive.gridColumns(
-                          constraints.maxWidth,
-                          mobile: 2,
-                          tablet: 3,
-                          desktop: 4,
-                          wideDesktop: 5,
-                        );
-                        final pad = Responsive.pagePadding(context);
-                        return GridView.builder(
-                          padding: pad,
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: cols,
-                            childAspectRatio: cols <= 2 ? 0.92 : 0.98,
-                            crossAxisSpacing: 14,
-                            mainAxisSpacing: 14,
-                          ),
-                          itemCount: brands.length,
-                          itemBuilder: (_, i) {
-                            final b = brands[i];
-                            return _BrandCard(
+              data: (brands) {
+                if (brands.isEmpty) {
+                  return _EmptyState(
+                    icon: Icons.category_outlined,
+                    message: 'No brands yet',
+                    action: 'Add Brand',
+                    onAction: () => _showBrandDialog(context, ref),
+                  );
+                }
+                final q = _query.trim().toLowerCase();
+                final filtered = q.isEmpty
+                    ? brands
+                    : brands.where((b) => b.name.toLowerCase().contains(q)).toList();
+                return Column(
+                  children: [
+                    CatalogSearchField(
+                      controller: _searchCtrl,
+                      query: _query,
+                      hintText: 'Search brands...',
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No brands matching "$_query"',
+                                style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
+                              ),
+                            )
+                          : LayoutBuilder(
+                              builder: (context, constraints) {
+                                final cols = Responsive.gridColumns(
+                                  constraints.maxWidth,
+                                  mobile: 2,
+                                  tablet: 3,
+                                  desktop: 4,
+                                  wideDesktop: 5,
+                                );
+                                final pad = Responsive.pagePadding(context);
+                                return GridView.builder(
+                                  padding: pad,
+                                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: cols,
+                                    childAspectRatio: cols <= 2 ? 0.92 : 0.98,
+                                    crossAxisSpacing: 14,
+                                    mainAxisSpacing: 14,
+                                  ),
+                                  itemCount: filtered.length,
+                                  itemBuilder: (_, i) {
+                                    final b = filtered[i];
+                                    return _BrandCard(
                               brand: b,
                               selectionMode: _selectionMode,
                               selected: _selectedIds.contains(b.id),
@@ -157,11 +188,15 @@ class _BrandListScreenState extends ConsumerState<BrandListScreen> {
                                   : () => context.push(
                                         AppRoutes.adminSeries.replaceFirst(':brandId', b.id),
                                       ),
-                            );
-                          },
-                        );
-                      },
+                                    );
+                                  },
+                                );
+                              },
+                            ),
                     ),
+                  ],
+                );
+              },
             ),
           ),
         ],

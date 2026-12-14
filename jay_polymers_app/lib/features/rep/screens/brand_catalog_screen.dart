@@ -13,6 +13,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/catalog_helpers.dart';
 import '../providers/cart_provider.dart';
 
 final brandsForRepProvider = FutureProvider.autoDispose<List<Brand>>((ref) async {
@@ -20,12 +21,26 @@ final brandsForRepProvider = FutureProvider.autoDispose<List<Brand>>((ref) async
   return (data as List).map((j) => Brand.fromJson(j)).toList();
 });
 
-class BrandCatalogScreen extends ConsumerWidget {
+class BrandCatalogScreen extends ConsumerStatefulWidget {
   final String customerId;
   const BrandCatalogScreen({super.key, required this.customerId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BrandCatalogScreen> createState() => _BrandCatalogScreenState();
+}
+
+class _BrandCatalogScreenState extends ConsumerState<BrandCatalogScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final brandsAsync = ref.watch(brandsForRepProvider);
     final cart = ref.watch(cartProvider);
     final customer = ref.watch(activeCustomerProvider);
@@ -73,7 +88,7 @@ class BrandCatalogScreen extends ConsumerWidget {
                 ),
                 IconButton(
                   icon: const Icon(Icons.search_rounded, size: 20, color: AppTheme.textSecondary),
-                  onPressed: () => context.push(AppRoutes.repSearch.replaceFirst(':customerId', customerId)),
+                  onPressed: () => context.push(AppRoutes.repSearch.replaceFirst(':customerId', widget.customerId)),
                 ),
                 if (cart.isNotEmpty)
                   bdg.Badge(
@@ -81,13 +96,13 @@ class BrandCatalogScreen extends ConsumerWidget {
                     badgeStyle: const bdg.BadgeStyle(badgeColor: AppTheme.accentPrimary),
                     child: IconButton(
                       icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textPrimary),
-                      onPressed: () => context.push(AppRoutes.repCart.replaceFirst(':customerId', customerId)),
+                      onPressed: () => context.push(AppRoutes.repCart.replaceFirst(':customerId', widget.customerId)),
                     ),
                   )
                 else
                   IconButton(
                     icon: const Icon(Icons.shopping_cart_outlined, size: 20, color: AppTheme.textSecondary),
-                    onPressed: () => context.push(AppRoutes.repCart.replaceFirst(':customerId', customerId)),
+                    onPressed: () => context.push(AppRoutes.repCart.replaceFirst(':customerId', widget.customerId)),
                   ),
               ],
             ),
@@ -96,38 +111,69 @@ class BrandCatalogScreen extends ConsumerWidget {
             child: brandsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
-              data: (brands) => LayoutBuilder(
-                builder: (context, constraints) {
-                  final cols = Responsive.gridColumns(
-                    constraints.maxWidth,
-                    mobile: 2,
-                    tablet: 3,
-                    desktop: 4,
-                    wideDesktop: 5,
+              data: (brands) {
+                if (brands.isEmpty) {
+                  return const Center(
+                    child: Text('No brands available', style: TextStyle(color: AppTheme.textSecondary)),
                   );
-                  return GridView.builder(
-                    padding: Responsive.pagePadding(context),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: cols,
-                      childAspectRatio: cols <= 2 ? 0.95 : 1.0,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
+                }
+                final q = _query.trim().toLowerCase();
+                final filtered = q.isEmpty
+                    ? brands
+                    : brands.where((b) => b.name.toLowerCase().contains(q)).toList();
+                return Column(
+                  children: [
+                    CatalogSearchField(
+                      controller: _searchCtrl,
+                      query: _query,
+                      hintText: 'Search brands...',
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      onChanged: (v) => setState(() => _query = v),
                     ),
-                    itemCount: brands.length,
-                    itemBuilder: (_, i) {
-                      final b = brands[i];
-                      return _BrandTile(
-                        brand: b,
-                        onTap: () => context.push(
-                          AppRoutes.repSeriesCatalog
-                              .replaceFirst(':customerId', customerId)
-                              .replaceFirst(':brandId', b.id),
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No brands matching "$_query"',
+                                style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
+                              ),
+                            )
+                          : LayoutBuilder(
+                              builder: (context, constraints) {
+                                final cols = Responsive.gridColumns(
+                                  constraints.maxWidth,
+                                  mobile: 2,
+                                  tablet: 3,
+                                  desktop: 4,
+                                  wideDesktop: 5,
+                                );
+                                return GridView.builder(
+                                  padding: Responsive.pagePadding(context),
+                                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: cols,
+                                    childAspectRatio: cols <= 2 ? 0.95 : 1.0,
+                                    crossAxisSpacing: 12,
+                                    mainAxisSpacing: 12,
+                                  ),
+                                  itemCount: filtered.length,
+                                  itemBuilder: (_, i) {
+                                    final b = filtered[i];
+                                    return _BrandTile(
+                                      brand: b,
+                                      onTap: () => context.push(
+                                        AppRoutes.repSeriesCatalog
+                                            .replaceFirst(':customerId', widget.customerId)
+                                            .replaceFirst(':brandId', b.id),
+                                      ),
+                                    );
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],

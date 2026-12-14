@@ -17,6 +17,9 @@ import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/catalog_helpers.dart';
+import '../../customer/screens/customer_variant_catalog_screen.dart';
+import '../../rep/screens/variant_catalog_screen.dart';
+import 'variant_list_screen.dart';
 import '../../../shared/widgets/series_category_bar.dart';
 
 final seriesForBrandProvider = FutureProvider.autoDispose.family<List<Series>, String>((ref, brandId) async {
@@ -37,6 +40,14 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
   bool _selectionMode = false;
   bool _deletingBulk = false;
   final Set<String> _selectedIds = {};
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   void _toggleSelection(String id) {
     setState(() {
@@ -175,21 +186,36 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                     )
                   : Builder(
                       builder: (context) {
-                        final filtered = filterSeriesByCategory(seriesList, _selectedCategory);
+                        final categoryFiltered = filterSeriesByCategory(seriesList, _selectedCategory);
+                        final q = _query.trim().toLowerCase();
+                        final filtered = q.isEmpty
+                            ? categoryFiltered
+                            : categoryFiltered
+                                .where((s) => s.name.toLowerCase().contains(q))
+                                .toList();
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            CatalogSearchField(
+                              controller: _searchCtrl,
+                              query: _query,
+                              hintText: 'Search series...',
+                              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                              onChanged: (v) => setState(() => _query = v),
+                            ),
                             SeriesCategoryBar(
                               seriesList: seriesList,
                               selectedCategory: _selectedCategory,
-                              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                               onSelected: (cat) => setState(() => _selectedCategory = cat),
                             ),
                             Expanded(
                               child: filtered.isEmpty
                                   ? Center(
                                       child: Text(
-                                        'No $_selectedCategory series in this brand',
+                                        q.isNotEmpty
+                                            ? 'No series matching "$_query"'
+                                            : 'No $_selectedCategory series in this brand',
                                         style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
                                       ),
                                     )
@@ -248,7 +274,14 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
       builder: (_) => _SeriesDialog(
         brandId: widget.brandId,
         series: series,
-        onSaved: () => ref.invalidate(seriesForBrandProvider(widget.brandId)),
+        onSaved: () {
+          ref.invalidate(seriesForBrandProvider(widget.brandId));
+          if (series != null) {
+            ref.invalidate(variantsForSeriesProvider(series.id));
+            ref.invalidate(variantsForSeriesRepProvider(series.id));
+            ref.invalidate(variantsForSeriesCustomerProvider(series.id));
+          }
+        },
       ),
     );
   }
@@ -468,6 +501,12 @@ class _SeriesDialogState extends State<_SeriesDialog> {
           'hero_image_url': imageUrl,
           'category': _category,
         }).eq('id', widget.series!.id);
+        if (imageUrl != widget.series!.heroImageUrl) {
+          await supabase
+              .from('variants')
+              .update({'image_url': imageUrl})
+              .eq('series_id', widget.series!.id);
+        }
       }
       widget.onSaved();
       if (mounted) Navigator.pop(context);

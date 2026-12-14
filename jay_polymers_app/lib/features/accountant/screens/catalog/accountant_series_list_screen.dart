@@ -23,6 +23,14 @@ class AccountantSeriesListScreen extends ConsumerStatefulWidget {
 
 class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesListScreen> {
   String _selectedCategory = 'All';
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -66,10 +74,21 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
                 if (seriesList.isEmpty) {
                   return Center(child: Text('No series available', style: Theme.of(context).textTheme.bodyMedium));
                 }
-                final filtered = filterSeriesByCategory(seriesList, _selectedCategory);
+                final categoryFiltered = filterSeriesByCategory(seriesList, _selectedCategory);
+                final q = _query.trim().toLowerCase();
+                final filtered = q.isEmpty
+                    ? categoryFiltered
+                    : categoryFiltered.where((s) => s.name.toLowerCase().contains(q)).toList();
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    CatalogSearchField(
+                      controller: _searchCtrl,
+                      query: _query,
+                      hintText: 'Search series...',
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
                     SeriesCategoryBar(
                       seriesList: seriesList,
                       selectedCategory: _selectedCategory,
@@ -80,7 +99,9 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
                       child: filtered.isEmpty
                           ? Center(
                               child: Text(
-                                'No $_selectedCategory series available',
+                                q.isNotEmpty
+                                    ? 'No series matching "$_query"'
+                                    : 'No $_selectedCategory series available',
                                 style: Theme.of(context).textTheme.bodyMedium,
                               ),
                             )

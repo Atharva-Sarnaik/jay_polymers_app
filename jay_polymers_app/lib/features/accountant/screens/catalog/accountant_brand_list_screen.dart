@@ -8,13 +8,28 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/responsive.dart';
 import '../../../../shared/models/models.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/catalog_helpers.dart';
 import '../../../admin/screens/brand_list_screen.dart' show brandsProvider;
 
-class AccountantBrandListScreen extends ConsumerWidget {
+class AccountantBrandListScreen extends ConsumerStatefulWidget {
   const AccountantBrandListScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AccountantBrandListScreen> createState() => _AccountantBrandListScreenState();
+}
+
+class _AccountantBrandListScreenState extends ConsumerState<AccountantBrandListScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final brandsAsync = ref.watch(brandsProvider);
 
     return Scaffold(
@@ -44,36 +59,63 @@ class AccountantBrandListScreen extends ConsumerWidget {
             child: brandsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('Error: $e')),
-              data: (brands) => brands.isEmpty
-                  ? Center(child: Text('No brands available', style: Theme.of(context).textTheme.bodyMedium))
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        final cols = Responsive.gridColumns(
-                          constraints.maxWidth,
-                          mobile: 2,
-                          tablet: 3,
-                          desktop: 4,
-                          wideDesktop: 5,
-                        );
-                        final pad = Responsive.pagePadding(context);
-                        return GridView.builder(
-                          padding: pad,
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: cols,
-                            childAspectRatio: cols <= 2 ? 0.95 : 1.0,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                          ),
-                          itemCount: brands.length,
-                          itemBuilder: (_, i) => _BrandCard(
-                            brand: brands[i],
-                            onTapSeries: () => context.push(
-                              AppRoutes.accountantSeries.replaceFirst(':brandId', brands[i].id),
-                            ),
-                          ),
-                        );
-                      },
+              data: (brands) {
+                if (brands.isEmpty) {
+                  return Center(child: Text('No brands available', style: Theme.of(context).textTheme.bodyMedium));
+                }
+                final q = _query.trim().toLowerCase();
+                final filtered = q.isEmpty
+                    ? brands
+                    : brands.where((b) => b.name.toLowerCase().contains(q)).toList();
+                return Column(
+                  children: [
+                    CatalogSearchField(
+                      controller: _searchCtrl,
+                      query: _query,
+                      hintText: 'Search brands...',
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                      onChanged: (v) => setState(() => _query = v),
                     ),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No brands matching "$_query"',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            )
+                          : LayoutBuilder(
+                              builder: (context, constraints) {
+                                final cols = Responsive.gridColumns(
+                                  constraints.maxWidth,
+                                  mobile: 2,
+                                  tablet: 3,
+                                  desktop: 4,
+                                  wideDesktop: 5,
+                                );
+                                final pad = Responsive.pagePadding(context);
+                                return GridView.builder(
+                                  padding: pad,
+                                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: cols,
+                                    childAspectRatio: cols <= 2 ? 0.95 : 1.0,
+                                    crossAxisSpacing: 12,
+                                    mainAxisSpacing: 12,
+                                  ),
+                                  itemCount: filtered.length,
+                                  itemBuilder: (_, i) => _BrandCard(
+                                    brand: filtered[i],
+                                    onTapSeries: () => context.push(
+                                      AppRoutes.accountantSeries.replaceFirst(':brandId', filtered[i].id),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],

@@ -111,6 +111,53 @@ class CatalogBulkActionBar extends StatelessWidget {
   }
 }
 
+/// Compact scoped search bar for filtering items within the current screen
+/// (brands list, series inside a brand, or variants inside a series).
+class CatalogSearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final String query;
+  final String hintText;
+  final ValueChanged<String> onChanged;
+  final EdgeInsetsGeometry padding;
+
+  const CatalogSearchField({
+    super.key,
+    required this.controller,
+    required this.query,
+    required this.hintText,
+    required this.onChanged,
+    this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 4),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: padding,
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        style: const TextStyle(fontSize: 13.5, color: AppTheme.textPrimary),
+        decoration: InputDecoration(
+          hintText: hintText,
+          prefixIcon: const Icon(Icons.search_rounded, size: 18, color: AppTheme.textMuted),
+          suffixIcon: query.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 17, color: AppTheme.textMuted),
+                  onPressed: () {
+                    controller.clear();
+                    onChanged('');
+                  },
+                )
+              : null,
+          filled: true,
+          fillColor: AppTheme.surfacePrimary,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        ),
+      ),
+    );
+  }
+}
+
 /// Bulk deletes rows by ID with a confirmation modal and graceful fallback
 /// if any selected items are referenced by existing orders (`23503`).
 Future<bool> bulkDeleteCatalogRows({
