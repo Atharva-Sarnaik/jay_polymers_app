@@ -321,6 +321,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final company = ref.watch(tallyConfigProvider).valueOrNull?.companyName;
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -337,6 +338,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (company != null) Text('Tally · $company'),
                   Row(
                     children: [
                       IconButton(

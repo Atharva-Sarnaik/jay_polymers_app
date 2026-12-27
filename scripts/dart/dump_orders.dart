@@ -1,10 +1,10 @@
 import 'dart:io';
 import 'package:supabase/supabase.dart';
-import 'lib/core/config/app_config.dart';
+import 'local_target.dart';
 
 void main() async {
-  final supabase = SupabaseClient(AppConfig.supabaseUrl, AppConfig.supabaseAnonKey);
-  
+  final supabase = SupabaseClient(supabaseUrl, supabaseKey);
+
   final ordersRes = await supabase.from('orders').select('id, created_at, status, order_line_items(id)');
   final orders = ordersRes as List;
   

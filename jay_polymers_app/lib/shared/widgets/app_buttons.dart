@@ -60,13 +60,16 @@ class AppPrimaryButton extends StatelessWidget {
                     Icon(icon, size: 18, color: AppTheme.accentText),
                     const SizedBox(width: 8),
                   ],
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.accentText,
-                      letterSpacing: 0.1,
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.accentText,
+                        letterSpacing: 0.1,
+                      ),
                     ),
                   ),
                 ],

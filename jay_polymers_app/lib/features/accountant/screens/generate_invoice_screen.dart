@@ -270,6 +270,9 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                             order.customerName ?? '',
                             style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                           ),
+                          if (isTallyMode)
+                            Text('Tally · ${tallyConfig!.companyName}',
+                                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                         ],
                       ),
                     ),
@@ -285,7 +288,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                       AppCard(
                         padding: const EdgeInsets.all(16),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             const Text('Invoice Summary Breakdown', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textPrimary)),
                             const SizedBox(height: 12),
@@ -326,8 +329,10 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                               padding: EdgeInsets.symmetric(vertical: 8),
                               child: Divider(height: 1, color: AppTheme.cardBorder),
                             ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
                               children: [
                                 const Text('TOTAL PAYABLE', style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w700, fontSize: 15)),
                                 Text(_currencyFmt.format(total), style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 20)),
@@ -386,8 +391,9 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
   Widget _summaryRow(String label, String value, {bool isDiscount = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 8,
         children: [
           Text(label, style: TextStyle(fontSize: 12, color: isDiscount ? AppTheme.accentPrimary : AppTheme.textSecondary)),
           Text(

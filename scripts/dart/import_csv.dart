@@ -2,30 +2,20 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:supabase/supabase.dart';
-
-// IMPORTANT: Replace these with your actual Supabase URL and Anon Key
-const supabaseUrl = 'YOUR_URL';
-const supabaseKey = 'YOUR_ANON_KEY';
+import 'local_target.dart';
 
 void main(List<String> args) async {
-  if (args.length < 2) {
-    print('Usage: dart run import_csv.dart <admin_email> <admin_password>');
-    exit(1);
-  }
-
-  final email = args[0];
-  final password = args[1];
-
-  print('Connecting to Supabase...');
+  final operator = localOperator(args);
   final supabase = SupabaseClient(supabaseUrl, supabaseKey);
-
   try {
-    print('Logging in as Admin ($email)...');
-    await supabase.auth.signInWithPassword(email: email, password: password);
+    await supabase.auth.signInWithPassword(
+      email: operator.email,
+      password: operator.password,
+    );
     print('Login successful!');
 
     // Read CSV
-    final file = File('jay_polymers_app/product_catalog_vectus.csv');
+    final file = File.fromUri(Platform.script.resolve('../../data/product_catalog_vectus.csv'));
     if (!await file.exists()) {
       print('CSV not found at ${file.path}');
       exit(1);
@@ -100,10 +90,10 @@ void main(List<String> args) async {
     }
 
     print('Bulk import completed successfully!');
-  } catch (e) {
-    print('Error: $e');
+  } catch (error) {
+    stderr.writeln('Local catalog operation failed (${error.runtimeType}).');
+    exitCode = 1;
   } finally {
-    supabase.dispose();
-    exit(0);
+    await supabase.dispose();
   }
 }

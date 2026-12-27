@@ -19,12 +19,59 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.4'
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Verify SDK pair and locked resolution
+        run: |
+          flutter --version --machine | python -c "import json,sys,pathlib; v=json.load(sys.stdin); assert v['frameworkVersion']==pathlib.Path('.flutter-version').read_text().strip() and v['dartSdkVersion'].split()[0]=='3.14.4',v"
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
 
       - name: Analyze code
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze --no-pub --no-fatal-infos
 
-      - name: Run tests
-        run: flutter test
+      - name: Baseline and isolated Tally controls
+        run: |
+          flutter test --no-pub
+          flutter test --no-pub --dart-define-from-file=config/test.example.json tool/phase0/isolated_test.dart
+          dart ../scripts/phase0/check_targets.dart
+
+      - name: Rehearse isolated database restore
+        run: python ../scripts/phase0/rehearse.py --pg-bin "$(pg_config --bindir)"
+      - name: Exercise upgrade checks with synthetic APK metadata
+        run: python ../scripts/phase0/test_android.py
+
+  build-debug:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: windows
+          - runner: ubuntu-latest
+            target: apk
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: jay_polymers_app
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.target == 'apk'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build ${{ matrix.target }} --debug --no-pub --dart-define-from-file=config/test.example.json
+      - name: Check the Android test package and APK signature
+        if: matrix.target == 'apk'
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          python ../scripts/phase0/check_android.py --build-tools "$tools" --candidate build/app/outputs/flutter-apk/app-debug.apk
+      - name: Verify signed-out Windows startup
+        if: matrix.target == 'windows'
+        run: flutter test --no-pub -d windows --dart-define-from-file=config/test.example.json integration_test/phase0_startup_test.dart

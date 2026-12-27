@@ -12,6 +12,13 @@
 .swiftpm/
 migrate_working_dir/
 node_modules/
+/.phase0-local/
+/supabase/.temp/
+/jay_polymers_app/config/*.json
+!/jay_polymers_app/config/*.example.json
+**/.env
+**/.env.*
+!**/.env.example
 
 # IntelliJ related
 *.iml

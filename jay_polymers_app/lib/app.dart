@@ -21,6 +21,31 @@ class JayPolymersApp extends ConsumerWidget {
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
+      builder: (context, child) => Column(
+        children: [
+          Material(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: SafeArea(
+              bottom: false,
+              child: SizedBox(
+                width: double.infinity,
+                child: Text(
+                  '${AppConfig.target.environment.toUpperCase()} · ${AppConfig.companyName}',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: child!,
+            ),
+          ),
+        ],
+      ),
       routerConfig: router,
     );
   }

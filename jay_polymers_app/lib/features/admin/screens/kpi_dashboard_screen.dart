@@ -87,6 +87,7 @@ class KpiDashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final kpiAsync = ref.watch(kpiSummaryProvider);
+    final company = ref.watch(tallyConfigProvider).valueOrNull?.companyName;
     final currencyFmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
     return Scaffold(
@@ -103,10 +104,10 @@ class KpiDashboardScreen extends ConsumerWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Column(
+                Expanded(child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       'Operations Overview',
                       style: TextStyle(
                         fontSize: 20,
@@ -115,13 +116,14 @@ class KpiDashboardScreen extends ConsumerWidget {
                         letterSpacing: -0.3,
                       ),
                     ),
-                    SizedBox(height: 2),
-                    Text(
+                    const SizedBox(height: 2),
+                    const Text(
                       'Live order pipeline, revenue, and approval metrics',
                       style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                     ),
+                    if (company != null) Text('Tally · $company'),
                   ],
-                ),
+                )),
                 Row(
                   children: [
                     IconButton(

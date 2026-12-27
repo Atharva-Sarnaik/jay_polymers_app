@@ -4,10 +4,11 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/config/app_config.dart';
 import '../../../shared/models/models.dart';
 
 class CartNotifier extends Notifier<List<CartItem>> {
-  static const _storageKey = 'active_cart_v1';
+  static String get _storageKey => AppConfig.target.cartKey;
 
   @override
   List<CartItem> build() {

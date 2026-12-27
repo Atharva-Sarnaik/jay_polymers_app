@@ -1,6 +1,6 @@
 # Jay Polymers — Admin & Accountant Self-Service Guide
 
-Everything in the Jay Polymers app is configurable directly from the **Admin** and **Accountant** workspaces without needing developer assistance.
+**Phase 0 is in progress.** Follow the [billing precautions](#4-billing-precautions-during-phase-0) before making changes.
 
 ---
 
@@ -46,28 +46,10 @@ From **Settings → Bulk Discount, GST & HSN Manager**:
 
 ---
 
-## 4. TallyPrime Single-Invoice Integration (`Tally`)
+## 4. Billing precautions during Phase 0
 
-1. In TallyPrime: **F1 (Help) → Settings → Connectivity → Client/Server Configuration → Port `9000`**.
-2. Open **Tally** (`/admin/tally-settings` or `/accountant/tally-settings`):
-   - Keep **Single-Invoice Tally Mode** enabled so only **one** official GST invoice is created (in Tally) and synced back to the app.
-   - Click **Test Connection** and **Verify / Create System Ledgers**.
-3. Open **Master Data Sync**:
-   - Run **Auto-Match** and **Push Unmapped to Tally** for Customers and Variants.
-   - Click **Sync Stock Qty** to pull closing stock quantities from Tally into the app.
-   - Click **Sync Payments** (or in **Overview**) to update `PAID` / `PARTIAL` status from Tally's `Bills Receivable`.
+If the application is live, designate one authorized billing operator. Check the environment label, company and open financial period with the accountant. Confirm the actual Tally voucher and party before retrying a timeout. Hold uncertain transactions and continue with drafts and verified reprints only. Keep all offline data, including work on older installs.
 
----
+Pause scheduled payment updates, manual **Sync Payments**, destructive imports, auto-matching and bulk pushes until reviewed. A missing bill or a successful connection message cannot prove payment or company identity. The existing buttons are still present. These precautions require operational confirmation.
 
-## 5. Deployment & Test Commands (For Technical Rollout)
-
-```powershell
-# 1. Apply all database migrations (001 through 011)
-supabase db push
-
-# 2. Run static analysis and all unit tests
-cd jay_polymers_app
-flutter pub get
-flutter analyze
-flutter test
-```
+Use the [isolated test company checklist](PHASE_0.md#tally-rehearsal) for rehearsals. Use the [developer setup](README.md#running-the-app) for builds. No production deployment or linked database push is part of Phase 0.

@@ -8,6 +8,7 @@ import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'dart:io';
+import '../config/app_config.dart';
 
 part 'local_database.g.dart';
 
@@ -104,7 +105,7 @@ class LocalDatabase {
 
   Future<void> init() async {
     final dbFolder = await getApplicationDocumentsDirectory();
-    final file = File(p.join(dbFolder.path, 'jay_polymers.db'));
+    final file = File(p.join(dbFolder.path, AppConfig.target.databaseName));
     db = AppDatabase(NativeDatabase(file));
   }
 }

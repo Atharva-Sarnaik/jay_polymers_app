@@ -1,20 +1,13 @@
-// ─────────────────────────────────────────────────────────────
-// app_config.dart — Supabase credentials & environment config
-// Replace SUPABASE_URL and SUPABASE_ANON_KEY with your project values.
-// ─────────────────────────────────────────────────────────────
+import 'build_target.dart';
+
 class AppConfig {
   AppConfig._();
 
-  // ── SUPABASE ─────────────────────────────────────────────
-  // Override at build time via:
-  //   --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...
-  static const String supabaseUrl = String.fromEnvironment(
-    'SUPABASE_URL',
-    defaultValue: 'https://rhyayyhodpsrzmqnlhvi.supabase.co',
-  );
-  static const String supabaseAnonKey = String.fromEnvironment(
-    'SUPABASE_ANON_KEY',
-    defaultValue: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJoeWF5eWhvZHBzcnptcW5saHZpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYwNzU4MjQsImV4cCI6MjEwMTY1MTgyNH0.dSTGFCon2IHkvX-0kjumI3z5Dp_DT9GAlNwKFYrXb8c',
+  static const target = BuildTarget(
+    environment: String.fromEnvironment('APP_ENV'),
+    url: String.fromEnvironment('SUPABASE_URL'),
+    clientKey: String.fromEnvironment('SUPABASE_ANON_KEY'),
+    testTallyUrl: String.fromEnvironment('TALLY_TEST_URL'),
   );
 
   // ── APP METADATA ─────────────────────────────────────────

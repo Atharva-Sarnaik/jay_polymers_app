@@ -6,7 +6,7 @@ A cross-platform (Windows Desktop & Android Mobile) B2B Order Management and Cat
 
 ## 🌟 Key Features & Role-Based Workflows
 
-The application implements strict role-based access control (RBAC) powered by Supabase Auth and GoRouter guards:
+The workflows below describe intended access. The [audit](AUDIT.md) tracks outstanding enforcement gaps.
 
 ### 1. 🛡️ Admin Suite
 - **Catalog Management**: Hierarchical navigation (`Brands` ➔ `Series` ➔ `Variants` / SKUs) with full CRUD support, technical specification attributes, packaging details, and HSN codes.
@@ -34,7 +34,7 @@ The application implements strict role-based access control (RBAC) powered by Su
 
 ## 🛠️ Architecture & Tech Stack
 
-- **Framework**: [Flutter](https://flutter.dev/) (SDK ^3.10+) & Dart
+- **Framework**: [Flutter](https://flutter.dev/) 3.50.4 & Dart 3.14.4
 - **State Management**: [Flutter Riverpod](https://pub.dev/packages/flutter_riverpod) (Notifier, FutureProvider, StreamProvider)
 - **Routing**: [GoRouter](https://pub.dev/packages/go_router) with reactive auth guards
 - **Backend & Database**: [Supabase](https://supabase.com/) (PostgreSQL, Row Level Security (RLS), Supabase Auth, Storage Buckets, Edge Functions)
@@ -76,7 +76,7 @@ POLYMERS APP/
 ├── scripts/                            # Data normalization & import utilities
 │   ├── compare_catalogs.py             # Script to compare and diff catalog versions
 │   ├── split_by_brands.py              # Script to categorize items by brand
-│   └── upload_catalog.js               # Node.js script for direct database upload
+│   └── upload_catalog.js               # Retired direct upload entry point
 └── supabase/                           # Backend database schemas and migrations
     ├── migrations/                     # SQL schema, RLS policies, and auth triggers
     └── functions/                      # Deno Edge Functions (generate-invoice, etc.)
@@ -84,101 +84,62 @@ POLYMERS APP/
 
 ---
 
-## 🚀 How to Run Locally
+## Running the app
 
-### 1. Prerequisites
-Ensure you have the following installed on your machine:
-- **Flutter SDK** (3.10 or newer)
-  - Verify with: `flutter doctor`
-- **Git**
-- **For Windows Desktop**:
-  - Visual Studio 2022 with **"Desktop development with C++"** workload installed.
-- **For Android Mobile**:
-  - Android Studio with Android SDK & Emulator (or a physical device with USB debugging enabled).
+Phase 0 is in progress. See the [evidence and open release checks](PHASE_0.md) before using any client records. The supported targets are Windows desktop and Android. Web is outside this release.
 
----
+Use Flutter **3.50.4 stable** with its Dart **3.14.4**, Git and the existing lockfile. Windows builds need Visual Studio 2022 with Desktop development with C++. Android uses JDK 17, SDK platform 36, build tools 36.0.0, platform tools, NDK 28.2.13676358 and a disposable emulator or test device. The Gradle wrapper selects Gradle 9.5.0. From the repository root run the following in PowerShell.
 
-### 2. Setup & Configuration
-
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/Atharva-Sarnaik/jay_polymers_app.git
-   cd jay_polymers_app
-   ```
-
-2. **Navigate into the Flutter project folder**:
-   ```bash
-   cd jay_polymers_app
-   ```
-
-3. **Install dependencies**:
-   ```bash
-   flutter pub get
-   ```
-
-4. **Verify Supabase Configuration**:
-   Open `lib/core/config/app_config.dart` and verify your Supabase URL and anon key:
-   ```dart
-   class AppConfig {
-     static const String supabaseUrl = 'https://<your-project>.supabase.co';
-     static const String supabaseAnonKey = '<your-anon-key>';
-   }
-   ```
-
----
-
-### 3. Running the App
-
-#### Running on Windows Desktop:
-```bash
-flutter run -d windows
+```powershell
+Set-Location jay_polymers_app
+flutter --version
+flutter doctor -v
+flutter pub get --enforce-lockfile
+flutter analyze --no-pub --no-fatal-infos
+flutter test --no-pub
+flutter test --no-pub --dart-define-from-file=config/test.example.json tool/phase0/isolated_test.dart
+dart ../scripts/phase0/check_targets.dart
 ```
 
-#### Running on Android:
-Connect an Android device or start an emulator, then run:
-```bash
+For the native signed-out startup test, run `flutter test --no-pub -d windows --dart-define-from-file=config/test.example.json integration_test/phase0_startup_test.dart` on Windows. Substitute the ID of a disposable Android emulator for `windows` to run the same test on Android. Set the local JDK location through `JAVA_HOME` or your IDE. See [Android package and signer checks](PHASE_0.md#android-evidence-required-for-release) before attempting an upgrade.
+
+### Select an isolated environment
+
+Copy the appropriate example once to an ignored JSON file. Supply only the corresponding **public** Supabase client key. Build definitions are visible in a distributed app. Never put a service role, database password, operator password or signing key here. Preserve any site-specific `SELLER_GSTIN` and `SELLER_ADDRESS` overrides when preparing a build.
+
+```powershell
+if (!(Test-Path config/local.json)) { Copy-Item config/local.example.json config/local.json }
+```
+
+Set `APP_ENV`, `SUPABASE_URL` and `SUPABASE_ANON_KEY` in the copy. Use an origin without a trailing slash. An empty or invalid configuration shows **Setup required** before connecting or opening offline work.
+
+| Target | Configuration |
+| --- | --- |
+| Local Windows | `local`, a standalone synthetic local Supabase instance at `http://127.0.0.1:54321` or `http://localhost:54321` |
+| Android emulator | Copy the local settings to `config/emulator.json` and set the URL to `http://10.0.2.2:54321` for the host's local instance |
+| Staging | Copy `config/staging.example.json` to `config/staging.json`. Use a separate synthetic project at `https://<20-character-project-ref>.supabase.co` and its own public key. Use staging for physical Android tests |
+| Production | Reserved for a reviewed build using `config/production.example.json` as a template. The previous project host is reserved in `BuildTarget`. Confirm it against the installed client before rollout |
+| Automated tests | `config/test.example.json` supplies dummy values to mocked tests. It cannot sign into a real backend |
+
+Nonproduction builds block Tally XML by default. The test exception and the required company isolation are covered in [Phase 0](PHASE_0.md#tally-rehearsal). Never point the test port at live books.
+
+### Launch and debug builds
+
+```powershell
+flutter run -d windows --no-pub --dart-define-from-file=config/local.json
+flutter build windows --debug --no-pub --dart-define-from-file=config/local.json
 flutter devices
-flutter run -d <device_id>
+flutter run -d <emulator-id> --no-pub --dart-define-from-file=config/emulator.json
+flutter build apk --debug --no-pub --dart-define-from-file=config/emulator.json
 ```
 
-#### Running on Chrome / Web (Development):
-```bash
-flutter run -d chrome
-```
+Replace the device placeholder with the ID from `flutter devices`. Use `config/staging.json` instead on a dedicated staging device. Keep client installs intact. The checked-in Android release configuration still uses debug signing. Release distribution is on hold.
 
----
+### Database and maintenance
 
-### 4. Building Executables
+Use an isolated project with all migrations 001–011 in order and independently configured Auth hooks, Storage and functions. The local [restore rehearsal](scripts/phase0/rehearse.py) uses synthetic fixtures and PostgreSQL stand-ins. It does not provision Supabase. This repository no longer ships a linked CLI project or a direct database uploader. Use the [read-only discrepancy query](scripts/sql/order_discrepancies.sql) for maintenance review.
 
-#### Windows (Debug / Release Executable):
-```bash
-# Debug build
-flutter build windows --debug
-
-# Release build (outputs to build\windows\x64\runner\Release\)
-flutter build windows --release
-```
-
-#### Android APK:
-```bash
-flutter build apk --release
-```
-
----
-
-## 🗄️ Database Setup (Supabase)
-
-If setting up a fresh Supabase project:
-1. Run the migration scripts in sequential order from `supabase/migrations/` using the Supabase SQL Editor:
-   - `001_initial_schema.sql` (Creates tables: `brands`, `series`, `variants`, `customers`, `orders`, `order_line_items`, `profiles`)
-   - `002_rls_policies.sql` (Applies role-based Row Level Security policies)
-   - `003_auth_triggers.sql` (Sets up auth profile hooks and triggers)
-   - `004_storage_buckets.sql` (Configures storage buckets for logos, chits, and invoices)
-2. Deploy Supabase Edge Functions:
-   ```bash
-   supabase functions deploy generate-invoice
-   supabase functions deploy generate-chit
-   ```
+Legacy Dart catalog scripts are restricted to a disposable local instance at `http://127.0.0.1:54321`. They read process variables `APP_ENV=local`, `SUPABASE_URL` and `SUPABASE_ANON_KEY`. Writers additionally require `JP_LOCAL_ADMIN_EMAIL` and `JP_LOCAL_ADMIN_PASSWORD` for a synthetic operator. Never provide credentials on the command line. Keep catalog imports paused on client projects.
 
 ---
 

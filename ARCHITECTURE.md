@@ -217,8 +217,8 @@ The application adopts a unified design system inspired by **Stitch MCP design t
 
 ### Responsive Engine (`800px Breakpoint`)
 Rather than maintaining separate desktop and mobile apps, every role shell (`admin_shell.dart`, `rep_shell.dart`, etc.) checks `MediaQuery.of(context).size.width`:
-- **Desktop (Width ≥ 800px)**: Persistent 240px navigation rail ([`AppSidebar`](file:///c:/Users/Atharva%20Sarnaik/Desktop/POLYMERS%20APP/jay_polymers_app/lib/shared/widgets/app_sidebar.dart)), multi-column grid layouts, comfortable desktop density.
-- **Mobile (Width < 800px)**: Bottom Navigation Bar, top sync indicator, single-column touch lists, and [`AppQtyStepper`](file:///c:/Users/Atharva%20Sarnaik/Desktop/POLYMERS%20APP/jay_polymers_app/lib/shared/widgets/app_buttons.dart) controls.
+- **Desktop (Width ≥ 800px)**: Persistent 240px navigation rail ([`AppSidebar`](jay_polymers_app/lib/shared/widgets/app_sidebar.dart)), multi-column grid layouts, comfortable desktop density.
+- **Mobile (Width < 800px)**: Bottom Navigation Bar, top sync indicator, single-column touch lists, and [`AppQtyStepper`](jay_polymers_app/lib/shared/widgets/app_buttons.dart) controls.
 
 ---
 
@@ -306,7 +306,7 @@ To support sales reps in rural hardware markets with unreliable internet:
 1. **Local Drift Database**: Defines `LocalBrands`, `LocalSeries`, `LocalVariants`, `LocalOrders`, and `LocalOrderLineItems`.
 2. **Offline Draft Creation**: When `ref.read(isOnlineProvider)` is `false`, order submission assigns a local UUID (`local_draft_id`), saves items to SQLite with `pendingSync = true`, and informs the user.
 3. **Sync Service (`sync_service.dart`)**: Listens to connectivity changes. Upon regaining network connectivity, it iterates pending drafts, submits them to Supabase, replaces local IDs with remote IDs, and clears `pendingSync`.
-4. **Top Bar Indicator ([`SyncIndicator`](file:///c:/Users/Atharva%20Sarnaik/Desktop/POLYMERS%20APP/jay_polymers_app/lib/shared/widgets/sync_indicator.dart))**: Visually confirms whether the app is currently `Online` (green pill) or `Offline` (gray pill).
+4. **Top Bar Indicator ([`SyncIndicator`](jay_polymers_app/lib/shared/widgets/sync_indicator.dart))**: Visually confirms whether the app is currently `Online` (green pill) or `Offline` (gray pill).
 
 ---
 
@@ -338,7 +338,7 @@ c:\Users\Atharva Sarnaik\Desktop\POLYMERS APP\
 ├── scripts/                         # Operational data scripts
 │   ├── compare_catalogs.py          # Diff checking between catalog versions
 │   ├── split_by_brands.py           # Catalog splitting and fuzzy brand normalizer
-│   └── upload_catalog.js            # Node script for direct catalog batch insertion
+│   └── upload_catalog.js            # Retired direct upload entry point
 ├── supabase/                        # Backend assets
 │   ├── migrations/                  # 001_schema, 002_rls, 003_auth, 004_storage
 │   └── functions/                   # Deno Edge Functions (generate-invoice, generate-chit)
@@ -369,50 +369,9 @@ c:\Users\Atharva Sarnaik\Desktop\POLYMERS APP\
 
 ---
 
-## 12. Developer Environment & Local Run Guide
+## 12. Developer environment
 
-### 1. Requirements
-- **Flutter SDK**: `^3.10.0` or higher
-- **Dart SDK**: `^3.0.0`
-- **For Windows**: Visual Studio 2022 Community with **Desktop development with C++**
-- **For Android**: Android Studio, Android SDK 33+, JDK 17
-
-### 2. Setup Steps
-```bash
-# 1. Clone repository
-git clone https://github.com/Atharva-Sarnaik/jay_polymers_app.git
-cd jay_polymers_app/jay_polymers_app
-
-# 2. Install Flutter packages
-flutter pub get
-
-# 3. Verify toolchain
-flutter doctor
-```
-
-### 3. Running Locally
-```bash
-# Run on Windows Desktop
-flutter run -d windows
-
-# Run on Android Device / Emulator
-flutter run -d <device_id>
-
-# Run in Chrome (Web)
-flutter run -d chrome
-```
-
-### 4. Compiling Builds
-```bash
-# Windows Debug Executable
-flutter build windows --debug
-
-# Windows Production Release
-flutter build windows --release
-
-# Android Production APK
-flutter build apk --release
-```
+Follow the [pinned setup](README.md#running-the-app) and [Phase 0 release checks](PHASE_0.md). The app validates the environment before session recovery, Drift initialization and sync. Local and staging data use different file and preference names. The protected production project keeps the original names for upgrade compatibility. Tally XML is blocked in nonproduction unless explicitly enabled on the isolated test port.
 
 ---
 

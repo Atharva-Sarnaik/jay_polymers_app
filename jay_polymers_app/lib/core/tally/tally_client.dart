@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:xml/xml.dart';
+import '../config/app_config.dart';
 import '../../shared/models/models.dart';
 
 class TallyConnectionResult {
@@ -125,6 +126,9 @@ class TallyClient {
     final uri = Uri.tryParse(host.trim());
     if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
       throw Exception('Invalid Tally host URL: $host');
+    }
+    if (!AppConfig.target.allowsTally(uri)) {
+      throw StateError('Tally connection blocked for this build. Check the environment and test host.');
     }
     final response = await http
         .post(

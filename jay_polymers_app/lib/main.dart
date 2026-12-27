@@ -12,18 +12,35 @@ import 'core/db/local_database.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize Supabase
+  // Stop before session recovery, offline storage or automatic sync.
+  final error = AppConfig.target.error;
+  if (error != null) {
+    runApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Setup required\n$error',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+
   await Supabase.initialize(
-    url: AppConfig.supabaseUrl,
-    publishableKey: AppConfig.supabaseAnonKey,
+    url: AppConfig.target.url,
+    publishableKey: AppConfig.target.clientKey,
   );
 
   // Initialize local Drift database
   await LocalDatabase.instance.init();
 
-  runApp(
-    const ProviderScope(
-      child: JayPolymersApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: JayPolymersApp()));
 }

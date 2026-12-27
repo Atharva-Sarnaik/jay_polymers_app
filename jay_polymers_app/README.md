@@ -6,34 +6,9 @@ For full project documentation, database setup, and architecture details, refer 
 
 ---
 
-## 🚀 Quick Start
+## Quick start
 
-### 1. Install Dependencies
-```bash
-flutter pub get
-```
-
-### 2. Run on Windows Desktop
-```bash
-flutter run -d windows
-```
-
-### 3. Run on Android Mobile
-```bash
-flutter run -d <device_id>
-```
-
-### 4. Build Windows Executable
-```bash
-flutter build windows --debug
-```
-
-### 5. Build Android APK
-```bash
-flutter build apk --release
-```
-
----
+Use Flutter 3.50.4 and Dart 3.14.4. Follow [the environment setup and locked build commands](../README.md#running-the-app) for Windows and Android. An explicit build configuration is required. Review [Phase 0](../PHASE_0.md) before any integration test.
 
 ## 🛠️ Key Directories
 

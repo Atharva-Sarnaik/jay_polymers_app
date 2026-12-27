@@ -1,10 +1,7 @@
 // fix_mrp_only.dart — Updates MRPs using old CSV naming convention with correct catalog prices
-// Run: dart run fix_mrp_only.dart admin@test.com password123
 import 'dart:io';
 import 'package:supabase/supabase.dart';
-
-final supabaseUrl = Platform.environment['SUPABASE_URL'] ?? (throw StateError('Missing SUPABASE_URL env var'));
-final supabaseKey = Platform.environment['SUPABASE_ANON_KEY'] ?? (throw StateError('Missing SUPABASE_ANON_KEY env var'));
+import 'local_target.dart';
 
 // ── CORRECTED MRPs from catalog (series → variant → correct MRP) ──────────
 // Format: 'SeriesName|Variant Name (size)' → correctMRP
@@ -358,15 +355,13 @@ const correctMrps = <String, double>{
 };
 
 void main(List<String> args) async {
-  if (args.length < 2) {
-    print('Usage: dart run fix_mrp_only.dart <admin_email> <admin_password>');
-    exit(1);
-  }
-
+  final operator = localOperator(args);
   final supabase = SupabaseClient(supabaseUrl, supabaseKey);
-
   try {
-    await supabase.auth.signInWithPassword(email: args[0], password: args[1]);
+    await supabase.auth.signInWithPassword(
+      email: operator.email,
+      password: operator.password,
+    );
     print('Login successful!');
 
     // Get Vectus brand
@@ -437,10 +432,10 @@ void main(List<String> args) async {
     print('   Already correct : $alreadyCorrect');
     print('   Not found       : $notFound');
     print('══════════════════════════════════════════════════');
-  } catch (e, st) {
-    print('Error: $e\n$st');
+  } catch (error) {
+    stderr.writeln('Local catalog operation failed (${error.runtimeType}).');
+    exitCode = 1;
   } finally {
-    supabase.dispose();
-    exit(0);
+    await supabase.dispose();
   }
 }

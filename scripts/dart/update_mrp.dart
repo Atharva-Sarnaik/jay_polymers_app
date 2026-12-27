@@ -1,30 +1,20 @@
 // update_mrp.dart — Updates MRP of existing Vectus variants from catalog CSV
-// Run: dart run update_mrp.dart <admin_email> <admin_password>
 import 'dart:io';
 import 'package:supabase/supabase.dart';
-
-final supabaseUrl = Platform.environment['SUPABASE_URL'] ?? (throw StateError('Missing SUPABASE_URL env var'));
-final supabaseKey = Platform.environment['SUPABASE_ANON_KEY'] ?? (throw StateError('Missing SUPABASE_ANON_KEY env var'));
+import 'local_target.dart';
 
 void main(List<String> args) async {
-  if (args.length < 2) {
-    print('Usage: dart run update_mrp.dart <admin_email> <admin_password>');
-    exit(1);
-  }
-
-  final email = args[0];
-  final password = args[1];
-
-  print('Connecting to Supabase...');
+  final operator = localOperator(args);
   final supabase = SupabaseClient(supabaseUrl, supabaseKey);
-
   try {
-    print('Logging in as Admin ($email)...');
-    await supabase.auth.signInWithPassword(email: email, password: password);
+    await supabase.auth.signInWithPassword(
+      email: operator.email,
+      password: operator.password,
+    );
     print('Login successful!');
 
     // Read the catalog CSV
-    final file = File('vectus_catalog.csv');
+    final file = File.fromUri(Platform.script.resolve('../../data/vectus_catalog.csv'));
     if (!await file.exists()) {
       print('CSV not found at ${file.path}');
       exit(1);
@@ -143,10 +133,10 @@ void main(List<String> args) async {
       }
     }
     print('══════════════════════════════════════════');
-  } catch (e, st) {
-    print('Error: $e\n$st');
+  } catch (error) {
+    stderr.writeln('Local catalog operation failed (${error.runtimeType}).');
+    exitCode = 1;
   } finally {
-    supabase.dispose();
-    exit(0);
+    await supabase.dispose();
   }
 }
