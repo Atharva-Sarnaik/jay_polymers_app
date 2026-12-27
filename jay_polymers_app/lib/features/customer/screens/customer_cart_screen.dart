@@ -7,13 +7,13 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/auth/auth_provider.dart';
 import '../../../core/config/app_settings_provider.dart';
 import '../../../core/config/credit_limit_helper.dart';
 import '../../../core/db/offline_repository.dart';
 import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/order_submission_service.dart';
-import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
@@ -22,6 +22,40 @@ import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/cart_item_card.dart';
 import '../../rep/providers/cart_provider.dart';
 import '../providers/customer_provider.dart';
+
+/// Injectable online order submission function (allows controlled Completer tests).
+final customerOnlineSubmitProvider = Provider<
+    Future<void> Function({
+      required String customerId,
+      required String localDraftId,
+      required List<OrderLinePayload> items,
+    })>((ref) {
+  return ({required customerId, required localDraftId, required items}) =>
+      OrderSubmissionService.submitAtomic(
+        customerId: customerId,
+        localDraftId: localDraftId,
+        items: items,
+      );
+});
+
+/// Injectable offline order save function (allows controlled Completer tests).
+final customerOfflineSaveProvider = Provider<
+    Future<void> Function({
+      required String localId,
+      required String customerId,
+      required String customerName,
+      required List<CartItem> items,
+      required String ownerUserId,
+    })>((ref) {
+  return ({required localId, required customerId, required customerName, required items, required ownerUserId}) =>
+      OfflineRepository.saveOfflineOrder(
+        localId: localId,
+        customerId: customerId,
+        customerName: customerName,
+        items: items,
+        ownerUserId: ownerUserId,
+      );
+});
 
 class CustomerCartScreen extends ConsumerStatefulWidget {
   const CustomerCartScreen({super.key});
@@ -42,7 +76,7 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
     final customer = ref.read(currentCustomerProvider).value;
     if (customer == null) return;
 
-    final userId = supabase.auth.currentUser?.id;
+    final userId = ref.read(authProvider).user?.id;
     if (userId == null) return;
 
     final settingsState = ref.read(appSettingsProvider);
@@ -70,14 +104,23 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
       return;
     }
 
+    final submittedUserId = userId;
+    final submittedDealerId = customer.id;
+    final localDraftId = _uuid.v4();
+    // Capture stable application-level dependencies and frozen basket/line provenance
+    // BEFORE any async boundary so cleanup succeeds safely across edits, disposal, or switches.
+    final cartNotifier = ref.read(cartProvider.notifier);
+    final checkoutSnapshot = cartNotifier.captureCheckoutSnapshot(operationId: localDraftId);
+    final submittedItems = List<CartItem>.from(cart);
+    final onlineSubmit = ref.read(customerOnlineSubmitProvider);
+    final offlineSave = ref.read(customerOfflineSaveProvider);
+    final isOnline = ref.read(isOnlineProvider);
+
     setState(() => _submitting = true);
 
     try {
-      final isOnline = ref.read(isOnlineProvider);
-      final localDraftId = _uuid.v4();
-
       if (isOnline) {
-        final cartTotal = ref.read(cartProvider.notifier).totalAfterDiscount;
+        final cartTotal = cartNotifier.totalAfterDiscount;
         final creditError = await CreditLimitHelper.checkLimit(
           customer: customer,
           cartTotal: cartTotal,
@@ -87,32 +130,36 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
           throw Exception(creditError);
         }
 
-        await OrderSubmissionService.submitAtomic(
-          customerId: customer.id,
+        await onlineSubmit(
+          customerId: submittedDealerId,
           localDraftId: localDraftId,
-          items: cart
+          items: submittedItems
               .map((ci) => OrderLinePayload(variantId: ci.variant.id, qty: ci.qty))
               .toList(),
         );
       } else {
-        await OfflineRepository.saveOfflineOrder(
+        await offlineSave(
           localId: localDraftId,
-          customerId: customer.id,
+          customerId: submittedDealerId,
           customerName: customer.name,
-          items: cart,
-          ownerUserId: userId,
+          items: submittedItems,
+          ownerUserId: submittedUserId,
         );
       }
 
-      ref.read(cartProvider.notifier).clear();
+      await cartNotifier.clearSubmittedBasketFromSnapshot(checkoutSnapshot);
       if (mounted) {
+        final stillSameScope = ref.read(authProvider).user?.id == submittedUserId &&
+            ref.read(currentCustomerProvider).valueOrNull?.id == submittedDealerId;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(isOnline ? 'Order submitted successfully!' : 'Order saved offline. Will sync when online.'),
             backgroundColor: AppTheme.successGreen,
           ),
         );
-        context.go(AppRoutes.customerOrders);
+        if (stillSameScope) {
+          context.go(AppRoutes.customerOrders);
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -129,6 +176,7 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
   Widget build(BuildContext context) {
     final cart = ref.watch(cartProvider);
     final cartNotifier = ref.watch(cartProvider.notifier);
+    final recoveryError = ref.watch(lastCartRecoveryErrorProvider);
     final settingsAsync = ref.watch(appSettingsProvider);
     final settingsReady = settingsAsync is AsyncData<AppSettings> && settingsAsync.value.id.isNotEmpty;
     final totalMrp = cartNotifier.totalMrp;
@@ -180,6 +228,14 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
             style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
           ),
           const SizedBox(height: 14),
+          if (recoveryError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                recoveryError,
+                style: const TextStyle(color: AppTheme.warningOrange, fontSize: 12, fontWeight: FontWeight.w500),
+              ),
+            ),
           if (settingsAsync.hasError)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),

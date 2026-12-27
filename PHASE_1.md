@@ -25,6 +25,7 @@
 - `supabase/migrations/017_phase1_review_fixes.sql` (new additive migration for independent review corrections)
 - `supabase/migrations/018_phase1_second_review_fixes.sql` (new additive migration for second independent review corrections)
 - `supabase/migrations/019_phase1_final_corrections.sql` (new additive migration for targeted final corrections)
+- `supabase/migrations/020_remaining_phase1_safeguards.sql` (new additive migration closing `P1-C1`–`P1-C4`: standalone order-discount line totals, full line-item `issuance_snapshot`, mandatory `attempt_id` + `finalize_legacy_tally_invoice_pdf`, and `update_order_payment_status_manual` + strict `guard_protected_order_fields`)
 
 ### CI & Configuration
 - `.github/workflows/ci.yml`

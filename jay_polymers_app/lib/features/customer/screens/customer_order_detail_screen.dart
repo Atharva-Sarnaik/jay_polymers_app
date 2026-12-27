@@ -17,14 +17,19 @@ import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../rep/providers/cart_provider.dart';
+import '../providers/customer_provider.dart';
 
 final customerOrderDetailProvider = FutureProvider.autoDispose.family<Order?, String>((ref, orderId) async {
+  final customer = await ref.watch(currentCustomerProvider.future);
+  if (customer == null) return null;
+
   final data = await supabase
       .from('orders')
       .select('*, order_line_items(*, variants(*))')
       .eq('id', orderId)
+      .eq('customer_id', customer.id)
       .maybeSingle();
-      
+
   if (data == null) return null;
   return Order.fromJson(data);
 });
@@ -236,6 +241,7 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                       icon: Icons.replay_rounded,
                       width: double.infinity,
                       onPressed: () async {
+                        final expectedDealerId = order.customerId;
                         final variantIds = order.lineItems.map((i) => i.variantId).toList();
                         if (variantIds.isEmpty) return;
                         try {
@@ -244,6 +250,12 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                               .select()
                               .inFilter('id', variantIds)
                               .eq('is_active', true);
+
+                          // Revalidate selected dealer identity before modifying cart
+                          final activeDealer = ref.read(currentCustomerProvider).valueOrNull;
+                          if (activeDealer == null || activeDealer.id != expectedDealerId) {
+                            throw StateError('Active dealer changed during reorder; cancelled to protect cart isolation.');
+                          }
 
                           final variantMap = {
                             for (final row in (variantsData as List))

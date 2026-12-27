@@ -39,6 +39,7 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
   bool _customerShowDiscounts = true;
 
   bool _initialized = false;
+  int? _loadedVersion;
   bool _saving = false;
 
   @override
@@ -68,8 +69,8 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
     _emailCtrl.text = s.sellerEmail;
     _prefixCtrl.text = s.invoicePrefix;
     _termsCtrl.text = s.invoiceTerms;
-    _defaultGstCtrl.text = s.defaultGstRatePct.toStringAsFixed(0);
-    _maxAcctDiscCtrl.text = s.maxAccountantDiscountPct.toStringAsFixed(0);
+    _defaultGstCtrl.text = s.defaultGstRatePct.toStringAsFixed(2);
+    _maxAcctDiscCtrl.text = s.maxAccountantDiscountPct.toStringAsFixed(2);
     _roundOffEnabled = s.roundOffEnabled;
     _allowDiscountStacking = s.allowDiscountStacking;
     _enforcePkgMultiples = s.enforcePkgMultiples;
@@ -78,6 +79,7 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
     _autoApproveCustomers = s.autoApproveCustomers;
     _customerSelfOrderEnabled = s.customerSelfOrderEnabled;
     _customerShowDiscounts = s.customerShowDiscounts;
+    _loadedVersion = s.settingsVersion;
     _initialized = true;
   }
 
@@ -86,6 +88,28 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Settings row not found. Run migration 010_app_settings.sql first.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+      return;
+    }
+
+    final parsedGst = double.tryParse(_defaultGstCtrl.text.trim());
+    if (parsedGst == null || !parsedGst.isFinite || parsedGst < 0 || parsedGst > 28) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Default GST rate must be a valid decimal between 0 and 28.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+      return;
+    }
+
+    final parsedMaxDisc = double.tryParse(_maxAcctDiscCtrl.text.trim());
+    if (parsedMaxDisc == null || !parsedMaxDisc.isFinite || parsedMaxDisc < 0 || parsedMaxDisc > 100) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Max Accountant Discount must be a valid decimal between 0 and 100.'),
           backgroundColor: AppTheme.errorRed,
         ),
       );
@@ -103,10 +127,9 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
         sellerEmail: _emailCtrl.text.trim(),
         invoicePrefix: _prefixCtrl.text.trim().isEmpty ? 'JP' : _prefixCtrl.text.trim().toUpperCase(),
         invoiceTerms: _termsCtrl.text.trim(),
-        defaultGstRatePct: double.tryParse(_defaultGstCtrl.text.trim()) ?? 18.0,
+        defaultGstRatePct: double.parse(parsedGst.toStringAsFixed(2)),
         roundOffEnabled: _roundOffEnabled,
-        maxAccountantDiscountPct:
-            (double.tryParse(_maxAcctDiscCtrl.text.trim()) ?? 100.0).clamp(0.0, 100.0),
+        maxAccountantDiscountPct: double.parse(parsedMaxDisc.toStringAsFixed(2)),
         allowDiscountStacking: _allowDiscountStacking,
         enforcePkgMultiples: _enforcePkgMultiples,
         requireChitBeforeInvoice: _requireChitBeforeInvoice,
@@ -114,13 +137,15 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
         autoApproveCustomers: _autoApproveCustomers,
         customerSelfOrderEnabled: _customerSelfOrderEnabled,
         customerShowDiscounts: _customerShowDiscounts,
+        settingsVersion: existing.settingsVersion,
       );
 
-      await supabase
-          .from('app_settings')
-          .update(updated.toUpdateJson(updatedBy: supabase.auth.currentUser?.id))
-          .eq('id', existing.id);
+      await supabase.rpc('update_app_settings_cas', params: {
+        'p_expected_version': _loadedVersion ?? existing.settingsVersion,
+        'p_payload': updated.toUpdateJson(updatedBy: supabase.auth.currentUser?.id),
+      });
 
+      setState(() => _initialized = false);
       ref.invalidate(appSettingsProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -132,8 +157,27 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
       }
     } catch (e) {
       if (mounted) {
+        final msg = e.toString();
+        final isStale = msg.contains('Stale') || msg.contains('version');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving settings: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(
+            content: Text(
+              isStale
+                  ? 'Another administrator updated business settings. Your unsaved edits are preserved—tap Reload to fetch latest.'
+                  : 'Error saving settings: $e',
+            ),
+            backgroundColor: AppTheme.errorRed,
+            action: isStale
+                ? SnackBarAction(
+                    label: 'Reload',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      setState(() => _initialized = false);
+                      ref.invalidate(appSettingsProvider);
+                    },
+                  )
+                : null,
+          ),
         );
       }
     } finally {

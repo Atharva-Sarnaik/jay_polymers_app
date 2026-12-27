@@ -16,15 +16,15 @@ import '../../../core/router/app_router.dart';
 import 'package:go_router/go_router.dart';
 
 final myOrdersProvider = FutureProvider.autoDispose<List<Order>>((ref) async {
-  final userId = supabase.auth.currentUser?.id;
+  final auth = ref.watch(authProvider);
+  final userId = auth.user?.id;
   if (userId == null) return [];
 
-  final role = ref.read(roleProvider);
-  final isCustomer = role == AppRole.customer;
+  final isCustomer = auth.role == AppRole.customer;
 
   String? customerId;
   if (isCustomer) {
-    final customer = await ref.read(currentCustomerProvider.future);
+    final customer = await ref.watch(currentCustomerProvider.future);
     customerId = customer?.id;
     if (customerId == null) return [];
   }

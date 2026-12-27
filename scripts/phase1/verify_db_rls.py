@@ -254,6 +254,7 @@ def main():
             assert 'Forbidden' in forged_err, forged_err
 
             # 10. Step 4: Offline draft deduplication checks owner, customer & line items
+            sql("INSERT INTO employee_customer_assignments (employee_id, customer_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000004') ON CONFLICT DO NOTHING;")
             dedup_ok = as_user_commit(
                 '00000000-0000-0000-0000-000000000003', 'employee',
                 "SELECT (submit_order_atomic('00000000-0000-0000-0000-000000000004', '[{\"variant_id\":\"30000000-0000-0000-0000-000000000001\",\"qty\":2}]'::jsonb, 'draft-phase1-1'))->>'deduplicated';"
@@ -361,7 +362,7 @@ def main():
                 '00000000-0000-0000-0000-000000000002', 'accountant',
                 f"SELECT finalize_tally_invoice('00000000-0000-0000-0000-000000000101', 'invoices/40000000-0000-0000-0000-000000000001_tally.pdf', '[{{\"id\":\"50000000-0000-0000-0000-000000000101\",\"effective_unit_price\":100,\"line_total\":100}}]'::jsonb, '{attempt_id}');"
             )
-            assert 'Invalid invoice PDF path' in sub_err, sub_err
+            assert 'does not match order' in sub_err or 'Invalid invoice PDF path' in sub_err, sub_err
 
             valid_pdf = f"invoices/00000000-0000-0000-0000-000000000101_tally_{attempt_id}_1.pdf"
             sql(f"INSERT INTO storage.objects(id, bucket_id, name) VALUES (uuid_generate_v4(), 'invoices', '{valid_pdf}');")
@@ -378,7 +379,7 @@ def main():
             )
             assert sql("SELECT status || ':' || invoice_pdf_url FROM orders WHERE id = '00000000-0000-0000-0000-000000000101';") == f'INVOICED:{valid_pdf}'
 
-            # SENT_TO_CUSTOMER PDF recovery preserves SENT_TO_CUSTOMER status
+            # SENT_TO_CUSTOMER legacy order (no attempt_id): finalize_tally_invoice rejects omitted attempt_id; finalize_legacy_tally_invoice_pdf succeeds and preserves SENT_TO_CUSTOMER
             sql("""
                 INSERT INTO orders (id, customer_id, status, tally_sync_status, tally_voucher_number, tally_voucher_guid)
                 VALUES ('00000000-0000-0000-0000-000000000103', '00000000-0000-0000-0000-000000000004', 'SENT_TO_CUSTOMER', 'POSTED', 'VCH-103', 'GUID-103');
@@ -386,22 +387,41 @@ def main():
                 VALUES ('50000000-0000-0000-0000-000000000103', '00000000-0000-0000-0000-000000000103', '30000000-0000-0000-0000-000000000001', 1, 100, 0);
                 INSERT INTO storage.objects(id, bucket_id, name) VALUES (uuid_generate_v4(), 'invoices', 'invoices/00000000-0000-0000-0000-000000000103_tally_1.pdf');
             """)
-            as_user_commit(
+            legacy_reject = as_user_expect_error(
                 '00000000-0000-0000-0000-000000000002', 'accountant',
                 "SELECT finalize_tally_invoice('00000000-0000-0000-0000-000000000103', 'invoices/00000000-0000-0000-0000-000000000103_tally_1.pdf', '[{\"id\":\"50000000-0000-0000-0000-000000000103\",\"effective_unit_price\":100,\"line_total\":100}]'::jsonb);"
             )
+            assert ('supervised legacy recovery' in legacy_reject or 'Order issuance mode mismatch' in legacy_reject), legacy_reject
+
+            as_user_commit(
+                '00000000-0000-0000-0000-000000000002', 'accountant',
+                "SELECT finalize_legacy_tally_invoice_pdf('00000000-0000-0000-0000-000000000103', 'invoices/00000000-0000-0000-0000-000000000103_tally_1.pdf', '[{\"id\":\"50000000-0000-0000-0000-000000000103\",\"effective_unit_price\":100,\"line_total\":100}]'::jsonb);"
+            )
             assert sql("SELECT status::TEXT FROM orders WHERE id = '00000000-0000-0000-0000-000000000103';") == 'SENT_TO_CUSTOMER'
 
+            # P1-C4: Direct UPDATE orders SET payment_status fails even for admin; update_order_payment_status_manual succeeds
+            direct_pay_err = as_user_expect_error(
+                '00000000-0000-0000-0000-000000000001', 'admin',
+                "UPDATE orders SET payment_status = 'PAID' WHERE id = '00000000-0000-0000-0000-000000000103';"
+            )
+            assert 'authorized operations' in direct_pay_err, direct_pay_err
+            as_user_commit(
+                '00000000-0000-0000-0000-000000000002', 'accountant',
+                "SELECT update_order_payment_status_manual('00000000-0000-0000-0000-000000000103', 'PAID');"
+            )
+            assert sql("SELECT payment_status FROM orders WHERE id = '00000000-0000-0000-0000-000000000103';") == 'PAID'
+
             # Explicit issuer mode: accountant cannot authorize STANDALONE; admin can; authenticated cannot call standalone RPCs directly
+            pre_st_ver = sql("SELECT config_version FROM tally_config LIMIT 1;")
             acct_standalone_err = as_user_expect_error(
                 '00000000-0000-0000-0000-000000000002', 'accountant',
-                "SELECT set_tally_issuer_mode('STANDALONE');"
+                f"SELECT set_tally_issuer_mode('STANDALONE', {pre_st_ver});"
             )
             assert 'only administrators' in acct_standalone_err, acct_standalone_err
 
             as_user_commit(
                 '00000000-0000-0000-0000-000000000001', 'admin',
-                "SELECT set_tally_issuer_mode('STANDALONE');"
+                f"SELECT set_tally_issuer_mode('STANDALONE', {pre_st_ver});"
             )
             sql("""
                 INSERT INTO orders (id, customer_id, status, tally_sync_status)

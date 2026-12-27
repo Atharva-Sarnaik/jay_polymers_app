@@ -25,6 +25,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _inviteTokenCtrl = TextEditingController();
 
   static const AppRole _selectedRole = AppRole.customer;
   bool _loading = false;
@@ -36,6 +37,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _passwordCtrl.dispose();
+    _inviteTokenCtrl.dispose();
     super.dispose();
   }
 
@@ -46,13 +48,20 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     });
 
     try {
-      if (_emailCtrl.text.trim().isEmpty) {
+      final trimmedName = _nameCtrl.text.trim();
+      if (trimmedName.isEmpty) {
+        setState(() => _error = 'Please enter your business or dealer name');
+        return;
+      }
+
+      final trimmedEmail = _emailCtrl.text.trim();
+      if (trimmedEmail.isEmpty) {
         setState(() => _error = 'Please enter your email address');
         return;
       }
 
-      final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-      if (!emailRegex.hasMatch(_emailCtrl.text.trim())) {
+      final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
+      if (!emailRegex.hasMatch(trimmedEmail)) {
         setState(() => _error = 'Please enter a valid email address');
         return;
       }
@@ -63,6 +72,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       }
 
       final roleStr = _selectedRole.name;
+      final inviteToken = _inviteTokenCtrl.text.trim();
 
       final res = await supabase.auth.signUp(
         email: _emailCtrl.text.trim(),
@@ -71,11 +81,24 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           'app_role': roleStr,
           'full_name': _nameCtrl.text.trim(),
           'phone': _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+          if (inviteToken.isNotEmpty) 'skip_auto_customer': true,
         },
       );
 
       if (res.user == null) {
         throw Exception('Sign up failed. Please try again.');
+      }
+
+      if (res.session != null) {
+        if (inviteToken.isNotEmpty) {
+          await supabase.rpc('accept_invitation_by_token', params: {'p_token': inviteToken});
+          await ref.read(authProvider.notifier).refreshSession();
+        } else {
+          await supabase.rpc('register_customer_account', params: {
+            'p_business_name': _nameCtrl.text.trim(),
+            'p_phone': _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+          });
+        }
       }
 
       if (res.session == null) {
@@ -224,6 +247,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                     decoration: const InputDecoration(
                       labelText: 'Password *',
                       prefixIcon: Icon(Icons.lock_outline_rounded, size: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  TextField(
+                    controller: _inviteTokenCtrl,
+                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                    decoration: const InputDecoration(
+                      labelText: 'Invitation Token (Optional — for existing dealer/staff invite)',
+                      prefixIcon: Icon(Icons.vpn_key_outlined, size: 18),
                     ),
                   ),
                   const SizedBox(height: 20),

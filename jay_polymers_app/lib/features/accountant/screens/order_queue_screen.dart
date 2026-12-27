@@ -26,13 +26,23 @@ final customerNameProvider = FutureProvider.autoDispose.family<String, String>((
 
 final repNameProvider = FutureProvider.autoDispose.family<String, String?>((ref, String? employeeId) async {
   if (employeeId == null) return 'Customer Direct';
-  try {
-    final data = await supabase.from('profiles').select('full_name, id, role').eq('id', employeeId).maybeSingle();
-    if (data == null) return 'Sales Rep';
-    return data['full_name'] as String? ?? 'Sales Rep';
-  } catch (e) {
-    return 'Sales Rep';
-  }
+  final res = await supabase.rpc('get_authorized_rep_names', params: {
+    'p_rep_ids': [employeeId],
+  });
+  final list = res as List<dynamic>;
+  if (list.isEmpty) return 'Unknown Representative';
+  final row = list.first as Map<String, dynamic>;
+  return (row['full_name'] as String?) ?? 'Unknown Representative';
+});
+
+final pendingApprovalCountsProvider = FutureProvider.autoDispose<Map<String, int>>((ref) async {
+  final res = await supabase.rpc('get_pending_approval_counts');
+  final map = Map<String, dynamic>.from(res as Map);
+  return {
+    'pending_customers': (map['pending_customers'] as num?)?.toInt() ?? 0,
+    'pending_staff': (map['pending_staff'] as num?)?.toInt() ?? 0,
+    'total_pending': (map['total_pending'] as num?)?.toInt() ?? 0,
+  };
 });
 
 final orderQueueFilterProvider = StateProvider<String>((ref) => 'All');
@@ -82,7 +92,7 @@ class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
 
   Future<List<Order>> _fetchPage(String filter, int offset) async {
     final status = _statusForFilter(filter);
-    var filterQuery = supabase.from('orders').select('*, customers(name), profiles(full_name)');
+    var filterQuery = supabase.from('orders').select('*, customers(name)');
     final filtered = status != null
         ? filterQuery.eq('status', status)
         : filterQuery.neq('status', 'DRAFT');
@@ -90,7 +100,36 @@ class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
     final data = await filtered
         .order('created_at', ascending: false)
         .range(offset, offset + pageSize - 1);
-    return (data as List).map((j) => Order.fromJson(j as Map<String, dynamic>)).toList();
+    final rows = (data as List).cast<Map<String, dynamic>>();
+    final repIds = rows
+        .map((r) => r['employee_id'] as String?)
+        .whereType<String>()
+        .toSet()
+        .toList();
+
+    final repNamesById = <String, String>{};
+    if (repIds.isNotEmpty) {
+      final repRes = await supabase.rpc('get_authorized_rep_names', params: {
+        'p_rep_ids': repIds,
+      });
+      for (final raw in (repRes as List)) {
+        final m = raw as Map<String, dynamic>;
+        final id = m['id'] as String?;
+        final name = m['full_name'] as String?;
+        if (id != null && name != null && name.trim().isNotEmpty) {
+          repNamesById[id] = name;
+        }
+      }
+    }
+
+    return rows.map((j) {
+      final empId = j['employee_id'] as String?;
+      final enriched = Map<String, dynamic>.from(j);
+      if (empId != null) {
+        enriched['profiles'] = {'full_name': repNamesById[empId] ?? 'Unavailable'};
+      }
+      return Order.fromJson(enriched);
+    }).toList();
   }
 
   void _ensureRealtimeListener() {
@@ -210,10 +249,33 @@ class OrderQueueScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+                Consumer(builder: (context, ref, _) {
+                  final countsAsync = ref.watch(pendingApprovalCountsProvider);
+                  return countsAsync.when(
+                    loading: () => const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    error: (_, _) => const Chip(
+                      label: Text('Approvals unavailable', style: TextStyle(fontSize: 11, color: AppTheme.errorRed)),
+                    ),
+                    data: (c) => Chip(
+                      label: Text(
+                        'Pending Approvals: ${c['total_pending'] ?? 0}',
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  );
+                }),
+                const SizedBox(width: 8),
                 IconButton(
                   icon: const Icon(Icons.refresh_rounded),
                   tooltip: 'Refresh Queue',
-                  onPressed: () => ref.read(orderQueueControllerProvider.notifier).refresh(),
+                  onPressed: () {
+                    ref.invalidate(pendingApprovalCountsProvider);
+                    ref.read(orderQueueControllerProvider.notifier).refresh();
+                  },
                 ),
               ],
             ),

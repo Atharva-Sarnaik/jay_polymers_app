@@ -12,9 +12,12 @@ import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/app_card.dart';
 
 final tallyConfigProvider = FutureProvider.autoDispose<TallyConfig?>((ref) async {
-  final data = await supabase.from('tally_config').select().limit(1).maybeSingle();
-  if (data == null) return null;
-  return TallyConfig.fromJson(data);
+  final rows = await supabase.from('tally_config').select().limit(2) as List;
+  if (rows.isEmpty) return null;
+  if (rows.length > 1) {
+    throw StateError('Ambiguous Tally configuration (multiple rows found). Contact an administrator.');
+  }
+  return TallyConfig.fromJson(rows.first as Map<String, dynamic>);
 });
 
 class TallySettingsScreen extends ConsumerStatefulWidget {
@@ -37,6 +40,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
   bool _isEnabled = true;
   String _issuerMode = 'DISABLED';
   bool _initialized = false;
+  int? _loadedVersion;
   bool _saving = false;
   bool _testing = false;
   TallyConnectionResult? _testResult;
@@ -70,6 +74,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
     _roundOffCtrl.text = cfg.roundOffLedgerName;
     _isEnabled = cfg.isEnabled;
     _issuerMode = (cfg.issuerMode ?? (cfg.isEnabled ? 'TALLY' : 'DISABLED')).toUpperCase();
+    _loadedVersion = cfg.configVersion ?? 1;
     _initialized = true;
   }
 
@@ -106,13 +111,13 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
         isEnabled: _issuerMode == 'TALLY',
       );
 
-      await supabase
-          .from('tally_config')
-          .update(updated.toUpdateJson())
-          .eq('id', cfg.id);
+      await supabase.rpc('update_tally_config_cas', params: {
+        'p_expected_version': _loadedVersion ?? cfg.configVersion ?? 1,
+        'p_payload': updated.toUpdateJson(),
+        'p_issuer_mode': _issuerMode,
+      });
 
-      await supabase.rpc('set_tally_issuer_mode', params: {'p_mode': _issuerMode});
-
+      setState(() => _initialized = false);
       ref.invalidate(tallyConfigProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -124,8 +129,27 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
       }
     } catch (e) {
       if (mounted) {
+        final msg = e.toString();
+        final isStale = msg.contains('Stale') || msg.contains('version');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving settings: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(
+            content: Text(
+              isStale
+                  ? 'Another administrator updated Tally settings. Your unsaved edits are preserved—tap Reload to fetch latest.'
+                  : 'Error saving settings: $e',
+            ),
+            backgroundColor: AppTheme.errorRed,
+            action: isStale
+                ? SnackBarAction(
+                    label: 'Reload',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      setState(() => _initialized = false);
+                      ref.invalidate(tallyConfigProvider);
+                    },
+                  )
+                : null,
+          ),
         );
       }
     } finally {

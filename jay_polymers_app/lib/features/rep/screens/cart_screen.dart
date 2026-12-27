@@ -58,14 +58,18 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       return;
     }
 
+    final localDraftId = _uuid.v4();
+    final cartNotifier = ref.read(cartProvider.notifier);
+    final checkoutSnapshot = cartNotifier.captureCheckoutSnapshot(operationId: localDraftId);
+    final submittedItems = List<CartItem>.from(cart);
+
     setState(() => _submitting = true);
 
     try {
       final isOnline = ref.read(isOnlineProvider);
-      final localDraftId = _uuid.v4();
 
       if (isOnline) {
-        final cartTotal = ref.read(cartProvider.notifier).totalAfterDiscount;
+        final cartTotal = cartNotifier.totalAfterDiscount;
         final creditError = await CreditLimitHelper.checkLimit(
           customer: customer,
           cartTotal: cartTotal,
@@ -78,12 +82,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         await OrderSubmissionService.submitAtomic(
           customerId: customer.id,
           localDraftId: localDraftId,
-          items: cart
+          items: submittedItems
               .map((item) => OrderLinePayload(variantId: item.variant.id, qty: item.qty))
               .toList(),
         );
 
-        ref.read(cartProvider.notifier).clear();
+        await cartNotifier.clearSubmittedBasketFromSnapshot(checkoutSnapshot);
         ref.read(activeCustomerProvider.notifier).state = null;
 
         if (mounted) {
@@ -104,10 +108,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           localId: localDraftId,
           customerId: customer.id,
           customerName: customer.name,
-          items: cart,
+          items: submittedItems,
           ownerUserId: userId,
         );
-        ref.read(cartProvider.notifier).clear();
+        await cartNotifier.clearSubmittedBasketFromSnapshot(checkoutSnapshot);
         ref.read(activeCustomerProvider.notifier).state = null;
 
         if (mounted) {

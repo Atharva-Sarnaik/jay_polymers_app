@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/auth/approval_provider.dart';
 import '../../core/auth/auth_provider.dart';
 import '../../core/router/app_router.dart';
+import '../../core/supabase/supabase_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_buttons.dart';
 import '../../shared/widgets/app_card.dart';
@@ -16,11 +18,43 @@ class AccessErrorScreen extends ConsumerStatefulWidget {
 }
 
 class _AccessErrorScreenState extends ConsumerState<AccessErrorScreen> {
+  final _tokenCtrl = TextEditingController();
   String? _error;
+  bool _redeeming = false;
+
+  @override
+  void dispose() {
+    _tokenCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _redeemInvitation() async {
+    final token = _tokenCtrl.text.trim();
+    if (token.isEmpty) {
+      setState(() => _error = 'Please enter an invitation token.');
+      return;
+    }
+    setState(() {
+      _redeeming = true;
+      _error = null;
+    });
+    try {
+      await supabase.rpc('accept_invitation_by_token', params: {'p_token': token});
+      ref.invalidate(approvalLifecycleProvider);
+      await ref.read(authProvider.notifier).refreshSession();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = 'Invitation failed: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _redeeming = false);
+    }
+  }
 
   Future<void> _retry() async {
     setState(() => _error = null);
     try {
+      ref.invalidate(approvalLifecycleProvider);
       final role = await ref.read(authProvider.notifier).refreshSession();
       if (!mounted) return;
       if (role == null) {
@@ -36,6 +70,28 @@ class _AccessErrorScreenState extends ConsumerState<AccessErrorScreen> {
   @override
   Widget build(BuildContext context) {
     final isLoading = ref.watch(authProvider.select((s) => s.isLoading));
+    final lifecycle = ref.watch(approvalLifecycleProvider).valueOrNull ?? AccountLifecycleState.unknown;
+
+    final bool isPending = lifecycle == AccountLifecycleState.pending;
+    final bool isDisabled = lifecycle == AccountLifecycleState.disabled;
+
+    final IconData iconData = isPending
+        ? Icons.hourglass_top_rounded
+        : isDisabled
+            ? Icons.block_rounded
+            : Icons.verified_user_outlined;
+    final Color iconBg = isDisabled ? const Color(0xFFFEE2E2) : AppTheme.statusPendingBg;
+    final Color iconColor = isDisabled ? AppTheme.errorRed : AppTheme.statusPending;
+    final String titleText = isPending
+        ? 'Account Pending Approval'
+        : isDisabled
+            ? 'Account Access Disabled'
+            : 'Access Verification Required';
+    final String bodyText = isPending
+        ? 'Your registration has been received and is awaiting administrator approval. Tap Retry once approved.'
+        : isDisabled
+            ? 'Your account access has been disabled or revoked by an administrator. Please sign out or contact your administrator.'
+            : 'Your account role could not be verified or is awaiting administrator approval. Please retry or sign out.';
 
     return Scaffold(
       backgroundColor: AppTheme.pageBackground,
@@ -53,19 +109,19 @@ class _AccessErrorScreenState extends ConsumerState<AccessErrorScreen> {
                     width: 64,
                     height: 64,
                     decoration: BoxDecoration(
-                      color: AppTheme.statusPendingBg,
+                      color: iconBg,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: const Icon(
-                      Icons.verified_user_outlined,
+                    child: Icon(
+                      iconData,
                       size: 32,
-                      color: AppTheme.statusPending,
+                      color: iconColor,
                     ),
                   ),
                   const SizedBox(height: 18),
-                  const Text(
-                    'Access Verification Required',
-                    style: TextStyle(
+                  Text(
+                    titleText,
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: AppTheme.textPrimary,
@@ -73,9 +129,9 @@ class _AccessErrorScreenState extends ConsumerState<AccessErrorScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Your account role could not be verified or is awaiting administrator approval. Please retry or sign out.',
-                    style: TextStyle(
+                  Text(
+                    bodyText,
+                    style: const TextStyle(
                       fontSize: 13,
                       color: AppTheme.textSecondary,
                       height: 1.4,
@@ -97,6 +153,22 @@ class _AccessErrorScreenState extends ConsumerState<AccessErrorScreen> {
                     width: double.infinity,
                     isLoading: isLoading,
                     onPressed: _retry,
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _tokenCtrl,
+                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13),
+                    decoration: const InputDecoration(
+                      labelText: 'Have an Invitation Token?',
+                      prefixIcon: Icon(Icons.vpn_key_outlined, size: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  AppSecondaryButton(
+                    label: _redeeming ? 'Activating...' : 'Accept Invitation',
+                    width: double.infinity,
+                    isLoading: _redeeming,
+                    onPressed: _redeeming ? null : _redeemInvitation,
                   ),
                   const SizedBox(height: 10),
                   AppSecondaryButton(

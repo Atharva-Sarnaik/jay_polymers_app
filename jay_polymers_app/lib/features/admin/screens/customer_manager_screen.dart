@@ -16,12 +16,16 @@ final selfRegisteredCustomersProvider = FutureProvider.autoDispose<List<Customer
     final data = await supabase
         .from('customers')
         .select()
-        .eq('is_active', true)
+        .eq('lifecycle_state', 'ACTIVE')
         .filter('created_by_employee_id', 'is', null)
         .order('name');
     return (data as List).map((j) => Customer.fromJson(j)).toList();
   } catch (e) {
-    final data = await supabase.from('customers').select().eq('is_active', true).order('name');
+    final data = await supabase
+        .from('customers')
+        .select()
+        .eq('lifecycle_state', 'ACTIVE')
+        .order('name');
     return (data as List).map((j) => Customer.fromJson(j)).toList();
   }
 });
@@ -31,7 +35,7 @@ final repOnboardedCustomersProvider = FutureProvider.autoDispose<List<Customer>>
     final data = await supabase
         .from('customers')
         .select('*, profiles:created_by_employee_id(full_name)')
-        .eq('is_active', true)
+        .eq('lifecycle_state', 'ACTIVE')
         .not('created_by_employee_id', 'is', null)
         .order('name');
     return (data as List).map((j) => Customer.fromJson(j)).toList();
@@ -41,8 +45,41 @@ final repOnboardedCustomersProvider = FutureProvider.autoDispose<List<Customer>>
 });
 
 final pendingCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
-  final data = await supabase.from('customers').select().eq('is_active', false).order('name');
+  final data = await supabase
+      .from('customers')
+      .select()
+      .eq('lifecycle_state', 'PENDING')
+      .eq('review_required', false)
+      .order('name');
   return (data as List).map((j) => Customer.fromJson(j)).toList();
+});
+
+final reviewRequiredCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
+  final data = await supabase
+      .from('customers')
+      .select()
+      .eq('review_required', true)
+      .order('name');
+  return (data as List).map((j) => Customer.fromJson(j)).toList();
+});
+
+final disabledCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
+  final data = await supabase
+      .from('customers')
+      .select()
+      .eq('lifecycle_state', 'DISABLED')
+      .order('name');
+  return (data as List).map((j) => Customer.fromJson(j)).toList();
+});
+
+final dealerInvitationsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final res = await supabase.rpc('list_dealer_invitations');
+  return (res as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+});
+
+final dealerMembershipsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final res = await supabase.rpc('list_dealer_memberships');
+  return (res as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
 });
 
 class CustomerManagerScreen extends ConsumerWidget {
@@ -54,7 +91,7 @@ class CustomerManagerScreen extends ConsumerWidget {
     final repOnboardedAsync = ref.watch(repOnboardedCustomersProvider);
 
     return DefaultTabController(
-      length: 3,
+      length: 6,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: Column(
@@ -80,11 +117,12 @@ class CustomerManagerScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   const Text(
-                    'Manage your customer directory and verify registrations',
+                    'Manage your customer directory, dealer invitations, and account lifecycle',
                     style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                   ),
                   const SizedBox(height: 12),
                   const TabBar(
+                    isScrollable: true,
                     indicatorColor: AppTheme.accentPrimary,
                     labelColor: AppTheme.accentPrimary,
                     unselectedLabelColor: AppTheme.textSecondary,
@@ -94,6 +132,9 @@ class CustomerManagerScreen extends ConsumerWidget {
                       Tab(text: 'Self-Registered'),
                       Tab(text: 'Rep-Onboarded'),
                       Tab(text: 'Pending Requests'),
+                      Tab(text: 'Review Queue'),
+                      Tab(text: 'Disabled'),
+                      Tab(text: 'Invitations & Links'),
                     ],
                   ),
                 ],
@@ -183,7 +224,10 @@ class CustomerManagerScreen extends ConsumerWidget {
                                       padding: const EdgeInsets.symmetric(horizontal: 14),
                                       onPressed: () async {
                                         try {
-                                          final res = await supabase.from('customers').update({'is_active': true}).eq('id', customers[i].id).select();
+                                          final res = await supabase.from('customers').update({
+                                            'is_active': true,
+                                            'lifecycle_state': 'ACTIVE',
+                                          }).eq('id', customers[i].id).select();
                                           if (res.isNotEmpty && context.mounted) {
                                             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Customer approved successfully!')));
                                           }
@@ -195,12 +239,233 @@ class CustomerManagerScreen extends ConsumerWidget {
                                         ref.invalidate(pendingCustomersProvider);
                                         ref.invalidate(selfRegisteredCustomersProvider);
                                         ref.invalidate(repOnboardedCustomersProvider);
+                                        ref.invalidate(disabledCustomersProvider);
                                       },
                                     ),
                                   ],
                                 ),
                               ),
                             ),
+                    );
+                  }),
+
+                  // Tab 4: Legacy / Duplicate Review Queue
+                  Consumer(builder: (context, ref, _) {
+                    final reviewAsync = ref.watch(reviewRequiredCustomersProvider);
+                    return reviewAsync.when(
+                      loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                      data: (customers) => customers.isEmpty
+                          ? const Center(child: Text('No ambiguous or legacy accounts requiring review', style: TextStyle(color: AppTheme.textMuted)))
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: customers.length,
+                              itemBuilder: (_, i) {
+                                final c = customers[i];
+                                return AppCard(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  statusColor: AppTheme.warningOrange,
+                                  padding: const EdgeInsets.all(14),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              [c.phone, c.gstin, c.email].where((e) => e != null && e.isNotEmpty).join(' • '),
+                                              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      AppSecondaryButton(
+                                        label: 'Disable',
+                                        height: 34,
+                                        onPressed: () async {
+                                          await supabase.rpc('review_legacy_customer', params: {
+                                            'p_customer_id': c.id,
+                                            'p_decision': 'DISABLE',
+                                            'p_note': 'Disabled from Review Queue',
+                                          });
+                                          ref.invalidate(reviewRequiredCustomersProvider);
+                                          ref.invalidate(disabledCustomersProvider);
+                                        },
+                                      ),
+                                      const SizedBox(width: 8),
+                                      AppPrimaryButton(
+                                        label: 'Approve',
+                                        height: 34,
+                                        onPressed: () async {
+                                          await supabase.rpc('review_legacy_customer', params: {
+                                            'p_customer_id': c.id,
+                                            'p_decision': 'APPROVE',
+                                            'p_note': 'Approved from Review Queue',
+                                          });
+                                          ref.invalidate(reviewRequiredCustomersProvider);
+                                          ref.invalidate(selfRegisteredCustomersProvider);
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    );
+                  }),
+
+                  // Tab 5: Disabled
+                  Consumer(builder: (context, ref, _) {
+                    final disabledAsync = ref.watch(disabledCustomersProvider);
+                    return disabledAsync.when(
+                      loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                      data: (customers) => customers.isEmpty
+                          ? const Center(child: Text('No disabled customers', style: TextStyle(color: AppTheme.textMuted)))
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: customers.length,
+                              itemBuilder: (_, i) => AppCard(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                statusColor: AppTheme.errorRed,
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(customers[i].name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
+                                          const SizedBox(height: 3),
+                                          Text(customers[i].email ?? customers[i].phone ?? 'Disabled account', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                                        ],
+                                      ),
+                                    ),
+                                    AppSecondaryButton(
+                                      label: 'Reactivate',
+                                      height: 36,
+                                      onPressed: () async {
+                                        await supabase.from('customers').update({
+                                          'is_active': true,
+                                          'lifecycle_state': 'ACTIVE',
+                                        }).eq('id', customers[i].id);
+                                        ref.invalidate(disabledCustomersProvider);
+                                        ref.invalidate(selfRegisteredCustomersProvider);
+                                        ref.invalidate(repOnboardedCustomersProvider);
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                    );
+                  }),
+
+                  // Tab 5: Invitations & Links
+                  Consumer(builder: (context, ref, _) {
+                    final invAsync = ref.watch(dealerInvitationsProvider);
+                    final memAsync = ref.watch(dealerMembershipsProvider);
+                    return ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Dealer Invitations', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
+                            AppPrimaryButton(
+                              label: 'Invite Dealer',
+                              icon: Icons.mail_outline_rounded,
+                              height: 36,
+                              onPressed: () => _showInviteDealerDialog(context, ref),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        invAsync.when(
+                          loading: () => const Center(child: CircularProgressIndicator()),
+                          error: (e, _) => Text('Error loading invitations: $e', style: const TextStyle(color: AppTheme.errorRed)),
+                          data: (invs) => invs.isEmpty
+                              ? const Text('No dealer invitations sent yet.', style: TextStyle(color: AppTheme.textMuted))
+                              : Column(
+                                  children: invs.map((inv) {
+                                    final status = (inv['status'] as String? ?? '').toUpperCase();
+                                    return AppCard(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.all(12),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text('${inv['customer_name']} — ${inv['invited_email']}',
+                                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                                                Text('Status: $status', style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                                              ],
+                                            ),
+                                          ),
+                                          if (status == 'PENDING')
+                                            AppSecondaryButton(
+                                              label: 'Revoke',
+                                              height: 32,
+                                              onPressed: () async {
+                                                await supabase.rpc('revoke_dealer_invitation', params: {'p_invitation_id': inv['id']});
+                                                ref.invalidate(dealerInvitationsProvider);
+                                              },
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                        ),
+                        const SizedBox(height: 20),
+                        const Text('Verified Dealer Login Memberships', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary)),
+                        const SizedBox(height: 10),
+                        memAsync.when(
+                          loading: () => const Center(child: CircularProgressIndicator()),
+                          error: (e, _) => Text('Error loading memberships: $e', style: const TextStyle(color: AppTheme.errorRed)),
+                          data: (mems) => mems.isEmpty
+                              ? const Text('No dealer memberships found.', style: TextStyle(color: AppTheme.textMuted))
+                              : Column(
+                                  children: mems.map((m) {
+                                    final state = (m['lifecycle_state'] as String? ?? '').toUpperCase();
+                                    return AppCard(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.all(12),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text('${m['customer_name']} (${m['user_email'] ?? m['user_id']})',
+                                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                                                Text('Lifecycle: $state', style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                                              ],
+                                            ),
+                                          ),
+                                          if (state == 'ACTIVE' || state == 'PENDING')
+                                            AppSecondaryButton(
+                                              label: 'Revoke Link',
+                                              height: 32,
+                                              onPressed: () async {
+                                                await supabase.rpc('revoke_dealer_membership', params: {
+                                                  'p_membership_id': m['id'],
+                                                  'p_reason': 'Revoked by administrator',
+                                                });
+                                                ref.invalidate(dealerMembershipsProvider);
+                                              },
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                        ),
+                      ],
                     );
                   }),
                 ],
@@ -251,10 +516,98 @@ class CustomerManagerScreen extends ConsumerWidget {
       ),
     );
     if (ok == true) {
-      await supabase.from('customers').update({'is_active': false}).eq('id', id);
+      await supabase.from('customers').update({
+        'is_active': false,
+        'lifecycle_state': 'DISABLED',
+      }).eq('id', id);
       ref.invalidate(selfRegisteredCustomersProvider);
       ref.invalidate(repOnboardedCustomersProvider);
+      ref.invalidate(disabledCustomersProvider);
     }
+  }
+
+  void _showInviteDealerDialog(BuildContext context, WidgetRef ref) {
+    final emailCtrl = TextEditingController();
+    String? selectedCustomerId;
+    showDialog(
+      context: context,
+      builder: (ctx) => Consumer(
+        builder: (ctx, ref, _) {
+          final active = [
+            ...?ref.watch(selfRegisteredCustomersProvider).valueOrNull,
+            ...?ref.watch(repOnboardedCustomersProvider).valueOrNull,
+          ];
+          return StatefulBuilder(
+            builder: (ctx, setState) => AlertDialog(
+              backgroundColor: AppTheme.surfacePrimary,
+              title: const Text('Invite Existing Dealer Login', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              content: SizedBox(
+                width: 400,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedCustomerId,
+                      decoration: const InputDecoration(labelText: 'Select Dealer *'),
+                      items: active.map((c) => DropdownMenuItem(value: c.id, child: Text(c.name))).toList(),
+                      onChanged: (v) => setState(() => selectedCustomerId = v),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(labelText: 'Dealer Email *'),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                AppSecondaryButton(label: 'Cancel', height: 36, onPressed: () => Navigator.pop(ctx)),
+                AppPrimaryButton(
+                  label: 'Create Invitation',
+                  height: 36,
+                  onPressed: () async {
+                    if (selectedCustomerId == null || emailCtrl.text.trim().isEmpty) return;
+                    final res = await supabase.rpc('create_dealer_invitation', params: {
+                      'p_customer_id': selectedCustomerId,
+                      'p_email': emailCtrl.text.trim(),
+                      'p_expires_hours': 72,
+                    });
+                    ref.invalidate(dealerInvitationsProvider);
+                    if (ctx.mounted) {
+                      Navigator.pop(ctx);
+                      final tok = (res as Map)['token'] as String? ?? '';
+                      showDialog(
+                        context: context,
+                        builder: (hCtx) => AlertDialog(
+                          backgroundColor: AppTheme.surfacePrimary,
+                          title: const Text('Dealer Invitation Token Issued', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                          content: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'No email was sent automatically. Share this single-use token securely with the dealer:',
+                                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                              ),
+                              const SizedBox(height: 10),
+                              SelectableText(tok, style: AppTheme.monoCodeSmall),
+                            ],
+                          ),
+                          actions: [
+                            AppPrimaryButton(label: 'Done', height: 36, onPressed: () => Navigator.pop(hCtx)),
+                          ],
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _showAssignRepDialog(BuildContext context, Customer customer) {
@@ -356,6 +709,8 @@ class _CustomerDialogState extends State<_CustomerDialog> {
   final _addressCtrl = TextEditingController();
   final _gstinCtrl = TextEditingController();
   final _creditLimitCtrl = TextEditingController();
+  bool _unlimitedCredit = true;
+  String? _creditError;
   bool _loading = false;
 
   @override
@@ -368,8 +723,12 @@ class _CustomerDialogState extends State<_CustomerDialog> {
       _emailCtrl.text = c.email ?? '';
       _addressCtrl.text = c.address ?? '';
       _gstinCtrl.text = c.gstin ?? '';
-      if (c.creditLimit > 0) {
-        _creditLimitCtrl.text = c.creditLimit.toStringAsFixed(0);
+      if (!c.isUnlimitedCredit || c.creditLimit > 0) {
+        _unlimitedCredit = false;
+        _creditLimitCtrl.text = c.creditLimit.toStringAsFixed(2);
+      } else {
+        _unlimitedCredit = true;
+        _creditLimitCtrl.text = '';
       }
     }
   }
@@ -382,8 +741,30 @@ class _CustomerDialogState extends State<_CustomerDialog> {
     super.dispose();
   }
 
+  double? _parseCreditLimit() {
+    if (_unlimitedCredit) return 0;
+    final raw = _creditLimitCtrl.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _creditError = 'Enter credit limit or enable Unlimited Credit');
+      return null;
+    }
+    if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(raw)) {
+      setState(() => _creditError = 'Enter a valid non-negative amount (max 2 decimals)');
+      return null;
+    }
+    final parsed = double.tryParse(raw);
+    if (parsed == null || !parsed.isFinite || parsed < 0) {
+      setState(() => _creditError = 'Invalid credit limit');
+      return null;
+    }
+    setState(() => _creditError = null);
+    return double.parse(parsed.toStringAsFixed(2));
+  }
+
   Future<void> _save() async {
     if (_nameCtrl.text.trim().isEmpty) return;
+    final parsedLimit = _parseCreditLimit();
+    if (parsedLimit == null) return;
     setState(() => _loading = true);
     try {
       final payload = {
@@ -392,7 +773,8 @@ class _CustomerDialogState extends State<_CustomerDialog> {
         'email': _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
         'address': _addressCtrl.text.trim().isEmpty ? null : _addressCtrl.text.trim(),
         'gstin': _gstinCtrl.text.trim().isEmpty ? null : _gstinCtrl.text.trim(),
-        'credit_limit': double.tryParse(_creditLimitCtrl.text.trim()) ?? 0,
+        'is_unlimited_credit': _unlimitedCredit,
+        'credit_limit': _unlimitedCredit ? 0 : parsedLimit,
       };
       if (widget.customer == null) {
         await supabase.from('customers').insert(payload);
@@ -426,7 +808,27 @@ class _CustomerDialogState extends State<_CustomerDialog> {
             const SizedBox(height: 12),
             TextField(controller: _gstinCtrl, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'GSTIN')),
             const SizedBox(height: 12),
-            TextField(controller: _creditLimitCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Credit Limit (₹)')),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Unlimited Credit (No Cap)', style: TextStyle(fontSize: 13, color: AppTheme.textPrimary)),
+              value: _unlimitedCredit,
+              onChanged: (v) => setState(() {
+                _unlimitedCredit = v;
+                _creditError = null;
+              }),
+            ),
+            if (!_unlimitedCredit) ...[
+              const SizedBox(height: 8),
+              TextField(
+                controller: _creditLimitCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Credit Limit (₹) *',
+                  errorText: _creditError,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             TextField(controller: _addressCtrl, maxLines: 3, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Address', alignLabelWithHint: true)),
           ]),

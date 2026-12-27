@@ -1,9 +1,12 @@
 // ─────────────────────────────────────────────────────────────
 // my_customers_screen.dart — Rep: list of assigned customers
 // ─────────────────────────────────────────────────────────────
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
@@ -14,7 +17,11 @@ import '../../../shared/widgets/app_buttons.dart';
 import '../providers/cart_provider.dart';
 
 final myCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
-  final data = await supabase.from('customers').select().eq('is_active', true).order('name');
+  final data = await supabase
+      .from('customers')
+      .select()
+      .eq('lifecycle_state', 'ACTIVE')
+      .order('name');
   return (data as List).map((j) => Customer.fromJson(j)).toList();
 });
 
@@ -105,14 +112,31 @@ class MyCustomersScreen extends ConsumerWidget {
     );
   }
 
-  void _showAddCustomerDialog(BuildContext context, WidgetRef ref) {
+  Future<void> _showAddCustomerDialog(BuildContext context, WidgetRef ref) async {
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final addressCtrl = TextEditingController();
     final gstinCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
     bool loading = false;
+    String? pendingClientOpId;
 
+    final uid = supabase.auth.currentUser?.id ?? 'anon';
+    final storageKey = 'rep_pending_dealer_op_$uid';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(storageKey);
+      if (saved != null && saved.isNotEmpty) {
+        final m = jsonDecode(saved) as Map<String, dynamic>;
+        pendingClientOpId = m['op_id'] as String?;
+        nameCtrl.text = (m['name'] as String?) ?? '';
+        phoneCtrl.text = (m['phone'] as String?) ?? '';
+        addressCtrl.text = (m['address'] as String?) ?? '';
+        gstinCtrl.text = (m['gstin'] as String?) ?? '';
+      }
+    } catch (_) {}
+
+    if (!context.mounted) return;
     showDialog(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
@@ -130,6 +154,7 @@ class MyCustomersScreen extends ConsumerWidget {
                     controller: nameCtrl,
                     style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
                     decoration: const InputDecoration(labelText: 'Customer / Shop Name *'),
+                    onChanged: (_) => pendingClientOpId = null,
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter customer name' : null,
                   ),
                   const SizedBox(height: 12),
@@ -169,35 +194,54 @@ class MyCustomersScreen extends ConsumerWidget {
               onPressed: () async {
                 if (!formKey.currentState!.validate()) return;
                 setState(() => loading = true);
+                pendingClientOpId ??= const Uuid().v4();
                 try {
-                  final userId = supabase.auth.currentUser?.id;
-                  final payload = <String, dynamic>{
-                    'name': nameCtrl.text.trim(),
-                    'phone': phoneCtrl.text.trim().isEmpty ? null : phoneCtrl.text.trim(),
-                    'address': addressCtrl.text.trim().isEmpty ? null : addressCtrl.text.trim(),
-                    'gstin': gstinCtrl.text.trim().isEmpty ? null : gstinCtrl.text.trim(),
-                    'is_active': true,
-                  };
-                  if (userId != null) {
-                    payload['created_by_employee_id'] = userId;
-                  }
-
-                  Map<String, dynamic> inserted;
+                  final prefs = await SharedPreferences.getInstance();
+                  await prefs.setString(
+                    storageKey,
+                    jsonEncode({
+                      'op_id': pendingClientOpId,
+                      'name': nameCtrl.text.trim(),
+                      'phone': phoneCtrl.text.trim(),
+                      'address': addressCtrl.text.trim(),
+                      'gstin': gstinCtrl.text.trim(),
+                    }),
+                  );
+                } catch (_) {}
+                try {
+                  final res = await supabase.rpc('create_or_select_dealer_atomic', params: {
+                    'p_name': nameCtrl.text.trim(),
+                    'p_phone': phoneCtrl.text.trim().isEmpty ? null : phoneCtrl.text.trim(),
+                    'p_address': addressCtrl.text.trim().isEmpty ? null : addressCtrl.text.trim(),
+                    'p_gstin': gstinCtrl.text.trim().isEmpty ? null : gstinCtrl.text.trim(),
+                    'p_client_operation_id': pendingClientOpId,
+                  });
                   try {
-                    inserted = await supabase.from('customers').insert(payload).select().single();
-                  } catch (e) {
-                    if (e.toString().contains('created_by_employee_id')) {
-                      payload.remove('created_by_employee_id');
-                      inserted = await supabase.from('customers').insert(payload).select().single();
-                    } else {
-                      rethrow;
-                    }
-                  }
-
-                  final newCust = Customer.fromJson(inserted);
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.remove(storageKey);
+                  } catch (_) {}
+                  final resMap = res as Map<String, dynamic>;
+                  final custRow = await supabase
+                      .from('customers')
+                      .select()
+                      .eq('id', resMap['customer_id'] as String)
+                      .single();
+                  final newCust = Customer.fromJson(custRow);
                   ref.invalidate(myCustomersProvider);
 
                   if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+
+                  if ((resMap['lifecycle_state'] as String?) != 'ACTIVE') {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Dealer created & assigned; awaiting admin approval before ordering.'),
+                          backgroundColor: AppTheme.warningOrange,
+                        ),
+                      );
+                    }
+                    return;
+                  }
 
                   ref.read(activeCustomerProvider.notifier).state = newCust;
                   ref.read(cartProvider.notifier).clear();

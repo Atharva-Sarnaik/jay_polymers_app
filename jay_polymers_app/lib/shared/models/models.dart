@@ -205,6 +205,7 @@ class Customer {
   final String? gstin;
   final bool isActive;
   final double creditLimit;
+  final bool isUnlimitedCredit;
   final String? tallyLedgerName;
   final String? tallyGuid;
   final String? createdByEmployeeId;
@@ -219,6 +220,7 @@ class Customer {
     this.gstin,
     this.isActive = true,
     this.creditLimit = 0,
+    this.isUnlimitedCredit = true,
     this.tallyLedgerName,
     this.tallyGuid,
     this.createdByEmployeeId,
@@ -230,6 +232,7 @@ class Customer {
     if (j['profiles'] != null && j['profiles'] is Map) {
       cName = (j['profiles'] as Map)['full_name'] as String?;
     }
+    final parsedLimit = (j['credit_limit'] as num?)?.toDouble() ?? 0;
     return Customer(
       id: j['id'] as String,
       name: j['name'] as String,
@@ -238,7 +241,8 @@ class Customer {
       address: j['address'] as String?,
       gstin: j['gstin'] as String?,
       isActive: j['is_active'] as bool? ?? true,
-      creditLimit: (j['credit_limit'] as num?)?.toDouble() ?? 0,
+      creditLimit: parsedLimit,
+      isUnlimitedCredit: j['is_unlimited_credit'] as bool? ?? (parsedLimit <= 0),
       tallyLedgerName: j['tally_ledger_name'] as String?,
       tallyGuid: j['tally_guid'] as String?,
       createdByEmployeeId: j['created_by_employee_id'] as String?,
@@ -395,8 +399,9 @@ class OrderLineItem {
 class CartItem {
   final Variant variant;
   int qty;
+  final String? lineId;
 
-  CartItem({required this.variant, this.qty = 1});
+  CartItem({required this.variant, this.qty = 1, this.lineId});
 }
 
 class TallyConfig {
@@ -484,6 +489,7 @@ class AppSettings {
   final bool autoApproveCustomers;
   final bool customerSelfOrderEnabled;
   final bool customerShowDiscounts;
+  final int settingsVersion;
 
   const AppSettings({
     required this.id,
@@ -504,6 +510,7 @@ class AppSettings {
     this.autoApproveCustomers = false,
     this.customerSelfOrderEnabled = true,
     this.customerShowDiscounts = true,
+    this.settingsVersion = 1,
   });
 
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
@@ -525,6 +532,7 @@ class AppSettings {
         autoApproveCustomers: j['auto_approve_customers'] as bool? ?? false,
         customerSelfOrderEnabled: j['customer_self_order_enabled'] as bool? ?? true,
         customerShowDiscounts: j['customer_show_discounts'] as bool? ?? true,
+        settingsVersion: (j['settings_version'] as num?)?.toInt() ?? 1,
       );
 
   Map<String, dynamic> toUpdateJson({String? updatedBy}) => {

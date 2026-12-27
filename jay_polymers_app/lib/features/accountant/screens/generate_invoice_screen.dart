@@ -131,25 +131,32 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
         row['id'] as String: Variant.fromJson(row as Map<String, dynamic>)
     };
 
-    // 2. Auto-create missing Customer ledger in Tally
+    // 2. Auto-create missing Customer ledger in Tally via narrow mapping RPC
     if (customer.tallyLedgerName == null || customer.tallyLedgerName!.isEmpty) {
       final ledgerRes = await TallyClient.upsertCustomerLedger(cfg.host, cfg.companyName, customer);
       if (ledgerRes.success) {
-        await supabase.from('customers').update({
-          'tally_ledger_name': customer.name,
-          'tally_synced_at': DateTime.now().toIso8601String(),
-        }).eq('id', customer.id);
+        await supabase.rpc('map_customer_tally_ledger', params: {
+          'p_customer_id': customer.id,
+          'p_ledger_name': customer.name,
+          'p_expected_config_version': cfg.configVersion,
+          'p_expected_company_name': cfg.companyName,
+        });
         customer = Customer.fromJson({...custData, 'tally_ledger_name': customer.name});
       }
     }
 
-    // 3. Auto-create missing Stock Items in Tally
+    // 3. Auto-create missing Stock Items in Tally via narrow mapping RPC
     for (final entry in variantsById.entries.toList()) {
       final v = entry.value;
       if (v.tallyStockItemName == null || v.tallyStockItemName!.isEmpty) {
         final itemRes = await TallyClient.upsertStockItem(cfg.host, cfg.companyName, v);
         if (itemRes.success) {
-          await supabase.from('variants').update({'tally_stock_item_name': v.name}).eq('id', v.id);
+          await supabase.rpc('map_variant_tally_stock_item', params: {
+            'p_variant_id': v.id,
+            'p_stock_item_name': v.name,
+            'p_expected_config_version': cfg.configVersion,
+            'p_expected_company_name': cfg.companyName,
+          });
           variantsById[entry.key] = Variant(
             id: v.id,
             seriesId: v.seriesId,
@@ -252,42 +259,94 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
       return;
     }
 
-    // Require original immutable issuance evidence for PDF recovery
+    // Require complete original immutable issuance evidence for PDF recovery
     final snap = order.issuanceSnapshot;
-    if (snap == null || order.invoicedAt == null) {
+    final snapLines = snap?['line_items'];
+    if (snap == null ||
+        order.invoicedAt == null ||
+        snapLines is! List ||
+        snapLines.isEmpty ||
+        snap['company_name'] == null ||
+        snap['seller_gstin'] == null ||
+        snap['seller_address'] == null ||
+        snap['round_off_enabled'] == null ||
+        snap['default_gst_rate_pct'] == null ||
+        snap['customer_name'] == null) {
       throw Exception(
-        'Supervised review required: original issuance snapshot or date is missing; cannot safely regenerate PDF.',
+        'Supervised review required: original issuance snapshot is incomplete; cannot safely regenerate PDF without altering historical details.',
       );
     }
 
     final historicalCustomer = Customer(
       id: order.customerId,
-      name: (snap['customer_name'] as String?) ?? order.customerName ?? 'Customer',
+      name: snap['customer_name'] as String,
       gstin: snap['customer_gstin'] as String?,
       address: snap['customer_address'] as String?,
     );
     final historicalSettings = AppSettings(
       id: appSettings.id,
-      companyName: (snap['company_name'] as String?) ?? appSettings.companyName,
-      sellerGstin: (snap['seller_gstin'] as String?) ?? appSettings.sellerGstin,
-      sellerAddress: (snap['seller_address'] as String?) ?? appSettings.sellerAddress,
-      roundOffEnabled: (snap['round_off_enabled'] as bool?) ?? appSettings.roundOffEnabled,
-      invoiceTerms: (snap['invoice_terms'] as String?) ?? appSettings.invoiceTerms,
+      companyName: snap['company_name'] as String,
+      sellerGstin: snap['seller_gstin'] as String,
+      sellerAddress: snap['seller_address'] as String,
+      roundOffEnabled: snap['round_off_enabled'] as bool,
+      invoiceTerms: (snap['invoice_terms'] as String?) ?? '',
+      defaultGstRatePct: (snap['default_gst_rate_pct'] as num).toDouble(),
     );
 
-    final variantIds = order.lineItems.map((l) => l.variantId).toSet().toList();
-    final variantsData = variantIds.isEmpty
-        ? <dynamic>[]
-        : await supabase.from('variants').select().inFilter('id', variantIds);
-    final variantsById = <String, Variant>{
-      for (final row in variantsData)
-        row['id'] as String: Variant.fromJson(row as Map<String, dynamic>)
-    };
+    final historicalLineItems = <OrderLineItem>[];
+    final historicalVariantsById = <String, Variant>{};
+    for (final raw in snapLines) {
+      final m = raw as Map<String, dynamic>;
+      final vid = m['variant_id'] as String;
+      historicalLineItems.add(OrderLineItem(
+        id: m['id'] as String,
+        orderId: order.id,
+        variantId: vid,
+        qty: (m['qty'] as num).toInt(),
+        mrpSnapshot: (m['mrp_snapshot'] as num).toDouble(),
+        stdDiscountRateSnapshot: (m['std_discount_rate_snapshot'] as num).toDouble(),
+        additionalDiscountRate: (m['additional_discount_rate'] as num?)?.toDouble() ?? 0.0,
+        variantName: m['variant_name'] as String?,
+        brandName: m['brand_name'] as String?,
+        hsnCode: m['hsn_code'] as String?,
+        gstRatePct: (m['gst_rate_pct'] as num).toDouble(),
+      ));
+      historicalVariantsById[vid] = Variant(
+        id: vid,
+        seriesId: '',
+        name: (m['variant_name'] as String?) ?? '',
+        mrp: (m['mrp_snapshot'] as num).toDouble(),
+        hsnCode: m['hsn_code'] as String?,
+        tallyUnit: (m['tally_unit'] as String?) ?? 'Nos',
+        gstRatePct: (m['gst_rate_pct'] as num).toDouble(),
+        createdAt: order.invoicedAt!,
+      );
+    }
+
+    final historicalOrder = Order(
+      id: order.id,
+      customerId: order.customerId,
+      employeeId: order.employeeId,
+      status: order.status,
+      orderDiscountPct: (snap['order_discount_pct'] as num?)?.toDouble() ?? order.orderDiscountPct,
+      tallyVoucherNumber: order.tallyVoucherNumber,
+      tallyVoucherGuid: order.tallyVoucherGuid,
+      tallyMasterId: order.tallyMasterId,
+      tallySyncStatus: order.tallySyncStatus,
+      issuanceAttemptId: order.issuanceAttemptId,
+      issuanceSnapshot: snap,
+      invoicedAt: order.invoicedAt,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+      customerName: historicalCustomer.name,
+      lineItems: historicalLineItems,
+    );
+
     await _buildUploadAndFinalizePdf(
-      order: order,
+      order: historicalOrder,
       invoiceNumber: order.tallyVoucherNumber!,
       customer: historicalCustomer,
-      variantsById: variantsById,
+      variantsById: historicalVariantsById,
       appSettings: historicalSettings,
       attemptId: order.issuanceAttemptId,
       invoiceDate: order.invoicedAt,
@@ -333,12 +392,20 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
       };
     }).toList();
 
-    await supabase.rpc('finalize_tally_invoice', params: {
-      'p_order_id': order.id,
-      'p_invoice_pdf_url': storagePath,
-      'p_line_totals': lineTotals,
-      if (attemptId != null) 'p_attempt_id': attemptId,
-    });
+    if (attemptId != null) {
+      await supabase.rpc('finalize_tally_invoice', params: {
+        'p_order_id': order.id,
+        'p_invoice_pdf_url': storagePath,
+        'p_line_totals': lineTotals,
+        'p_attempt_id': attemptId,
+      });
+    } else {
+      await supabase.rpc('finalize_legacy_tally_invoice_pdf', params: {
+        'p_order_id': order.id,
+        'p_invoice_pdf_url': storagePath,
+        'p_line_totals': lineTotals,
+      });
+    }
 
     ref.invalidate(orderDetailProvider(widget.orderId));
 

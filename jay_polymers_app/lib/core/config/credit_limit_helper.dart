@@ -12,7 +12,7 @@ class CreditLimitHelper {
     required double cartTotal,
     required bool enforceCreditLimit,
   }) async {
-    if (!enforceCreditLimit || customer.creditLimit <= 0) return null;
+    if (!enforceCreditLimit || customer.isUnlimitedCredit) return null;
 
     final unpaidOrders = await supabase
         .from('orders')
@@ -39,9 +39,9 @@ class CreditLimitHelper {
 
     if (outstanding + cartTotal > customer.creditLimit) {
       return 'Credit limit exceeded for ${customer.name}. '
-          'Limit: ₹${customer.creditLimit.toStringAsFixed(0)}, '
-          'Outstanding: ₹${outstanding.toStringAsFixed(0)}, '
-          'This Order: ₹${cartTotal.toStringAsFixed(0)}.';
+          'Limit: ₹${customer.creditLimit.toStringAsFixed(2)}, '
+          'Outstanding: ₹${outstanding.toStringAsFixed(2)}, '
+          'This Order: ₹${cartTotal.toStringAsFixed(2)}.';
     }
     return null;
   }

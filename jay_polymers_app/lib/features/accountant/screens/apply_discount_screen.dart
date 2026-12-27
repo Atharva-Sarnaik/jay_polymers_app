@@ -74,7 +74,7 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
       if (rate < 0 || rate > maxDisc) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Order discount cannot exceed ${maxDisc.toStringAsFixed(0)}% (configured limit).'),
+            content: Text('Order discount cannot exceed ${maxDisc.toStringAsFixed(2)}% (configured limit).'),
             backgroundColor: AppTheme.errorRed,
           ),
         );
@@ -86,7 +86,7 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
         if (rate < 0 || rate > maxDisc) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Line discount cannot exceed ${maxDisc.toStringAsFixed(0)}% (configured limit).'),
+              content: Text('Line discount cannot exceed ${maxDisc.toStringAsFixed(2)}% (configured limit).'),
               backgroundColor: AppTheme.errorRed,
             ),
           );

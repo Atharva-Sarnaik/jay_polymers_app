@@ -390,11 +390,14 @@ serve(async (req: Request) => {
         .createSignedUrl(fileName, 300)
       if (signedErr) throw signedErr
 
-      const lineTotals = computed.map((c) => ({
-        id: c.id,
-        effective_unit_price: c.unitPrice,
-        line_total: c.lineTotal,
-      }))
+      const lineTotals = computed.map((c) => {
+        const effUnit = c.unitPrice * (1 - orderDiscPct / 100)
+        return {
+          id: c.id,
+          effective_unit_price: Number(effUnit.toFixed(4)),
+          line_total: Number((effUnit * c.qty).toFixed(2)),
+        }
+      })
 
       const { error: finErr } = await supabase.rpc('finalize_standalone_invoice', {
         p_order_id: order_id,

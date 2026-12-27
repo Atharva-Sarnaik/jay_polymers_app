@@ -152,7 +152,10 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                         ],
                         onChanged: (val) async {
                           if (val == null || val == order.paymentStatus) return;
-                          await supabase.from('orders').update({'payment_status': val}).eq('id', order.id);
+                          await supabase.rpc('update_order_payment_status_manual', params: {
+                            'p_order_id': order.id,
+                            'p_payment_status': val,
+                          });
                           ref.invalidate(orderDetailProvider(widget.orderId));
                         },
                       ),

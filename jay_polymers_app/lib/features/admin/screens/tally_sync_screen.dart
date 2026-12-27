@@ -28,6 +28,8 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   List<Variant> _variants = [];
   List<TallyLedger> _tallyLedgers = [];
   List<TallyStockItem> _tallyItems = [];
+  int? _loadedConfigVersion;
+  String? _loadedCompanyName;
   final _variantSearchCtrl = TextEditingController();
   String _variantQuery = '';
 
@@ -69,6 +71,11 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _loadAll() async {
+    try {
+      await ref.read(tallyConfigProvider.future);
+    } catch (_) {
+      // Capability evaluation below surfaces config load error cleanly.
+    }
     final cap = _capability();
     if (!cap.canRunTallyMasterSync || cap.tallyConfig == null) {
       if (mounted) {
@@ -99,6 +106,8 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
           _variants = allVariants;
           _tallyLedgers = ledgers;
           _tallyItems = items;
+          _loadedConfigVersion = cfg.configVersion;
+          _loadedCompanyName = cfg.companyName;
           _loading = false;
         });
       }
@@ -112,34 +121,116 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     }
   }
 
+  ({int version, String company}) _requireLoadedConfig(TallyCapabilityState cap) {
+    final cfg = cap.tallyConfig;
+    if (cfg == null || _loadedConfigVersion == null || _loadedCompanyName == null) {
+      throw StateError('Master data is not bound to a validated Tally configuration. Reload masters first.');
+    }
+    if (cfg.configVersion != _loadedConfigVersion || cfg.companyName != _loadedCompanyName) {
+      if (mounted) {
+        setState(() {
+          _tallyLedgers = [];
+          _tallyItems = [];
+          _loadedConfigVersion = null;
+          _loadedCompanyName = null;
+        });
+      }
+      throw StateError('Tally configuration changed since masters were loaded. Please reload masters before saving.');
+    }
+    return (version: _loadedConfigVersion!, company: _loadedCompanyName!);
+  }
+
   Future<void> _syncStockQuantities() async {
     final cap = _capability();
     if (!cap.canSyncStockQuantities || cap.tallyConfig == null) return;
     final cfg = cap.tallyConfig!;
     setState(() => _syncing = true);
     int updated = 0;
+    int unmatched = 0;
+    int ambiguous = 0;
+    int unitMismatched = 0;
+    int negativeInvalid = 0;
     try {
+      final bound = _requireLoadedConfig(cap);
       final balances = await TallyClient.fetchStockSummary(cfg.host, cfg.companyName);
-      final byName = <String, TallyStockBalance>{
-        for (final b in balances) b.name.toLowerCase(): b,
+      final nameCounts = <String, int>{};
+      for (final b in balances) {
+        final key = b.name.trim().toLowerCase();
+        nameCounts[key] = (nameCounts[key] ?? 0) + 1;
+      }
+      final uniqueByName = <String, TallyStockBalance>{
+        for (final b in balances)
+          if (nameCounts[b.name.trim().toLowerCase()] == 1)
+            b.name.trim().toLowerCase(): b,
       };
-      final nowIso = DateTime.now().toIso8601String();
+
+      final variantKeyCounts = <String, int>{};
       for (final v in _variants) {
         final key = (v.tallyStockItemName ?? v.name).trim().toLowerCase();
-        final match = byName[key];
-        if (match != null) {
-          await supabase.from('variants').update({
-            'stock_qty': match.closingQty,
-            'stock_synced_at': nowIso,
-          }).eq('id', v.id);
-          updated++;
-        }
+        variantKeyCounts[key] = (variantKeyCounts[key] ?? 0) + 1;
       }
+
+      final payload = <Map<String, dynamic>>[];
+      for (final v in _variants) {
+        final key = (v.tallyStockItemName ?? v.name).trim().toLowerCase();
+        if ((nameCounts[key] ?? 0) > 1 || (variantKeyCounts[key] ?? 0) > 1) {
+          ambiguous++;
+          continue;
+        }
+        final match = uniqueByName[key];
+        if (match == null) {
+          unmatched++;
+          continue;
+        }
+        final matchUnit = (match.unit ?? '').trim().toLowerCase();
+        final varUnit = v.tallyUnit.trim().toLowerCase();
+        if (matchUnit.isNotEmpty && varUnit.isNotEmpty && matchUnit != varUnit) {
+          unitMismatched++;
+          continue;
+        }
+        if (!match.closingQty.isFinite || match.closingQty < 0) {
+          negativeInvalid++;
+          continue;
+        }
+        payload.add({
+          'variant_id': v.id,
+          'stock_qty': double.parse(match.closingQty.toStringAsFixed(2)),
+        });
+      }
+
+      if (payload.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'No stock quantities updated (unmatched: $unmatched, ambiguous: $ambiguous, invalid: $negativeInvalid, unit mismatch: $unitMismatched).',
+              ),
+              backgroundColor: AppTheme.warningOrange,
+            ),
+          );
+        }
+        return;
+      }
+
+      final requestedIds = payload.map((e) => e['variant_id'] as String).toSet();
+      final res = await supabase.rpc('sync_variant_stock_quantities', params: {
+        'p_updates': payload,
+        'p_expected_config_version': bound.version,
+        'p_expected_company_name': bound.company,
+      }) as Map<String, dynamic>;
+      updated = (res['updated_count'] as num?)?.toInt() ?? 0;
+      final updatedIds = (res['updated_ids'] as List<dynamic>? ?? const []).cast<String>().toSet();
+      if (updated <= 0 || updatedIds.length != requestedIds.length || !updatedIds.containsAll(requestedIds)) {
+        throw StateError('Stock sync reported mismatched updates (expected ${requestedIds.length}, got $updatedIds).');
+      }
+
       await _loadAll();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Synced stock quantities for $updated variant(s)!'),
+            content: Text(
+              'Synced $updated variant(s) (unmatched: $unmatched, ambiguous: $ambiguous, invalid: $negativeInvalid, unit mismatch: $unitMismatched).',
+            ),
             backgroundColor: AppTheme.statusSuccess,
           ),
         );
@@ -156,31 +247,51 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _autoMatchCustomers() async {
-    if (!_capability().canMatchMasters) return;
+    final cap = _capability();
+    if (!cap.canMatchMasters) return;
     setState(() => _syncing = true);
     int matched = 0;
+    int skippedAmbiguous = 0;
     try {
+      final bound = _requireLoadedConfig(cap);
       for (final c in _customers) {
         if (c.tallyLedgerName != null && c.tallyLedgerName!.isNotEmpty) continue;
         final found = _tallyLedgers.where((l) =>
             l.name.toLowerCase() == c.name.trim().toLowerCase() ||
             (c.gstin != null &&
                 c.gstin!.isNotEmpty &&
-                l.gstin?.toLowerCase() == c.gstin!.trim().toLowerCase()));
-        if (found.isNotEmpty) {
-          final ledger = found.first;
-          await supabase.from('customers').update({
-            'tally_ledger_name': ledger.name,
-            'tally_guid': ledger.guid,
-            'tally_synced_at': DateTime.now().toIso8601String(),
-          }).eq('id', c.id);
-          matched++;
+                l.gstin?.toLowerCase() == c.gstin!.trim().toLowerCase())).toList();
+        if (found.length > 1) {
+          skippedAmbiguous++;
+          continue;
+        }
+        if (found.length == 1) {
+          final ledger = found.single;
+          final res = await supabase.rpc('map_customer_tally_ledger', params: {
+            'p_customer_id': c.id,
+            'p_ledger_name': ledger.name,
+            'p_expected_config_version': bound.version,
+            'p_expected_company_name': bound.company,
+            'p_guid': ledger.guid,
+          });
+          if (((res as Map)['updated_count'] as num?)?.toInt() == 1) {
+            matched++;
+          }
         }
       }
       await _loadAll();
       if (mounted) {
+        final msg = skippedAmbiguous > 0
+            ? 'Auto-matched $matched customer(s); skipped $skippedAmbiguous ambiguous match(es) for manual selection.'
+            : 'Auto-matched $matched customer(s)!';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Auto-matched $matched customer(s)!'), backgroundColor: AppTheme.statusSuccess),
+          SnackBar(content: Text(msg), backgroundColor: AppTheme.statusSuccess),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Customer auto-match error: $e'), backgroundColor: AppTheme.errorRed),
         );
       }
     } finally {
@@ -195,15 +306,20 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     setState(() => _syncing = true);
     int pushed = 0;
     try {
+      final bound = _requireLoadedConfig(cap);
       for (final c in _customers) {
         if (c.tallyLedgerName != null && c.tallyLedgerName!.isNotEmpty) continue;
         final res = await TallyClient.upsertCustomerLedger(cfg.host, cfg.companyName, c);
         if (res.success) {
-          await supabase.from('customers').update({
-            'tally_ledger_name': c.name,
-            'tally_synced_at': DateTime.now().toIso8601String(),
-          }).eq('id', c.id);
-          pushed++;
+          final mapRes = await supabase.rpc('map_customer_tally_ledger', params: {
+            'p_customer_id': c.id,
+            'p_ledger_name': c.name,
+            'p_expected_config_version': bound.version,
+            'p_expected_company_name': bound.company,
+          });
+          if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
+            pushed++;
+          }
         }
       }
       await _loadAll();
@@ -218,26 +334,47 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _autoMatchVariants() async {
-    if (!_capability().canMatchMasters) return;
+    final cap = _capability();
+    if (!cap.canMatchMasters) return;
     setState(() => _syncing = true);
     int matched = 0;
+    int skippedAmbiguous = 0;
     try {
+      final bound = _requireLoadedConfig(cap);
       for (final v in _variants) {
         if (v.tallyStockItemName != null && v.tallyStockItemName!.isNotEmpty) continue;
-        final found = _tallyItems.where((t) => t.name.toLowerCase() == v.name.trim().toLowerCase());
-        if (found.isNotEmpty) {
-          final item = found.first;
-          await supabase.from('variants').update({
-            'tally_stock_item_name': item.name,
-            'tally_guid': item.guid,
-          }).eq('id', v.id);
-          matched++;
+        final found = _tallyItems.where((t) => t.name.toLowerCase() == v.name.trim().toLowerCase()).toList();
+        if (found.length > 1) {
+          skippedAmbiguous++;
+          continue;
+        }
+        if (found.length == 1) {
+          final item = found.single;
+          final mapRes = await supabase.rpc('map_variant_tally_stock_item', params: {
+            'p_variant_id': v.id,
+            'p_stock_item_name': item.name,
+            'p_expected_config_version': bound.version,
+            'p_expected_company_name': bound.company,
+            'p_guid': item.guid,
+          });
+          if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
+            matched++;
+          }
         }
       }
       await _loadAll();
       if (mounted) {
+        final msg = skippedAmbiguous > 0
+            ? 'Auto-matched $matched stock item(s); skipped $skippedAmbiguous ambiguous match(es) for manual selection.'
+            : 'Auto-matched $matched stock item(s)!';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Auto-matched $matched stock item(s)!'), backgroundColor: AppTheme.statusSuccess),
+          SnackBar(content: Text(msg), backgroundColor: AppTheme.statusSuccess),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Stock auto-match error: $e'), backgroundColor: AppTheme.errorRed),
         );
       }
     } finally {
@@ -252,14 +389,20 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     setState(() => _syncing = true);
     int pushed = 0;
     try {
+      final bound = _requireLoadedConfig(cap);
       for (final v in _variants) {
         if (v.tallyStockItemName != null && v.tallyStockItemName!.isNotEmpty) continue;
         final res = await TallyClient.upsertStockItem(cfg.host, cfg.companyName, v);
         if (res.success) {
-          await supabase.from('variants').update({
-            'tally_stock_item_name': v.name,
-          }).eq('id', v.id);
-          pushed++;
+          final mapRes = await supabase.rpc('map_variant_tally_stock_item', params: {
+            'p_variant_id': v.id,
+            'p_stock_item_name': v.name,
+            'p_expected_config_version': bound.version,
+            'p_expected_company_name': bound.company,
+          });
+          if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
+            pushed++;
+          }
         }
       }
       await _loadAll();
@@ -298,12 +441,15 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       ),
     );
     if (ok == true && selected != null) {
+      final bound = _requireLoadedConfig(_capability());
       final ledger = _tallyLedgers.firstWhere((l) => l.name == selected);
-      await supabase.from('customers').update({
-        'tally_ledger_name': ledger.name,
-        'tally_guid': ledger.guid,
-        'tally_synced_at': DateTime.now().toIso8601String(),
-      }).eq('id', c.id);
+      await supabase.rpc('map_customer_tally_ledger', params: {
+        'p_customer_id': c.id,
+        'p_ledger_name': ledger.name,
+        'p_expected_config_version': bound.version,
+        'p_expected_company_name': bound.company,
+        'p_guid': ledger.guid,
+      });
       await _loadAll();
     }
   }
@@ -333,11 +479,15 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       ),
     );
     if (ok == true && selected != null) {
+      final bound = _requireLoadedConfig(_capability());
       final item = _tallyItems.firstWhere((i) => i.name == selected);
-      await supabase.from('variants').update({
-        'tally_stock_item_name': item.name,
-        'tally_guid': item.guid,
-      }).eq('id', v.id);
+      await supabase.rpc('map_variant_tally_stock_item', params: {
+        'p_variant_id': v.id,
+        'p_stock_item_name': item.name,
+        'p_expected_config_version': bound.version,
+        'p_expected_company_name': bound.company,
+        'p_guid': item.guid,
+      });
       await _loadAll();
     }
   }
@@ -607,8 +757,8 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                                               Text(v.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                                               Text(
                                                 mapped
-                                                    ? 'Tally: ${v.tallyStockItemName} • Stock: ${v.stockQty.toStringAsFixed(0)} ${v.tallyUnit}'
-                                                    : 'Not mapped to Tally • Stock: ${v.stockQty.toStringAsFixed(0)} ${v.tallyUnit}',
+                                                    ? 'Tally: ${v.tallyStockItemName} • Stock: ${v.stockQty % 1 == 0 ? v.stockQty.toStringAsFixed(0) : v.stockQty.toStringAsFixed(2)} ${v.tallyUnit}'
+                                                    : 'Not mapped to Tally • Stock: ${v.stockQty % 1 == 0 ? v.stockQty.toStringAsFixed(0) : v.stockQty.toStringAsFixed(2)} ${v.tallyUnit}',
                                                 style: TextStyle(fontSize: 12, color: mapped ? AppTheme.statusSuccess : AppTheme.statusPending),
                                               ),
                                             ],

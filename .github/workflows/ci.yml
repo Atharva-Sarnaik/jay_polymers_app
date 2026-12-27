@@ -38,10 +38,11 @@ jobs:
           dart ../scripts/phase0/check_targets.dart
           python ../scripts/phase0/test_image_target.py
 
-      - name: Rehearse isolated database restore and Phase 1 RLS
+      - name: Rehearse isolated database restore and Phase 1 & 2 PostgreSQL checks
         run: |
           python ../scripts/phase0/rehearse.py --pg-bin "$(pg_config --bindir)"
           python ../scripts/phase1/verify_db_rls.py --pg-bin "$(pg_config --bindir)"
+          python ../scripts/phase2/verify_phase2.py --pg-bin "$(pg_config --bindir)"
       - name: Exercise upgrade checks with synthetic APK metadata
         run: python ../scripts/phase0/test_android.py
 

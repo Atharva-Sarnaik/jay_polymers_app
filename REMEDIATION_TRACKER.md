@@ -94,42 +94,52 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
 - [ ] **[A01](AUDIT.md#L447) · P1 · DB** — Sales reps cannot complete Create & Order
   - Make rep Create & Order use one authorized operation to create or select a dealer, assign the rep and apply the approved onboarding rule.
   - **Verify** — A rep can reopen a newly assigned approved dealer. A failed assignment rolls back creation. An unapproved dealer cannot be billed.
+  - **Phase 2 Evidence** — Implemented in `024`, `026` (`create_or_select_dealer_atomic`, `submit_order_atomic`, `customers_select_assigned_employee` RLS, `client_operation_id` uniqueness) and `MyCustomersScreen` (persistent `pendingClientOpId`); local PostgreSQL 18 concurrency & isolation tests passed (`scripts/phase2/verify_phase2.py`). Live staging verification pending (`PHASE_2.md`).
 
 - [ ] **[A02](AUDIT.md#L455) · P1 · DB** — Manual customer records and portal accounts can split one dealer
   - Separate dealer identity from sign-in identity. Add verified memberships, invitations and a reviewed link process for existing dealers.
   - **Verify** — A dealer created before signup retains the same orders, assignments, credit and Tally ledger after signup. Duplicate names never auto-merge.
+  - **Phase 2 Evidence** — Implemented in `021`, `026`, `027` (`dealer_memberships`, `dealer_invitations`, `list_dealer_invitations`, `revoke_dealer_invitation`, `accept_invitation_by_token`, `has_active_dealer_access`, `handle_new_user` `skip_auto_customer`, RLS/Storage updates), `CustomerManagerScreen` (Invitations & Links tab + handoff dialog), `SignUpScreen` / `AccessErrorScreen` (post-login token redemption), `CustomerShell` (explicit multi-dealer selector), and `currentCustomerProvider` (no legacy ID fallback); local PostgreSQL 18 upgrade, concurrency & isolation tests passed (`scripts/phase2/verify_phase2.py`). Live staging verification pending (`PHASE_2.md`).
 
 - [ ] **[A03](AUDIT.md#L463) · P1 · DB** — Staff onboarding and admin management are incomplete
   - Add a controlled first-admin procedure, staff invitations, all-role management and protection for the last active admin.
   - **Verify** — Invite, activate, promote, demote and revoke a test staff member. Admins stay visible. Two simultaneous changes cannot remove the last administrator.
+  - **Phase 2 Evidence** — Implemented in `022`, `026` (`staff_invitations`, `audit_logs`, `bootstrap_first_admin`, `invite_staff_member`, `accept_staff_invitation`, `manage_staff_account`, `list_staff_invitations`, `revoke_staff_invitation`, `guard_last_active_admin`) and `TeamManagerScreen` (Admins, Disabled, Invitations tabs + Invite Staff); local PostgreSQL 18 concurrent last-admin & invite tests passed (`scripts/phase2/verify_phase2.py`). Live staging verification pending (`PHASE_2.md`).
 
 - [ ] **[A04](AUDIT.md#L471) · P1 · DB** — Accountants can change the controls that limit them
   - Define admin-only policy changes and delegated accounting operations. Require explicit approval for exceptions and log previous and new values.
   - **Verify** — An accountant can perform agreed billing and discount actions but cannot silently raise their own cap or redirect the Tally endpoint.
+  - **Phase 2 Evidence** — Implemented in `023`, `025`, `026` (admin-only `update_app_settings_cas`, `update_tally_config_cas`, `set_tally_issuer_mode`, `STANDALONE` guard, audit logging); local PostgreSQL 18 tests passed (`scripts/phase2/verify_phase2.py`). Live staging verification pending (`PHASE_2.md`).
 
 - [ ] **[A06](AUDIT.md#L487) · P2 · DB** — Deactivation is indistinguishable from awaiting approval
   - Introduce pending, active and disabled states. Resolve ambiguous inactive legacy rows by review. Refresh the UI on approval, return to foreground and role change.
   - **Verify** — Only pending accounts appear in approval queues. Disabling an active user is immediately enforced online. Reopening a session shows the current state.
+  - **Phase 2 Evidence** — Implemented in `021` (`lifecycle_state` on `profiles`/`customers`), `approvalLifecycleProvider` (handles omitted `app_role` claim), `AccessErrorScreen`, `RequireApprovalWrapper`, `CustomerManagerScreen` (Pending vs Disabled tabs), and `TeamManagerScreen`; local `phase2_regression_test.dart` and PostgreSQL 18 tests passed. Live staging verification pending (`PHASE_2.md`).
 
 - [ ] **[A10](AUDIT.md#L519) · P2 · Flutter** — Editing unrelated fields can silently change business limits
   - Preserve decimal settings and credit values. Reject nonfinite, ambiguous and out-of-range input in both UI and database. Distinguish unlimited credit explicitly.
   - **Verify** — Editing an unrelated field preserves 12.50% and ₹500.50. Empty or invalid input cannot grant unlimited credit or a 100% discount.
+  - **Phase 2 Evidence** — Implemented in `023` (DB numeric constraints), `AppSettingsScreen`, `ApplyDiscountScreen`, and `CustomerManagerScreen` (`_CustomerDialog` `.toStringAsFixed(2)` + Unlimited Credit toggle + strict decimal validation); local `phase2_regression_test.dart` (`500.50` credit preservation widget test) and PostgreSQL 18 tests passed (`PHASE_2.md`).
 
 - [ ] **[A11](AUDIT.md#L527) · P2 · DB** — Settings are treated as singletons without that guarantee
   - Establish one active settings version per business and one verified configuration per company connection. Apply compare-and-set updates.
   - **Verify** — A missing row blocks operations, duplicates are quarantined and the second of two stale saves gets a clear conflict.
+  - **Phase 2 Evidence** — Implemented in `023`, `026` (`idx_app_settings_singleton`, `idx_tally_config_singleton`, `settings_version`, `guard_app_settings_cas`, `update_app_settings_cas`, `update_tally_config_cas`), `appSettingsProvider` (`.limit(2)`), `tallyConfigProvider` (`.limit(2)`), `AppSettingsScreen`, and `TallySettingsScreen` (stale-save input preservation + Reload); barrier-synchronized concurrent CAS test passed (`scripts/phase2/verify_phase2.py`). Live staging verification pending (`PHASE_2.md`).
 
 - [ ] **[A12](AUDIT.md#L535) · P2 · DB** — Accountants see misleading rep and approval information
   - Return authorized rep display names and aggregate approval counts without exposing unrelated profile details.
   - **Verify** — Admin and accountant views show their permitted scope. A query failure never appears as zero pending approvals or an invented rep name.
+  - **Phase 2 Evidence** — Implemented in `024`, `026` (`get_pending_approval_counts`, `get_authorized_rep_names`, `get_dashboard_summary` excluding `DISABLED`) and `OrderQueueScreen`; local PostgreSQL 18 tests passed (`scripts/phase2/verify_phase2.py`). Live staging verification pending (`PHASE_2.md`).
 
 - [ ] **[A13](AUDIT.md#L543) · P2 · Flutter** — Registration can create a nameless dealer
   - Validate trimmed business names and reasonable email syntax at signup and in the provisioning operation. Preserve the email confirmation flow.
   - **Verify** — Whitespace-only names fail, a valid long domain suffix succeeds and verification creates one pending customer unless a permitted auto-approval rule applies.
+  - **Phase 2 Evidence** — Implemented in `SignUpScreen` (trimmed non-empty name + long-TLD regex + invitation token) and `024` (`register_customer_account`); local `phase2_regression_test.dart` and PostgreSQL 18 tests passed (`PHASE_2.md`).
 
 - [ ] **[T06](AUDIT.md#L177) · P1 · DB** — Accountant mapping and stock sync can report false success
   - Add scoped mapping and stock operations with explicit permissions and returned affected IDs. Keep unrelated customer and product edits restricted.
   - **Verify** — An authorized accountant can persist and reload the intended mapping. Denied and zero-row updates never increase success counts.
+  - **Phase 2 Evidence** — Implemented in `025`, `026`, `027`, `028`, `029` (`map_customer_tally_ledger`, `map_variant_tally_stock_item`, `sync_variant_stock_quantities` updating `stock_qty` / `stock_synced_at` with mandatory `config_version`, `company_name`, finite JSON number check, duplicate-ID rejection, and atomic rollback), `TallySyncScreen` (bound to `_loadedConfigVersion`/`_loadedCompanyName`, ambiguous/unit-mismatch skipping, fractional `22.75` display), and `GenerateInvoiceScreen`; local `phase2_regression_test.dart` and PostgreSQL 18 tests (including `22.75` readback and `NaN`/rollback rejection) passed (`scripts/phase2/verify_phase2.py`). Live staging verification pending (`PHASE_2.md`).
 
 ## Phase 3
 
