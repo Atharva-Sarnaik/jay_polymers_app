@@ -10,9 +10,10 @@ Usage:
   1. Dry run (inspect matches without uploading/writing DB):
      python upload_all_2026_images_to_supabase.py --dry-run
 
-  2. Full upload + DB sync:
-     $env:SUPABASE_URL="https://<project>.supabase.co"
-     $env:SUPABASE_SERVICE_ROLE_KEY="<service-role-key>"
+  2. Upload + DB sync on disposable local Supabase only:
+     $env:APP_ENV="local"
+     $env:SUPABASE_URL="http://127.0.0.1:54321"
+     # Supply JP_LOCAL_SERVICE_ROLE_KEY for the disposable instance via the environment.
      python upload_all_2026_images_to_supabase.py
 """
 
@@ -39,6 +40,19 @@ MASTER_CSV = ROOT / "master_catalog_2026" / "jay_polymers_2026_complete_with_ima
 STK_CSV = ROOT / "stkgrpsum_pipeline_2026" / "output" / "stkgrpsum_2026_with_images.csv"
 DEFAULT_BUCKET = "product-images"
 REPORT_CSV = ROOT / "upload_2026_supabase_report.csv"
+LOCAL_URL = "http://127.0.0.1:54321"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def open_local(req):
+    if not req.full_url.startswith(LOCAL_URL + "/"):
+        raise ValueError("Expected the disposable local Supabase instance")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    return opener.open(req, timeout=30)
 
 
 def norm_text(value: str) -> str:
@@ -240,7 +254,7 @@ def http_json_request(
         data = json.dumps(payload).encode("utf-8")
 
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with open_local(req) as resp:
         raw = resp.read().decode("utf-8").strip()
         return resp.status, json.loads(raw) if raw else None
 
@@ -290,7 +304,7 @@ def upload_webp_with_retry(
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, data=blob, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with open_local(req) as resp:
                 resp.read()
             return
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
@@ -324,14 +338,19 @@ def build_public_url(base_url: str, bucket: str, object_key: str) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Upload 2026 WebP catalog images & sync Supabase DB.")
+    parser = argparse.ArgumentParser(description="Check or upload 2026 images locally.", allow_abbrev=False)
     parser.add_argument("--supabase-url", default=os.environ.get("SUPABASE_URL", "").strip())
-    parser.add_argument("--service-key", default=os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip())
+    parser.add_argument("--service-key", help=argparse.SUPPRESS)
     parser.add_argument("--bucket", default=DEFAULT_BUCKET)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--overwrite-existing", action="store_true", help="Overwrite variants/series that already have an image URL.")
     parser.add_argument("--dry-run", action="store_true", help="Verify local WebPs & preview DB matches without uploading or writing.")
     args = parser.parse_args()
+    if args.service_key is not None:
+        parser.error("Do not pass credentials on the command line.")
+    if args.supabase_url and (os.environ.get("APP_ENV") != "local" or args.supabase_url != LOCAL_URL):
+        parser.error("Maintenance requires an explicit isolated local target.")
+    args.service_key = os.environ.get("JP_LOCAL_SERVICE_ROLE_KEY", "").strip()
 
     index = ImageCatalogIndex()
     index.add_master_rows()
@@ -349,7 +368,7 @@ def main() -> int:
 
     if not args.supabase_url or not args.service_key:
         print(
-            "\n[INFO] SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not provided — skipping remote upload & DB sync.\n"
+            "\n[INFO] No local target or JP_LOCAL_SERVICE_ROLE_KEY. Skipping upload and DB sync.\n"
             "Local WebP index validation succeeded."
         )
         return 0

@@ -133,7 +133,7 @@ flutter run -d <emulator-id> --no-pub --dart-define-from-file=config/emulator.js
 flutter build apk --debug --no-pub --dart-define-from-file=config/emulator.json
 ```
 
-Replace the device placeholder with the ID from `flutter devices`. Use `config/staging.json` instead on a dedicated staging device. Keep client installs intact. The checked-in Android release configuration still uses debug signing. Release distribution is on hold.
+Replace the device placeholder with the ID from `flutter devices`. Use `config/staging.json` instead on a dedicated staging device. Keep client installs intact. Android release configuration falls back to debug signing without a configured release keystore. Release distribution and Shorebird updates are on hold. See the [local Android update test](PHASE_0.md#android-upgrade-rehearsal-with-synthetic-data).
 
 ### Database and maintenance
 

@@ -113,13 +113,25 @@ def rehearse(bin_dir, tmp, verify_invoice=False):
             raise AssertionError('Maintenance changed records or returned unexpected cases')
         print('Read-only review preserved three orders, two lines and two objects.')
 
-        # Make the pending fixture conflict with the sold one inside a
-        # rolled-back transaction. Never change the read-only report itself.
+        # Migration 014 rejects a repeated draft on the current schema.
+        # Historical data can still have duplicates. Exercise the same report
+        # on a session-local copy without weakening the migrated orders table.
+        sql("""
+          DO $$
+          BEGIN
+            UPDATE public.orders SET local_draft_id='sold' WHERE local_draft_id='pending';
+            RAISE EXCEPTION 'Duplicate draft was accepted';
+          EXCEPTION WHEN unique_violation THEN
+            NULL;
+          END $$;
+        """)
+        print('Current schema rejected a duplicate local draft.')
         sold = sql("SELECT id FROM orders WHERE local_draft_id='sold';")
         pending = sql("SELECT id FROM orders WHERE local_draft_id='pending';")
         conflict = sql("""
           BEGIN;
-          UPDATE orders SET local_draft_id='sold', invoice_number=' safe-1 ',
+          CREATE TEMP TABLE orders ON COMMIT DROP AS TABLE public.orders;
+          UPDATE pg_temp.orders SET local_draft_id='sold', invoice_number=' safe-1 ',
             tally_voucher_number='safe-1', tally_sync_status='POSTED'
           WHERE local_draft_id='pending';
         """ + report + '\nROLLBACK;')

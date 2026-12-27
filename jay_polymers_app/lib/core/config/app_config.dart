@@ -33,5 +33,5 @@ class AppConfig {
   static const String bucketAppReleases = 'app-releases';
 
   static String get latestReleaseManifestUrl =>
-      '$supabaseUrl/storage/v1/object/public/$bucketAppReleases/latest.json';
+      '${target.url}/storage/v1/object/public/$bucketAppReleases/latest.json';
 }

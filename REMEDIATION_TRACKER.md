@@ -29,6 +29,8 @@ For each change record, capture issue ID, build and migration version, test envi
 
 **Baseline and containment** · [Phase instructions](PRODUCTION_PLAN.md#phase-0) · [Implementation evidence and open gates](PHASE_0.md)
 
+Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF recovery, Android package verification, signed-out startup and an in-place update with synthetic pending work. The [remaining checks](PHASE_0.md#gate-status) require client-specific evidence. The original findings stay open until verified.
+
 - [ ] **[C01](AUDIT.md#L553) · P1 · Data** — A maintenance script deletes historical order lines
   - Retire the destructive Vectus and empty-order cleanup paths. Replace them with read-only discrepancy reports and explicit recovery cases.
   - **Verify** — A test database with sold, pending and empty orders keeps every original order line, attachment and ID after the supported maintenance workflow.

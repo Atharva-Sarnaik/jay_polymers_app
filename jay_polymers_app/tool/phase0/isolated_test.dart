@@ -39,6 +39,10 @@ void main() {
   );
   setUpAll(() {
     expect(AppConfig.target.environment, 'local');
+    expect(
+      AppConfig.latestReleaseManifestUrl,
+      'http://127.0.0.1:54321/storage/v1/object/public/app-releases/latest.json',
+    );
     expect(AppConfig.target.allowsTally(Uri.parse(config.host)), isTrue);
   });
 

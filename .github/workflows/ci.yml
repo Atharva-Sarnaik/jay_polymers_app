@@ -35,6 +35,7 @@ jobs:
           flutter test --no-pub
           flutter test --no-pub --dart-define-from-file=config/test.example.json tool/phase0/isolated_test.dart
           dart ../scripts/phase0/check_targets.dart
+          python ../scripts/phase0/test_image_target.py
 
       - name: Rehearse isolated database restore
         run: python ../scripts/phase0/rehearse.py --pg-bin "$(pg_config --bindir)"
