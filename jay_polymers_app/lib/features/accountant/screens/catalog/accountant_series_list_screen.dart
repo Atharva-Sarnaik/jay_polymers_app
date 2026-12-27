@@ -1,12 +1,15 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/supabase/supabase_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/responsive.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../shared/models/models.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/catalog_helpers.dart';
 import '../../../../shared/widgets/series_category_bar.dart';
 import '../../../admin/screens/series_list_screen.dart' show seriesForBrandProvider;
 
@@ -20,10 +23,19 @@ class AccountantSeriesListScreen extends ConsumerStatefulWidget {
 
 class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesListScreen> {
   String _selectedCategory = 'All';
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final seriesAsync = ref.watch(seriesForBrandProvider(widget.brandId));
+    final brandName = ref.watch(brandTitleProvider(widget.brandId)).valueOrNull;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -31,7 +43,7 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            padding: Responsive.headerPadding(context),
             child: Row(children: [
               IconButton(
                 icon: const Icon(Icons.arrow_back),
@@ -39,8 +51,18 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
               ),
               const SizedBox(width: 8),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Series', style: Theme.of(context).textTheme.displayMedium),
-                Text('Select a series to manage discounts', style: Theme.of(context).textTheme.bodyMedium),
+                Text(
+                  brandName != null ? '$brandName — Series' : 'Series',
+                  style: Theme.of(context).textTheme.displayMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  brandName != null ? 'Select a $brandName series to manage discounts' : 'Select a series to manage discounts',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ])),
             ]),
           ),
@@ -52,10 +74,21 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
                 if (seriesList.isEmpty) {
                   return Center(child: Text('No series available', style: Theme.of(context).textTheme.bodyMedium));
                 }
-                final filtered = filterSeriesByCategory(seriesList, _selectedCategory);
+                final categoryFiltered = filterSeriesByCategory(seriesList, _selectedCategory);
+                final q = _query.trim().toLowerCase();
+                final filtered = q.isEmpty
+                    ? categoryFiltered
+                    : categoryFiltered.where((s) => s.name.toLowerCase().contains(q)).toList();
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    CatalogSearchField(
+                      controller: _searchCtrl,
+                      query: _query,
+                      hintText: 'Search series...',
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
                     SeriesCategoryBar(
                       seriesList: seriesList,
                       selectedCategory: _selectedCategory,
@@ -66,25 +99,29 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
                       child: filtered.isEmpty
                           ? Center(
                               child: Text(
-                                'No $_selectedCategory series available',
+                                q.isNotEmpty
+                                    ? 'No series matching "$_query"'
+                                    : 'No $_selectedCategory series available',
                                 style: Theme.of(context).textTheme.bodyMedium,
                               ),
                             )
-                          : GridView.builder(
-                              padding: const EdgeInsets.all(16),
-                              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 220,
-                                childAspectRatio: 0.8,
-                                crossAxisSpacing: 12,
-                                mainAxisSpacing: 12,
-                              ),
-                              itemCount: filtered.length,
-                              itemBuilder: (_, i) => _SeriesCard(
-                                series: filtered[i],
-                                onTapVariants: () => context.push(
-                                  AppRoutes.accountantVariants.replaceFirst(':seriesId', filtered[i].id),
+                          : LayoutBuilder(
+                              builder: (context, constraints) => GridView.builder(
+                                padding: Responsive.pagePadding(context),
+                                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: Responsive.gridColumns(constraints.maxWidth),
+                                  childAspectRatio: 0.8,
+                                  crossAxisSpacing: 12,
+                                  mainAxisSpacing: 12,
                                 ),
-                                onSetDiscount: () => _showDiscountDialog(context, filtered[i]),
+                                itemCount: filtered.length,
+                                itemBuilder: (_, i) => _SeriesCard(
+                                  series: filtered[i],
+                                  onTapVariants: () => context.push(
+                                    AppRoutes.accountantVariants.replaceFirst(':seriesId', filtered[i].id),
+                                  ),
+                                  onSetDiscount: () => _showDiscountDialog(context, filtered[i]),
+                                ),
                               ),
                             ),
                     ),
@@ -123,12 +160,27 @@ class _SeriesCard extends StatelessWidget {
         children: [
           // Hero image
           Expanded(
-            child: series.heroImageUrl != null
-                ? Image.network(series.heroImageUrl!, fit: BoxFit.cover)
-                : Container(
-                    color: AppTheme.pageBackground,
-                    child: const Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
-                  ),
+            child: Container(
+              color: series.heroImageUrl != null ? Colors.white : AppTheme.pageBackground,
+              padding: series.heroImageUrl != null ? const EdgeInsets.all(10) : EdgeInsets.zero,
+              child: series.heroImageUrl != null
+                  ? CachedNetworkImage(
+                      imageUrl: series.heroImageUrl!,
+                      fit: BoxFit.contain,
+                      memCacheWidth: 420,
+                      memCacheHeight: 420,
+                      fadeInDuration: const Duration(milliseconds: 160),
+                      placeholder: (_, _) => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary),
+                      ),
+                      errorWidget: (_, _, _) => const Center(
+                        child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                      ),
+                    )
+                  : const Center(
+                      child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                    ),
+            ),
           ),
           // Name
           Padding(

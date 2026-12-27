@@ -3,17 +3,35 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/responsive.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../shared/models/models.dart';
+import '../../../../shared/widgets/catalog_helpers.dart';
+import '../../../../shared/widgets/product_thumbnail.dart';
 import '../../../admin/screens/variant_list_screen.dart' show variantsForSeriesProvider;
 
-class AccountantVariantListScreen extends ConsumerWidget {
+class AccountantVariantListScreen extends ConsumerStatefulWidget {
   final String seriesId;
   const AccountantVariantListScreen({super.key, required this.seriesId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final variantsAsync = ref.watch(variantsForSeriesProvider(seriesId));
+  ConsumerState<AccountantVariantListScreen> createState() => _AccountantVariantListScreenState();
+}
+
+class _AccountantVariantListScreenState extends ConsumerState<AccountantVariantListScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final variantsAsync = ref.watch(variantsForSeriesProvider(widget.seriesId));
+    final header = ref.watch(seriesHeaderProvider(widget.seriesId)).valueOrNull;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -21,13 +39,23 @@ class AccountantVariantListScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            padding: Responsive.headerPadding(context),
             child: Row(children: [
               IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
               const SizedBox(width: 8),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Variants', style: Theme.of(context).textTheme.displayMedium),
-                Text('Products within this series', style: Theme.of(context).textTheme.bodyMedium),
+                Text(
+                  header?.seriesName != null ? '${header!.seriesName} — Variants' : 'Variants',
+                  style: Theme.of(context).textTheme.displayMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  header?.brandName != null ? '${header!.brandName} · Products within this series' : 'Products within this series',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ])),
             ]),
           ),
@@ -35,18 +63,49 @@ class AccountantVariantListScreen extends ConsumerWidget {
             child: variantsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('Error: $e')),
-              data: (variants) => variants.isEmpty
-                  ? Center(child: Text('No variants available', style: Theme.of(context).textTheme.bodyMedium))
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: variants.length,
-                      itemBuilder: (_, i) => _VariantCard(
-                        variant: variants[i],
-                        onDiscount: () => context.push(
-                          AppRoutes.accountantVariantDiscount.replaceFirst(':variantId', variants[i].id),
-                        ),
-                      ),
+              data: (variants) {
+                if (variants.isEmpty) {
+                  return Center(child: Text('No variants available', style: Theme.of(context).textTheme.bodyMedium));
+                }
+                final q = _query.trim().toLowerCase();
+                final filtered = q.isEmpty
+                    ? variants
+                    : variants
+                        .where((v) =>
+                            v.name.toLowerCase().contains(q) ||
+                            (v.hsnCode?.toLowerCase().contains(q) ?? false))
+                        .toList();
+                return Column(
+                  children: [
+                    CatalogSearchField(
+                      controller: _searchCtrl,
+                      query: _query,
+                      hintText: 'Search variants or HSN...',
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                      onChanged: (v) => setState(() => _query = v),
                     ),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No variants matching "$_query"',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: Responsive.pagePadding(context),
+                              itemCount: filtered.length,
+                              itemBuilder: (_, i) => _VariantCard(
+                                variant: filtered[i],
+                                onDiscount: () => context.push(
+                                  AppRoutes.accountantVariantDiscount.replaceFirst(':variantId', filtered[i].id),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -67,52 +126,110 @@ class _VariantCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(variant.name, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                RichText(
-                  text: TextSpan(
-                    style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+        padding: const EdgeInsets.all(14),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxWidth < 480;
+            final details = Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ProductThumbnail(
+                  imageUrl: variant.imageUrl,
+                  productName: variant.name,
+                  size: 60,
+                  borderRadius: 10,
+                  innerPadding: 5,
+                  enableLightbox: true,
+                  memCacheSize: 220,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const TextSpan(text: 'MRP: '),
-                      TextSpan(text: '₹${variant.mrp.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                      Text(variant.name, style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          RichText(
+                            text: TextSpan(
+                              style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                              children: [
+                                const TextSpan(text: 'MRP: '),
+                                TextSpan(
+                                  text: '₹${variant.mrp.toStringAsFixed(2)}',
+                                  style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (variant.currentDiscountRate > 0)
+                            _InfoChip(
+                              'Std ${variant.currentDiscountRate.toStringAsFixed(1)}% → ₹${discountedPrice.toStringAsFixed(2)}',
+                              AppTheme.accentPrimary,
+                            ),
+                          RichText(
+                            text: TextSpan(
+                              style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                              children: [
+                                const TextSpan(text: 'Std Pkg: '),
+                                TextSpan(
+                                  text: '${variant.stdPkgQty}',
+                                  style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (variant.hsnCode != null) _InfoChip('HSN: ${variant.hsnCode}', AppTheme.textMuted),
+                        ],
+                      ),
+                      if (variant.specs.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: variant.specs
+                              .map((s) => _InfoChip('${s.key}: ${s.value}', AppTheme.surfaceHover))
+                              .toList(),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                if (variant.currentDiscountRate > 0)
-                  _InfoChip('Std ${variant.currentDiscountRate.toStringAsFixed(1)}% → ₹${discountedPrice.toStringAsFixed(2)}', AppTheme.accentPrimary),
-                RichText(
-                  text: TextSpan(
-                    style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
-                    children: [
-                      const TextSpan(text: 'Std Pkg: '),
-                      TextSpan(text: '${variant.stdPkgQty}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
-                    ],
-                  ),
-                ),
-                if (variant.hsnCode != null) _InfoChip('HSN: ${variant.hsnCode}', AppTheme.textMuted),
-              ]),
-              if (variant.specs.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Wrap(spacing: 8, children: variant.specs.map((s) => _InfoChip('${s.key}: ${s.value}', AppTheme.surfaceHover)).toList()),
               ],
-            ]),
-          ),
-          ElevatedButton.icon(
-            onPressed: onDiscount,
-            icon: const Icon(Icons.discount_outlined, size: 16),
-            label: const Text('Set Discount Rate'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.surfaceHover,
-              foregroundColor: AppTheme.accentPrimary,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            ),
-          ),
-        ]),
+            );
+            final actionButton = ElevatedButton.icon(
+              onPressed: onDiscount,
+              icon: const Icon(Icons.discount_outlined, size: 16),
+              label: const Text('Set Discount Rate'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.surfaceHover,
+                foregroundColor: AppTheme.accentPrimary,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              ),
+            );
+            if (compact) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  details,
+                  const SizedBox(height: 10),
+                  actionButton,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: details),
+                const SizedBox(width: 12),
+                actionButton,
+              ],
+            );
+          },
+        ),
       ),
     );
   }

@@ -12,6 +12,7 @@ import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/catalog_helpers.dart';
 import '../../../shared/widgets/series_category_bar.dart';
 import '../../rep/providers/cart_provider.dart';
 
@@ -30,10 +31,19 @@ class CustomerSeriesCatalogScreen extends ConsumerStatefulWidget {
 
 class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCatalogScreen> {
   String _selectedCategory = 'All';
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final seriesAsync = ref.watch(seriesForBrandCustomerProvider(widget.brandId));
+    final brandName = ref.watch(brandTitleProvider(widget.brandId)).valueOrNull;
     final cart = ref.watch(cartProvider);
 
     return Scaffold(
@@ -60,15 +70,17 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
                   },
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Select Series',
-                    style: TextStyle(
+                    brandName != null ? '$brandName — Series' : 'Select Series',
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: AppTheme.textPrimary,
                       letterSpacing: -0.3,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 IconButton(
@@ -92,10 +104,21 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
               data: (seriesList) {
-                final filtered = filterSeriesByCategory(seriesList, _selectedCategory);
+                final categoryFiltered = filterSeriesByCategory(seriesList, _selectedCategory);
+                final q = _query.trim().toLowerCase();
+                final filtered = q.isEmpty
+                    ? categoryFiltered
+                    : categoryFiltered.where((s) => s.name.toLowerCase().contains(q)).toList();
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    CatalogSearchField(
+                      controller: _searchCtrl,
+                      query: _query,
+                      hintText: 'Search series...',
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
                     SeriesCategoryBar(
                       seriesList: seriesList,
                       selectedCategory: _selectedCategory,
@@ -105,7 +128,9 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
                       child: filtered.isEmpty
                           ? Center(
                               child: Text(
-                                'No $_selectedCategory series in this brand',
+                                q.isNotEmpty
+                                    ? 'No series matching "$_query"'
+                                    : 'No $_selectedCategory series in this brand',
                                 style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
                               ),
                             )
@@ -139,12 +164,19 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
                                         children: [
                                           Expanded(
                                             child: Container(
-                                              color: AppTheme.pageBackground,
+                                              color: series.heroImageUrl != null ? Colors.white : AppTheme.pageBackground,
+                                              padding: series.heroImageUrl != null ? const EdgeInsets.all(10) : EdgeInsets.zero,
                                               child: series.heroImageUrl != null
                                                   ? CachedNetworkImage(
                                                       imageUrl: series.heroImageUrl!,
-                                                      fit: BoxFit.cover,
+                                                      fit: BoxFit.contain,
+                                                      memCacheWidth: 420,
+                                                      memCacheHeight: 420,
+                                                      fadeInDuration: const Duration(milliseconds: 160),
                                                       placeholder: (_, _) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary)),
+                                                      errorWidget: (_, _, _) => const Center(
+                                                        child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                                                      ),
                                                     )
                                                   : const Center(
                                                       child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),

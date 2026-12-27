@@ -12,6 +12,7 @@ import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/catalog_helpers.dart';
 import '../../rep/providers/cart_provider.dart';
 
 final brandsForCustomerProvider = FutureProvider.autoDispose<List<Brand>>((ref) async {
@@ -19,12 +20,26 @@ final brandsForCustomerProvider = FutureProvider.autoDispose<List<Brand>>((ref) 
   return (data as List).map((j) => Brand.fromJson(j)).toList();
 });
 
-class CustomerBrandCatalogScreen extends ConsumerWidget {
+class CustomerBrandCatalogScreen extends ConsumerStatefulWidget {
   final String customerId;
   const CustomerBrandCatalogScreen({super.key, required this.customerId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CustomerBrandCatalogScreen> createState() => _CustomerBrandCatalogScreenState();
+}
+
+class _CustomerBrandCatalogScreenState extends ConsumerState<CustomerBrandCatalogScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final brandsAsync = ref.watch(brandsForCustomerProvider);
     final cart = ref.watch(cartProvider);
 
@@ -77,29 +92,56 @@ class CustomerBrandCatalogScreen extends ConsumerWidget {
             child: brandsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
-              data: (brands) => LayoutBuilder(
-                builder: (context, constraints) {
-                  int crossAxisCount = 2;
-                  if (constraints.maxWidth > 1200) {
-                    crossAxisCount = 5;
-                  } else if (constraints.maxWidth > 900) {
-                    crossAxisCount = 4;
-                  } else if (constraints.maxWidth > 600) {
-                    crossAxisCount = 3;
-                  }
-
-                  return GridView.builder(
-                    padding: const EdgeInsets.all(16),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossAxisCount,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 14,
-                      childAspectRatio: 0.9,
+              data: (brands) {
+                if (brands.isEmpty) {
+                  return const Center(
+                    child: Text('No brands available', style: TextStyle(color: AppTheme.textSecondary)),
+                  );
+                }
+                final q = _query.trim().toLowerCase();
+                final filtered = q.isEmpty
+                    ? brands
+                    : brands.where((b) => b.name.toLowerCase().contains(q)).toList();
+                return Column(
+                  children: [
+                    CatalogSearchField(
+                      controller: _searchCtrl,
+                      query: _query,
+                      hintText: 'Search brands...',
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      onChanged: (v) => setState(() => _query = v),
                     ),
-                    itemCount: brands.length,
-                    itemBuilder: (context, index) {
-                      final brand = brands[index];
-                      return AppCard(
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No brands matching "$_query"',
+                                style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
+                              ),
+                            )
+                          : LayoutBuilder(
+                              builder: (context, constraints) {
+                                int crossAxisCount = 2;
+                                if (constraints.maxWidth > 1200) {
+                                  crossAxisCount = 5;
+                                } else if (constraints.maxWidth > 900) {
+                                  crossAxisCount = 4;
+                                } else if (constraints.maxWidth > 600) {
+                                  crossAxisCount = 3;
+                                }
+
+                                return GridView.builder(
+                                  padding: const EdgeInsets.all(16),
+                                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: crossAxisCount,
+                                    crossAxisSpacing: 14,
+                                    mainAxisSpacing: 14,
+                                    childAspectRatio: 0.9,
+                                  ),
+                                  itemCount: filtered.length,
+                                  itemBuilder: (context, index) {
+                                    final brand = filtered[index];
+                                    return AppCard(
                         padding: EdgeInsets.zero,
                         onTap: () => context.push(AppRoutes.customerSeries.replaceFirst(':brandId', brand.id)),
                         child: Column(
@@ -139,11 +181,15 @@ class CustomerBrandCatalogScreen extends ConsumerWidget {
                             ),
                           ],
                         ),
-                      );
-                    },
-                  );
-                },
-              ),
+                                    );
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],

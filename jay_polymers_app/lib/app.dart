@@ -9,11 +9,16 @@ import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/config/app_config.dart';
 
-class JayPolymersApp extends ConsumerWidget {
+class JayPolymersApp extends ConsumerStatefulWidget {
   const JayPolymersApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<JayPolymersApp> createState() => _JayPolymersAppState();
+}
+
+class _JayPolymersAppState extends ConsumerState<JayPolymersApp> {
+  @override
+  Widget build(BuildContext context) {
     ref.watch(syncAutoTriggerProvider);
     final router = ref.watch(routerProvider);
 

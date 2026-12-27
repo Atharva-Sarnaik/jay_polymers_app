@@ -1,0 +1,132 @@
+name: Android OTA Release
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'jay_polymers_app/**'
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'auto = release if new version else Shorebird patch'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - release
+          - patch
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: jay_polymers_app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify signing and Shorebird secrets exist
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SB_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PW" ] || [ -z "$KEY_PW" ] || [ -z "$KEY_ALIAS" ] || [ -z "$SB_TOKEN" ]; then
+            echo "::error::Missing required secrets (ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS, SHOREBIRD_TOKEN)."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+
+      - uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Decode Android release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+          cat <<EOF > android/key.properties
+          storePassword=$STORE_PW
+          keyPassword=$KEY_PW
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Determine release vs Shorebird patch
+        id: plan
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          MODE_INPUT: ${{ github.event.inputs.mode || 'auto' }}
+        run: |
+          APP_VERSION=$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+
+          if [ "$MODE_INPUT" = "release" ] || [ "$MODE_INPUT" = "patch" ]; then
+            echo "action=${MODE_INPUT}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          RELEASES_OUT=$(shorebird releases list --json 2>&1 || true)
+          EXISTS=$(APP_VERSION="$APP_VERSION" python3 -c '
+          import json, os, sys
+          target = os.environ["APP_VERSION"]
+          found = False
+          for line in sys.stdin:
+              line = line.strip()
+              if line.startswith("{"):
+                  try:
+                      data = json.loads(line)
+                      releases = data.get("data", {}).get("releases", [])
+                      if any(r.get("version") == target for r in releases):
+                          found = True
+                  except Exception:
+                      pass
+          print("true" if found else "false")
+          ' <<< "$RELEASES_OUT")
+
+          if [ "$EXISTS" = "true" ]; then
+            echo "action=patch" >> "$GITHUB_OUTPUT"
+          else
+            echo "action=release" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & publish Shorebird Android release APK
+        if: steps.plan.outputs.action == 'release'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: shorebird release android --artifact apk --flutter-version=3.38.5 -- --no-tree-shake-icons
+
+      - name: Upload Shorebird release APK artifact
+        if: steps.plan.outputs.action == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jay-polymers-oms-android-apk
+          path: jay_polymers_app/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+
+      - name: Publish Shorebird OTA patch (~1-2 MB)
+        if: steps.plan.outputs.action == 'patch'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: shorebird patch android --release-version="${{ steps.plan.outputs.app_version }}" --track=stable -- --no-tree-shake-icons

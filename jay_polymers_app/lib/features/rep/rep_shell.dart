@@ -7,8 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/auth_provider.dart';
 import '../../core/router/app_router.dart';
-import '../../core/theme/app_theme.dart';
-import '../../shared/widgets/sync_indicator.dart';
+import '../../shared/widgets/adaptive_shell.dart';
 import '../../shared/widgets/app_sidebar.dart';
 
 class RepShell extends ConsumerWidget {
@@ -18,7 +17,6 @@ class RepShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).matchedLocation;
-    final isDesktop = MediaQuery.of(context).size.width >= 800;
 
     final navItems = [
       const AppNavItem(AppRoutes.repCustomers, Icons.people_outline, Icons.people, 'Customers'),
@@ -28,69 +26,17 @@ class RepShell extends ConsumerWidget {
     int selectedIndex = navItems.indexWhere((n) => location.startsWith(n.path));
     if (selectedIndex < 0) selectedIndex = 0;
 
-    if (isDesktop) {
-      return Scaffold(
-        backgroundColor: AppTheme.pageBackground,
-        body: Row(
-          children: [
-            AppSidebar(
-              navItems: navItems,
-              selectedIndex: selectedIndex,
-              roleLabel: 'Sales Rep',
-              onTap: (i) => context.go(navItems[i].path),
-              onSignOut: () async {
-                await ref.read(authProvider.notifier).signOut();
-                if (context.mounted) context.go(AppRoutes.login);
-              },
-            ),
-            Expanded(
-              child: ColoredBox(
-                color: AppTheme.pageBackground,
-                child: child,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: AppTheme.pageBackground,
-      appBar: AppBar(
-        title: const Text('Jay Polymers'),
-        actions: [
-          const Padding(
-            padding: EdgeInsets.only(right: 8),
-            child: Center(child: SyncIndicator()),
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout_outlined, size: 20),
-            tooltip: 'Sign out',
-            onPressed: () async {
-              await ref.read(authProvider.notifier).signOut();
-              if (context.mounted) context.go(AppRoutes.login);
-            },
-          ),
-        ],
-      ),
-      body: child,
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
-        ),
-        child: NavigationBar(
-          selectedIndex: selectedIndex,
-          onDestinationSelected: (i) => context.go(navItems[i].path),
-          backgroundColor: AppTheme.surfaceElevated,
-          indicatorColor: AppTheme.accentTint,
-          elevation: 0,
-          destinations: navItems.map((n) => NavigationDestination(
-            icon: Icon(n.icon, color: AppTheme.textMuted, size: 22),
-            selectedIcon: Icon(n.selectedIcon, color: AppTheme.accentPrimary, size: 22),
-            label: n.label,
-          )).toList(),
-        ),
-      ),
+    return AdaptiveShell(
+      navItems: navItems,
+      selectedIndex: selectedIndex,
+      roleLabel: 'Sales Rep',
+      mobileTitle: 'Jay Polymers',
+      onSelectIndex: (i) => context.go(navItems[i].path),
+      onSignOut: () async {
+        await ref.read(authProvider.notifier).signOut();
+        if (context.mounted) context.go(AppRoutes.login);
+      },
+      child: child,
     );
   }
 }

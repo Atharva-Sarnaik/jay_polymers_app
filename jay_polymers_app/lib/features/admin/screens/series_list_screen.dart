@@ -1,6 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // series_list_screen.dart — Admin: manage series within a brand
 // ─────────────────────────────────────────────────────────────
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,10 +11,15 @@ import 'dart:io';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/responsive.dart';
 import '../../../core/router/app_router.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+import '../../../shared/widgets/catalog_helpers.dart';
+import '../../customer/screens/customer_variant_catalog_screen.dart';
+import '../../rep/screens/variant_catalog_screen.dart';
+import 'variant_list_screen.dart';
 import '../../../shared/widgets/series_category_bar.dart';
 
 final seriesForBrandProvider = FutureProvider.autoDispose.family<List<Series>, String>((ref, brandId) async {
@@ -31,10 +37,61 @@ class SeriesListScreen extends ConsumerStatefulWidget {
 
 class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
   String _selectedCategory = 'All';
+  bool _selectionMode = false;
+  bool _deletingBulk = false;
+  final Set<String> _selectedIds = {};
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toggleSelection(String id) {
+    setState(() {
+      if (_selectedIds.contains(id)) {
+        _selectedIds.remove(id);
+        if (_selectedIds.isEmpty) _selectionMode = false;
+      } else {
+        _selectionMode = true;
+        _selectedIds.add(id);
+      }
+    });
+  }
+
+  void _exitSelection() => setState(() {
+        _selectionMode = false;
+        _selectedIds.clear();
+      });
+
+  Future<void> _bulkDeleteSelected() async {
+    setState(() => _deletingBulk = true);
+    try {
+      final didDelete = await bulkDeleteCatalogRows(
+        context: context,
+        table: 'series',
+        singularLabel: 'Series',
+        pluralLabel: 'Series',
+        ids: _selectedIds.toList(),
+        extraWarning: 'Deleting selected series removes their unreferenced variants. Items used in existing orders are preserved safely.',
+      );
+      if (didDelete) {
+        ref.invalidate(seriesForBrandProvider(widget.brandId));
+      }
+      _exitSelection();
+    } finally {
+      if (mounted) setState(() => _deletingBulk = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final seriesAsync = ref.watch(seriesForBrandProvider(widget.brandId));
+    final brandName = ref.watch(brandTitleProvider(widget.brandId)).valueOrNull;
+    final allSeries = seriesAsync.valueOrNull ?? const <Series>[];
+    final filteredVisible = filterSeriesByCategory(allSeries, _selectedCategory);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -54,29 +111,58 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                   onPressed: () => context.pop(),
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Product Series',
-                        style: TextStyle(
+                        brandName != null ? '$brandName — Product Series' : 'Product Series',
+                        style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
                           color: AppTheme.textPrimary,
                           letterSpacing: -0.3,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        'Manage product lines within this brand',
-                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        brandName != null
+                            ? 'Manage product lines in $brandName'
+                            : 'Manage product lines within this brand',
+                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
+                if (allSeries.isNotEmpty)
+                  IconButton(
+                    icon: Icon(
+                      Icons.checklist_rounded,
+                      size: 20,
+                      color: _selectionMode ? AppTheme.accentPrimary : AppTheme.textSecondary,
+                    ),
+                    tooltip: _selectionMode ? 'Cancel selection' : 'Bulk select & delete',
+                    onPressed: () => setState(() {
+                      _selectionMode = !_selectionMode;
+                      if (!_selectionMode) _selectedIds.clear();
+                    }),
+                  ),
               ],
             ),
           ),
+          if (_selectionMode)
+            CatalogBulkActionBar(
+              selectedCount: _selectedIds.length,
+              totalCount: filteredVisible.length,
+              busy: _deletingBulk,
+              onSelectAll: () => setState(() => _selectedIds.addAll(filteredVisible.map((s) => s.id))),
+              onClearSelection: () => setState(() => _selectedIds.clear()),
+              onCancel: _exitSelection,
+              onDeleteSelected: _bulkDeleteSelected,
+            ),
           Expanded(
             child: seriesAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
@@ -100,40 +186,65 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                     )
                   : Builder(
                       builder: (context) {
-                        final filtered = filterSeriesByCategory(seriesList, _selectedCategory);
+                        final categoryFiltered = filterSeriesByCategory(seriesList, _selectedCategory);
+                        final q = _query.trim().toLowerCase();
+                        final filtered = q.isEmpty
+                            ? categoryFiltered
+                            : categoryFiltered
+                                .where((s) => s.name.toLowerCase().contains(q))
+                                .toList();
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            CatalogSearchField(
+                              controller: _searchCtrl,
+                              query: _query,
+                              hintText: 'Search series...',
+                              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                              onChanged: (v) => setState(() => _query = v),
+                            ),
                             SeriesCategoryBar(
                               seriesList: seriesList,
                               selectedCategory: _selectedCategory,
-                              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                               onSelected: (cat) => setState(() => _selectedCategory = cat),
                             ),
                             Expanded(
                               child: filtered.isEmpty
                                   ? Center(
                                       child: Text(
-                                        'No $_selectedCategory series in this brand',
+                                        q.isNotEmpty
+                                            ? 'No series matching "$_query"'
+                                            : 'No $_selectedCategory series in this brand',
                                         style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
                                       ),
                                     )
-                                  : GridView.builder(
-                                      padding: const EdgeInsets.all(20),
-                                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                                        maxCrossAxisExtent: 240,
-                                        childAspectRatio: 0.85,
-                                        crossAxisSpacing: 14,
-                                        mainAxisSpacing: 14,
-                                      ),
-                                      itemCount: filtered.length,
-                                      itemBuilder: (_, i) => _SeriesCard(
-                                        series: filtered[i],
-                                        onEdit: () => _showDialog(context, ref, series: filtered[i]),
-                                        onDelete: () => _delete(context, ref, filtered[i].id),
-                                        onTapVariants: () => context.push(
-                                          AppRoutes.adminVariants.replaceFirst(':seriesId', filtered[i].id),
+                                  : LayoutBuilder(
+                                      builder: (context, constraints) => GridView.builder(
+                                        padding: Responsive.pagePadding(context),
+                                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: Responsive.gridColumns(constraints.maxWidth),
+                                          childAspectRatio: 0.85,
+                                          crossAxisSpacing: 14,
+                                          mainAxisSpacing: 14,
                                         ),
+                                        itemCount: filtered.length,
+                                        itemBuilder: (_, i) {
+                                          final s = filtered[i];
+                                          return _SeriesCard(
+                                            series: s,
+                                            selectionMode: _selectionMode,
+                                            selected: _selectedIds.contains(s.id),
+                                            onLongPress: () => _toggleSelection(s.id),
+                                            onEdit: () => _showDialog(context, ref, series: s),
+                                            onDelete: () => _delete(context, ref, s.id),
+                                            onTapVariants: _selectionMode
+                                                ? () => _toggleSelection(s.id)
+                                                : () => context.push(
+                                                      AppRoutes.adminVariants.replaceFirst(':seriesId', s.id),
+                                                    ),
+                                          );
+                                        },
                                       ),
                                     ),
                             ),
@@ -145,13 +256,15 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showDialog(context, ref),
-        backgroundColor: AppTheme.accentPrimary,
-        foregroundColor: AppTheme.accentText,
-        icon: const Icon(Icons.add_rounded, size: 20),
-        label: const Text('Add Series', style: TextStyle(fontWeight: FontWeight.w600)),
-      ),
+      floatingActionButton: _selectionMode
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _showDialog(context, ref),
+              backgroundColor: AppTheme.accentPrimary,
+              foregroundColor: AppTheme.accentText,
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: const Text('Add Series', style: TextStyle(fontWeight: FontWeight.w600)),
+            ),
     );
   }
 
@@ -161,7 +274,14 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
       builder: (_) => _SeriesDialog(
         brandId: widget.brandId,
         series: series,
-        onSaved: () => ref.invalidate(seriesForBrandProvider(widget.brandId)),
+        onSaved: () {
+          ref.invalidate(seriesForBrandProvider(widget.brandId));
+          if (series != null) {
+            ref.invalidate(variantsForSeriesProvider(series.id));
+            ref.invalidate(variantsForSeriesRepProvider(series.id));
+            ref.invalidate(variantsForSeriesCustomerProvider(series.id));
+          }
+        },
       ),
     );
   }
@@ -196,80 +316,123 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
 
 class _SeriesCard extends StatelessWidget {
   final Series series;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback onLongPress;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback onTapVariants;
 
-  const _SeriesCard({required this.series, required this.onEdit, required this.onDelete, required this.onTapVariants});
+  const _SeriesCard({
+    required this.series,
+    required this.selectionMode,
+    required this.selected,
+    required this.onLongPress,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onTapVariants,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: EdgeInsets.zero,
-      onTap: onTapVariants,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Container(
-              color: AppTheme.pageBackground,
-              child: series.heroImageUrl != null
-                  ? Image.network(series.heroImageUrl!, fit: BoxFit.cover)
-                  : const Center(
-                      child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
-                    ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-            child: Row(
+    return GestureDetector(
+      onLongPress: onLongPress,
+      child: AppCard(
+        padding: EdgeInsets.zero,
+        backgroundColor: selected ? AppTheme.accentTint.withValues(alpha: 0.35) : AppTheme.surfacePrimary,
+        onTap: onTapVariants,
+        child: Stack(
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Container(
+                    color: series.heroImageUrl != null ? Colors.white : AppTheme.pageBackground,
+                    padding: series.heroImageUrl != null ? const EdgeInsets.all(10) : EdgeInsets.zero,
+                    child: series.heroImageUrl != null
+                        ? CachedNetworkImage(
+                            imageUrl: series.heroImageUrl!,
+                            fit: BoxFit.contain,
+                            memCacheWidth: 420,
+                            memCacheHeight: 420,
+                            fadeInDuration: const Duration(milliseconds: 160),
+                            placeholder: (_, _) => const Center(
+                              child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentPrimary),
+                            ),
+                            errorWidget: (_, _, _) => const Center(
+                              child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                            ),
+                          )
+                        : const Center(
+                            child: Icon(Icons.inventory_2_outlined, color: AppTheme.accentPrimary, size: 36),
+                          ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                  child: Row(
                     children: [
-                      Text(
-                        series.name,
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          SeriesCategoryBadge(category: series.category),
-                          const SizedBox(width: 6),
-                          const Expanded(
-                            child: Text(
-                              'Products →',
-                              style: TextStyle(fontSize: 11, color: AppTheme.accentPrimary, fontWeight: FontWeight.w500),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              series.name,
+                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary),
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                SeriesCategoryBadge(category: series.category),
+                                const SizedBox(width: 6),
+                                const Expanded(
+                                  child: Text(
+                                    'Products →',
+                                    style: TextStyle(fontSize: 11, color: AppTheme.accentPrimary, fontWeight: FontWeight.w500),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
+                      if (!selectionMode)
+                        PopupMenuButton<String>(
+                          icon: const Icon(Icons.more_vert, size: 18, color: AppTheme.textSecondary),
+                          color: AppTheme.surfacePrimary,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          onSelected: (v) {
+                            if (v == 'edit') onEdit();
+                            if (v == 'delete') onDelete();
+                            if (v == 'variants') onTapVariants();
+                          },
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(value: 'variants', child: Text('Manage Variants', style: TextStyle(fontSize: 13))),
+                            const PopupMenuItem(value: 'edit', child: Text('Edit', style: TextStyle(fontSize: 13))),
+                            const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppTheme.errorRed, fontSize: 13))),
+                          ],
+                        ),
                     ],
                   ),
                 ),
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert, size: 18, color: AppTheme.textSecondary),
-                  color: AppTheme.surfacePrimary,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  onSelected: (v) {
-                    if (v == 'edit') onEdit();
-                    if (v == 'delete') onDelete();
-                    if (v == 'variants') onTapVariants();
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'variants', child: Text('Manage Variants', style: TextStyle(fontSize: 13))),
-                    const PopupMenuItem(value: 'edit', child: Text('Edit', style: TextStyle(fontSize: 13))),
-                    const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppTheme.errorRed, fontSize: 13))),
-                  ],
-                ),
               ],
             ),
-          ),
-        ],
+            if (selectionMode)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Icon(
+                  selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                  size: 22,
+                  color: selected ? AppTheme.accentPrimary : AppTheme.textMuted,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -338,6 +501,12 @@ class _SeriesDialogState extends State<_SeriesDialog> {
           'hero_image_url': imageUrl,
           'category': _category,
         }).eq('id', widget.series!.id);
+        if (imageUrl != widget.series!.heroImageUrl) {
+          await supabase
+              .from('variants')
+              .update({'image_url': imageUrl})
+              .eq('series_id', widget.series!.id);
+        }
       }
       widget.onSaved();
       if (mounted) Navigator.pop(context);
@@ -355,7 +524,7 @@ class _SeriesDialogState extends State<_SeriesDialog> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       title: Text(widget.series == null ? 'Add Series' : 'Edit Series', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
       content: SizedBox(
-        width: 360,
+        width: Responsive.dialogWidth(context, maxWidth: 360),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -365,14 +534,15 @@ class _SeriesDialogState extends State<_SeriesDialog> {
                 width: double.infinity,
                 height: 120,
                 decoration: BoxDecoration(
-                  color: AppTheme.pageBackground,
+                  color: (_pickedImage != null || _imageUrl != null) ? Colors.white : AppTheme.pageBackground,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: AppTheme.cardBorder, width: 0.5),
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: _pickedImage != null
-                    ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(_pickedImage!, fit: BoxFit.cover))
+                    ? Padding(padding: const EdgeInsets.all(8), child: Image.file(_pickedImage!, fit: BoxFit.contain))
                     : _imageUrl != null
-                        ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(_imageUrl!, fit: BoxFit.cover))
+                        ? Padding(padding: const EdgeInsets.all(8), child: Image.network(_imageUrl!, fit: BoxFit.contain))
                         : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                             Icon(Icons.add_photo_alternate_outlined, color: AppTheme.textMuted, size: 32),
                             SizedBox(height: 6),

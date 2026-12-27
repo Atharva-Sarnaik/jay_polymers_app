@@ -35,8 +35,15 @@ class AppCard extends StatelessWidget {
         color: bgColor,
         borderRadius: BorderRadius.circular(borderRadius),
         border: hasBorder
-            ? Border.all(color: AppTheme.cardBorder, width: 0.5)
+            ? Border.all(color: AppTheme.cardBorder, width: 1)
             : null,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x060F172A),
+            blurRadius: 6,
+            offset: Offset(0, 1),
+          ),
+        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
