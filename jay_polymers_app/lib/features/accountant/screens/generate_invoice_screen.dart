@@ -14,6 +14,7 @@ import '../../../core/config/app_settings_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/storage_service.dart';
 import '../../../core/supabase/supabase_client.dart';
+import '../../../core/tally/tally_capability.dart';
 import '../../../core/tally/tally_client.dart';
 import '../../../core/tally/tally_invoice_pdf.dart';
 import '../../../core/theme/app_theme.dart';
@@ -35,13 +36,55 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
   bool _generating = false;
   final _currencyFmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
-  Future<void> _generate(Order order, TallyConfig? tallyConfig) async {
+  Future<void> _generate(Order order, TallyCapabilityState capability) async {
+    final needsPdfRecovery = order.tallySyncStatus == 'POSTED' &&
+        (order.tallyVoucherNumber?.isNotEmpty ?? false) &&
+        (order.status != 'INVOICED' || (order.invoicePdfUrl?.isEmpty ?? true));
+
+    if (_generating || (!capability.canIssueInvoice && !needsPdfRecovery)) return;
+    if (order.lineItems.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cannot invoice an empty order.'), backgroundColor: AppTheme.errorRed),
+      );
+      return;
+    }
+    if (!needsPdfRecovery &&
+        (order.status == 'INVOICED' ||
+            order.status == 'SENT_TO_CUSTOMER' ||
+            order.tallySyncStatus == 'POSTED')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Order is already invoiced/posted.'), backgroundColor: AppTheme.errorRed),
+      );
+      return;
+    }
+    if (order.tallySyncStatus == 'UNCERTAIN' || order.tallySyncStatus == 'RESERVING') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Check Tally before retrying: previous posting outcome is uncertain.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+      return;
+    }
+
     setState(() => _generating = true);
     try {
-      if (tallyConfig != null && tallyConfig.isEnabled) {
-        await _postToTallyAndFinalize(order, tallyConfig);
-      } else {
-        final resp = await supabase.functions.invoke('generate-invoice', body: {'order_id': order.id});
+      if (needsPdfRecovery) {
+        await _finalizePostedTallyPdf(order, capability.appSettings!);
+        return;
+      }
+      final issuerMode = capability.issuerMode;
+      if (issuerMode == TallyIssuerMode.tally) {
+        await _postToTallyAndFinalize(order, capability);
+      } else if (issuerMode == TallyIssuerMode.standalone) {
+        final resp = await supabase.functions.invoke(
+          'generate-invoice',
+          body: {
+            'order_id': order.id,
+            'issuer_mode': 'standalone',
+            if (capability.configVersion != null) 'config_version': capability.configVersion,
+          },
+        );
         if (resp.status != 200) throw Exception('Invoice generation failed: ${resp.data}');
 
         final invoiceUrl = resp.data['invoice_url'] as String?;
@@ -68,8 +111,14 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
     }
   }
 
-  Future<void> _postToTallyAndFinalize(Order order, TallyConfig cfg) async {
-    // 1. Fetch full customer & variants for Tally mapping
+  Future<void> _postToTallyAndFinalize(Order order, TallyCapabilityState capability) async {
+    final cfg = capability.tallyConfig!;
+    final appSettings = capability.appSettings!;
+    if (capability.configVersion == null) {
+      throw Exception('Configuration version is missing; refresh and retry.');
+    }
+
+    // 1. Fetch full customer & variants BEFORE reserving, so data-fetch errors don't orphan reservations
     final custData = await supabase.from('customers').select().eq('id', order.customerId).single();
     var customer = Customer.fromJson(custData);
 
@@ -119,31 +168,141 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
       }
     }
 
-    // 4. Post Sales Voucher to Tally (creates the single official invoice)
-    final appSettings = ref.read(appSettingsProvider).valueOrNull;
-    final sellerGstin = (appSettings?.sellerGstin.isNotEmpty ?? false)
-        ? appSettings!.sellerGstin
+    // 4. Durable server-side reservation right before Sales Voucher transmission
+    final reservation = await supabase.rpc('reserve_tally_invoice_issuance', params: {
+      'p_order_id': order.id,
+      'p_expected_config_version': capability.configVersion,
+    });
+    final attemptId = (reservation as Map)['attempt_id'] as String;
+
+    // 5. Post Sales Voucher to Tally (creates the single official invoice)
+    final sellerGstin = appSettings.sellerGstin.isNotEmpty
+        ? appSettings.sellerGstin
         : AppConfig.sellerGstin;
 
-    final vchRes = await TallyClient.postSalesVoucher(
-      config: cfg,
-      order: order,
-      customer: customer,
-      lineItems: order.lineItems,
-      variantsById: variantsById,
-      sellerGstin: sellerGstin,
-    );
+    final TallyVoucherResult vchRes;
+    try {
+      vchRes = await TallyClient.postSalesVoucher(
+        config: cfg,
+        order: order,
+        customer: customer,
+        lineItems: order.lineItems,
+        variantsById: variantsById,
+        sellerGstin: sellerGstin,
+      );
+    } catch (e) {
+      await supabase.rpc('release_tally_reservation_before_send', params: {
+        'p_order_id': order.id,
+        'p_attempt_id': attemptId,
+        'p_error': 'Pre-transmission failure: $e',
+      });
+      ref.invalidate(orderDetailProvider(widget.orderId));
+      rethrow;
+    }
 
     if (!vchRes.success) {
-      await supabase.from('orders').update({
-        'tally_sync_status': 'FAILED',
-        'tally_sync_error': vchRes.error,
-      }).eq('id', order.id);
-      throw Exception('Tally posting failed: ${vchRes.error}');
+      await supabase.rpc('record_tally_voucher_outcome', params: {
+        'p_order_id': order.id,
+        'p_attempt_id': attemptId,
+        'p_status': vchRes.uncertain ? 'UNCERTAIN' : 'FAILED',
+        'p_error': vchRes.error,
+        'p_master_id': vchRes.masterId,
+        'p_guid': vchRes.guid,
+      });
+      ref.invalidate(orderDetailProvider(widget.orderId));
+      throw Exception(
+        vchRes.uncertain
+            ? 'Check Tally before retrying: ${vchRes.error}'
+            : 'Tally posting failed: ${vchRes.error}',
+      );
     }
 
     final invoiceNumber = vchRes.voucherNumber!;
 
+    // Immediately persist verified voucher identity BEFORE PDF build/upload/finalization
+    await supabase.rpc('record_tally_voucher_posted', params: {
+      'p_order_id': order.id,
+      'p_attempt_id': attemptId,
+      'p_voucher_number': invoiceNumber,
+      'p_guid': vchRes.guid,
+      'p_master_id': vchRes.masterId,
+    });
+    ref.invalidate(orderDetailProvider(widget.orderId));
+
+    await _buildUploadAndFinalizePdf(
+      order: order,
+      invoiceNumber: invoiceNumber,
+      customer: customer,
+      variantsById: variantsById,
+      appSettings: appSettings,
+      attemptId: attemptId,
+      invoiceDate: order.invoicedAt ?? DateTime.now(),
+    );
+  }
+
+  Future<void> _finalizePostedTallyPdf(Order order, AppSettings appSettings) async {
+    // Do not regenerate an existing complete PDF
+    if (order.invoicePdfUrl != null &&
+        order.invoicePdfUrl!.trim().isNotEmpty &&
+        (order.status == 'INVOICED' || order.status == 'SENT_TO_CUSTOMER')) {
+      final bytes = await StorageService.downloadOrderInvoiceBytes(order.id);
+      if (mounted) {
+        await Printing.layoutPdf(onLayout: (_) async => bytes);
+      }
+      return;
+    }
+
+    // Require original immutable issuance evidence for PDF recovery
+    final snap = order.issuanceSnapshot;
+    if (snap == null || order.invoicedAt == null) {
+      throw Exception(
+        'Supervised review required: original issuance snapshot or date is missing; cannot safely regenerate PDF.',
+      );
+    }
+
+    final historicalCustomer = Customer(
+      id: order.customerId,
+      name: (snap['customer_name'] as String?) ?? order.customerName ?? 'Customer',
+      gstin: snap['customer_gstin'] as String?,
+      address: snap['customer_address'] as String?,
+    );
+    final historicalSettings = AppSettings(
+      id: appSettings.id,
+      companyName: (snap['company_name'] as String?) ?? appSettings.companyName,
+      sellerGstin: (snap['seller_gstin'] as String?) ?? appSettings.sellerGstin,
+      sellerAddress: (snap['seller_address'] as String?) ?? appSettings.sellerAddress,
+      roundOffEnabled: (snap['round_off_enabled'] as bool?) ?? appSettings.roundOffEnabled,
+      invoiceTerms: (snap['invoice_terms'] as String?) ?? appSettings.invoiceTerms,
+    );
+
+    final variantIds = order.lineItems.map((l) => l.variantId).toSet().toList();
+    final variantsData = variantIds.isEmpty
+        ? <dynamic>[]
+        : await supabase.from('variants').select().inFilter('id', variantIds);
+    final variantsById = <String, Variant>{
+      for (final row in variantsData)
+        row['id'] as String: Variant.fromJson(row as Map<String, dynamic>)
+    };
+    await _buildUploadAndFinalizePdf(
+      order: order,
+      invoiceNumber: order.tallyVoucherNumber!,
+      customer: historicalCustomer,
+      variantsById: variantsById,
+      appSettings: historicalSettings,
+      attemptId: order.issuanceAttemptId,
+      invoiceDate: order.invoicedAt,
+    );
+  }
+
+  Future<void> _buildUploadAndFinalizePdf({
+    required Order order,
+    required String invoiceNumber,
+    required Customer customer,
+    required Map<String, Variant> variantsById,
+    required AppSettings appSettings,
+    String? attemptId,
+    DateTime? invoiceDate,
+  }) async {
     // 5. Generate single PDF stamped with Tally's Voucher Number and upload to Storage
     final pdfBytes = await TallyInvoicePdf.build(
       invoiceNumber: invoiceNumber,
@@ -152,39 +311,34 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
       lineItems: order.lineItems,
       variantsById: variantsById,
       settings: appSettings,
+      invoiceDate: invoiceDate,
     );
 
-    final storagePath = 'invoices/${order.id}_tally_${DateTime.now().millisecondsSinceEpoch}.pdf';
+    final attemptTag = attemptId ?? 'recovery';
+    final storagePath = 'invoices/${order.id}_tally_${attemptTag}_${DateTime.now().millisecondsSinceEpoch}.pdf';
     await supabase.storage.from(AppConfig.bucketInvoices).uploadBinary(
           storagePath,
           pdfBytes,
           fileOptions: const FileOptions(contentType: 'application/pdf', upsert: true),
         );
 
-    // 6. Update line items & order status in Supabase
+    // 6. Finalize line totals & INVOICED status atomically in Supabase
     final orderDiscPct = order.orderDiscountPct ?? 0.0;
-    await Future.wait(
-      order.lineItems.map((item) {
-        final effectiveUnit = item.computedUnitPrice * (1 - orderDiscPct / 100);
-        return supabase.from('order_line_items').update({
-          'effective_unit_price': effectiveUnit,
-          'line_total': effectiveUnit * item.qty,
-        }).eq('id', item.id);
-      }),
-    );
+    final lineTotals = order.lineItems.map((item) {
+      final effectiveUnit = item.computedUnitPrice * (1 - orderDiscPct / 100);
+      return {
+        'id': item.id,
+        'effective_unit_price': effectiveUnit,
+        'line_total': double.parse((effectiveUnit * item.qty).toStringAsFixed(2)),
+      };
+    }).toList();
 
-    await supabase.from('orders').update({
-      'status': 'INVOICED',
-      'invoice_number': invoiceNumber,
-      'invoice_pdf_url': storagePath,
-      'invoiced_at': DateTime.now().toIso8601String(),
-      'tally_voucher_number': invoiceNumber,
-      'tally_voucher_guid': vchRes.guid,
-      'tally_master_id': vchRes.masterId,
-      'tally_sync_status': 'POSTED',
-      'tally_sync_error': null,
-      'tally_synced_at': DateTime.now().toIso8601String(),
-    }).eq('id', order.id);
+    await supabase.rpc('finalize_tally_invoice', params: {
+      'p_order_id': order.id,
+      'p_invoice_pdf_url': storagePath,
+      'p_line_totals': lineTotals,
+      if (attemptId != null) 'p_attempt_id': attemptId,
+    });
 
     ref.invalidate(orderDetailProvider(widget.orderId));
 
@@ -203,8 +357,14 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
   @override
   Widget build(BuildContext context) {
     final orderAsync = ref.watch(orderDetailProvider(widget.orderId));
-    final tallyConfig = ref.watch(tallyConfigProvider).valueOrNull;
-    final isTallyMode = tallyConfig?.isEnabled ?? false;
+    final tallyAsync = ref.watch(tallyConfigProvider);
+    final settingsAsync = ref.watch(appSettingsProvider);
+    final capability = TallyCapabilityPolicy.evaluate(
+      tallyAsync: tallyAsync,
+      settingsAsync: settingsAsync,
+    );
+    final tallyConfig = capability.tallyConfig;
+    final isTallyMode = capability.issuerMode == TallyIssuerMode.tally;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -367,15 +527,104 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                       ),
 
                       const SizedBox(height: 20),
-                      AppPrimaryButton(
-                        label: _generating
-                            ? (isTallyMode ? 'Posting to Tally...' : 'Generating Invoice...')
-                            : (isTallyMode ? 'Post to Tally & Finalize Invoice' : 'Generate & Print Invoice'),
-                        icon: isTallyMode ? Icons.sync_alt_rounded : Icons.receipt_long_outlined,
-                        width: double.infinity,
-                        height: 48,
-                        isLoading: _generating,
-                        onPressed: () => _generate(order, tallyConfig),
+                      if (capability.hasError)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  capability.blockedReason ?? 'Configuration error.',
+                                  style: const TextStyle(color: AppTheme.errorRed, fontSize: 12),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  ref.invalidate(tallyConfigProvider);
+                                  ref.invalidate(appSettingsProvider);
+                                },
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (order.tallySyncStatus == 'UNCERTAIN' || order.tallySyncStatus == 'RESERVING')
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEE2E2),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(Icons.warning_amber_rounded, color: AppTheme.errorRed, size: 18),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Check Tally before retrying: previous voucher outcome is uncertain.',
+                                  style: TextStyle(color: AppTheme.errorRed, fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      Builder(
+                        builder: (context) {
+                          final needsPdfRecovery = order.tallySyncStatus == 'POSTED' &&
+                              (order.tallyVoucherNumber?.isNotEmpty ?? false) &&
+                              (order.status != 'INVOICED' || (order.invoicePdfUrl?.isEmpty ?? true));
+                          final requireChit = capability.appSettings?.requireChitBeforeInvoice ?? true;
+                          final isEligible = order.lineItems.isNotEmpty &&
+                              order.status != 'INVOICED' &&
+                              order.status != 'SENT_TO_CUSTOMER' &&
+                              order.status != 'DRAFT' &&
+                              order.tallySyncStatus != 'POSTED' &&
+                              order.tallySyncStatus != 'UNCERTAIN' &&
+                              order.tallySyncStatus != 'RESERVING' &&
+                              !(requireChit && order.status == 'SUBMITTED');
+                          final canClick = !_generating &&
+                              (needsPdfRecovery
+                                  ? capability.appSettings != null
+                                  : (capability.canIssueInvoice && isEligible));
+                          final buttonLabel = capability.isLoading
+                              ? 'Loading Configuration...'
+                              : capability.hasError
+                                  ? 'Configuration Unavailable'
+                                  : needsPdfRecovery
+                                      ? 'Complete PDF & Finalize Invoice'
+                                      : _generating
+                                          ? (isTallyMode ? 'Posting to Tally...' : 'Generating Invoice...')
+                                          : (isTallyMode
+                                              ? 'Post to Tally & Finalize Invoice'
+                                              : 'Generate & Print Invoice');
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (needsPdfRecovery)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.accentTint,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    'Tally voucher ${order.tallyVoucherNumber} is already posted. Complete PDF upload and finalize without reposting.',
+                                    style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              AppPrimaryButton(
+                                label: buttonLabel,
+                                icon: isTallyMode ? Icons.sync_alt_rounded : Icons.receipt_long_outlined,
+                                width: double.infinity,
+                                height: 48,
+                                isLoading: _generating,
+                                onPressed: canClick ? () => _generate(order, capability) : null,
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   ),

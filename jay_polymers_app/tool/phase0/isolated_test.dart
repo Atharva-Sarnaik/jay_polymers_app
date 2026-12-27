@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:jay_polymers_app/core/config/app_config.dart';
+import 'package:jay_polymers_app/core/config/app_settings_provider.dart';
 import 'package:jay_polymers_app/core/tally/tally_client.dart';
 import 'package:jay_polymers_app/core/tally/tally_invoice_pdf.dart';
 import 'package:jay_polymers_app/features/accountant/screens/generate_invoice_screen.dart';
@@ -85,9 +86,19 @@ void main() {
             );
           }
           if (req.body.contains('VoucherByMasterId')) {
+            final now = DateTime.now();
+            final y = now.year.toString().padLeft(4, '0');
+            final m = now.month.toString().padLeft(2, '0');
+            final d = now.day.toString().padLeft(2, '0');
             return http.Response(
-              '<ENVELOPE><VOUCHER><VOUCHERNUMBER>SAFE-1</VOUCHERNUMBER>'
-              '<GUID>test-guid</GUID></VOUCHER></ENVELOPE>',
+              '<ENVELOPE><SVCURRENTCOMPANY>Sandbox &amp; Co</SVCURRENTCOMPANY>'
+              '<VOUCHER><VOUCHERNUMBER>SAFE-1</VOUCHERNUMBER>'
+              '<GUID>test-guid</GUID><MASTERID>7</MASTERID>'
+              '<PARTYLEDGERNAME>Sandbox dealer</PARTYLEDGERNAME>'
+              '<REFERENCE>ORD-12345678</REFERENCE>'
+              '<VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>'
+              '<AMOUNT>118.00</AMOUNT><DATE>$y$m$d</DATE>'
+              '</VOUCHER></ENVELOPE>',
               200,
             );
           }
@@ -149,6 +160,9 @@ void main() {
             overrides: [
               orderDetailProvider(order.id).overrideWith((ref) async => order),
               tallyConfigProvider.overrideWith((ref) async => config),
+              appSettingsProvider.overrideWith(
+                (ref) async => const AppSettings(id: 'test', companyName: 'Sandbox & Co'),
+              ),
             ],
             child: MaterialApp(
               theme: ThemeData(platform: platform),

@@ -35,6 +35,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
   final _roundOffCtrl = TextEditingController();
 
   bool _isEnabled = true;
+  String _issuerMode = 'DISABLED';
   bool _initialized = false;
   bool _saving = false;
   bool _testing = false;
@@ -68,6 +69,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
     _igstCtrl.text = cfg.igstLedgerName;
     _roundOffCtrl.text = cfg.roundOffLedgerName;
     _isEnabled = cfg.isEnabled;
+    _issuerMode = (cfg.issuerMode ?? (cfg.isEnabled ? 'TALLY' : 'DISABLED')).toUpperCase();
     _initialized = true;
   }
 
@@ -101,13 +103,15 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
         sgstLedgerName: _sgstCtrl.text.trim(),
         igstLedgerName: _igstCtrl.text.trim(),
         roundOffLedgerName: _roundOffCtrl.text.trim(),
-        isEnabled: _isEnabled,
+        isEnabled: _issuerMode == 'TALLY',
       );
 
       await supabase
           .from('tally_config')
           .update(updated.toUpdateJson())
           .eq('id', cfg.id);
+
+      await supabase.rpc('set_tally_issuer_mode', params: {'p_mode': _issuerMode});
 
       ref.invalidate(tallyConfigProvider);
       if (mounted) {
@@ -183,19 +187,53 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
                       children: [
                         AppCard(
                           padding: const EdgeInsets.all(18),
-                          child: SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            activeThumbColor: AppTheme.accentPrimary,
-                            title: const Text(
-                              'Single-Invoice Tally Mode',
-                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary),
-                            ),
-                            subtitle: const Text(
-                              'Post Sales Vouchers directly to Tally so only one official GST invoice is generated.',
-                              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                            ),
-                            value: _isEnabled,
-                            onChanged: (v) => setState(() => _isEnabled = v),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Explicit Invoice Issuer Mode',
+                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textPrimary),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Select the active invoice issuer. Disabling Tally never automatically authorizes Standalone invoicing.',
+                                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                              ),
+                              const SizedBox(height: 12),
+                              Builder(
+                                builder: (context) {
+                                  final isAdmin = ref.watch(authProvider).role == AppRole.admin;
+                                  return DropdownButtonFormField<String>(
+                                    initialValue: ['TALLY', 'STANDALONE', 'DISABLED', 'MAINTENANCE'].contains(_issuerMode)
+                                        ? _issuerMode
+                                        : 'DISABLED',
+                                    decoration: const InputDecoration(labelText: 'Issuer Mode'),
+                                    items: [
+                                      const DropdownMenuItem(value: 'TALLY', child: Text('TALLY (Single-Invoice TallyPrime)')),
+                                      DropdownMenuItem(
+                                        value: 'STANDALONE',
+                                        enabled: isAdmin || _issuerMode == 'STANDALONE',
+                                        child: Text(
+                                          isAdmin
+                                              ? 'STANDALONE (Admin Authorized)'
+                                              : 'STANDALONE (Admin Authorization Required)',
+                                        ),
+                                      ),
+                                      const DropdownMenuItem(value: 'DISABLED', child: Text('DISABLED (No Invoicing)')),
+                                      const DropdownMenuItem(value: 'MAINTENANCE', child: Text('MAINTENANCE (Paused)')),
+                                    ],
+                                    onChanged: (val) {
+                                      if (val == null) return;
+                                      if (val == 'STANDALONE' && !isAdmin) return;
+                                      setState(() {
+                                        _issuerMode = val;
+                                        _isEnabled = val == 'TALLY';
+                                      });
+                                    },
+                                  );
+                                },
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(height: 16),

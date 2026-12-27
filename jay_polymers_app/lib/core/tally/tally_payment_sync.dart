@@ -2,15 +2,43 @@ import '../../shared/models/models.dart';
 import '../supabase/supabase_client.dart';
 import 'tally_client.dart';
 
+class TallyPaymentProposal {
+  final String orderId;
+  final String invoiceNumber;
+  final String currentStatus;
+  final String proposedStatus;
+  final double grandTotal;
+  final double proposedPaidAmount;
+
+  const TallyPaymentProposal({
+    required this.orderId,
+    required this.invoiceNumber,
+    required this.currentStatus,
+    required this.proposedStatus,
+    required this.grandTotal,
+    required this.proposedPaidAmount,
+  });
+}
+
 class TallyPaymentSyncResult {
   final int checkedCount;
   final int markedPaid;
   final int markedPartial;
+  final int wouldMarkPaid;
+  final int wouldMarkPartial;
+  final bool previewOnly;
+  final String? error;
+  final List<TallyPaymentProposal> proposals;
 
   const TallyPaymentSyncResult({
     required this.checkedCount,
-    required this.markedPaid,
-    required this.markedPartial,
+    this.markedPaid = 0,
+    this.markedPartial = 0,
+    this.wouldMarkPaid = 0,
+    this.wouldMarkPartial = 0,
+    this.previewOnly = true,
+    this.error,
+    this.proposals = const [],
   });
 }
 
@@ -47,67 +75,97 @@ class TallyPaymentSyncService {
     return (taxableTotal + totalTax).roundToDouble();
   }
 
-  /// Reconciles unpaid/partial Tally-posted orders in Supabase against
-  /// Tally's live `Bills Receivable` report.
+  /// Phase 1: Strictly PREVIEW-ONLY reconciliation against Tally's `Bills Receivable`.
+  /// Never writes to `orders.payment_status` or `orders.paid_amount`.
   static Future<TallyPaymentSyncResult> syncPayments(TallyConfig cfg) async {
-    final pendingBills = await TallyClient.fetchPendingBills(cfg.host, cfg.companyName);
-    final billsByRef = <String, TallyPendingBill>{
-      for (final b in pendingBills) b.billRef.toLowerCase(): b,
-    };
-
-    final ordersData = await supabase
-        .from('orders')
-        .select(
-          'id, invoice_number, payment_status, paid_amount, order_discount_pct, '
-          'order_line_items(qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate, variants(gst_rate_pct))',
-        )
-        .eq('tally_sync_status', 'POSTED')
-        .neq('payment_status', 'PAID');
-
-    int checked = 0;
-    int markedPaid = 0;
-    int markedPartial = 0;
-
-    for (final row in (ordersData as List)) {
-      final orderId = row['id'] as String;
-      final invNum = (row['invoice_number'] as String?)?.trim();
-      if (invNum == null || invNum.isEmpty) continue;
-
-      checked++;
-
-      final items = (row['order_line_items'] as List? ?? []);
-      final orderDisc = (row['order_discount_pct'] as num?)?.toDouble() ?? 0;
-      final grandTotal = computeOrderGrandTotal(
-        lineItems: items,
-        orderDiscountPct: orderDisc,
+    if (!cfg.isEnabled) {
+      return const TallyPaymentSyncResult(
+        checkedCount: 0,
+        error: 'Tally mode is disabled.',
       );
-
-      final pending = billsByRef[invNum.toLowerCase()];
-
-      if (pending == null || pending.pendingAmount <= 0.5) {
-        // Bill no longer outstanding in Tally -> Paid in full
-        await supabase.from('orders').update({
-          'payment_status': 'PAID',
-          'paid_amount': grandTotal,
-        }).eq('id', orderId);
-        markedPaid++;
-      } else if (pending.pendingAmount < grandTotal - 1.0) {
-        final paidAmt = double.parse((grandTotal - pending.pendingAmount).toStringAsFixed(2));
-        final currentPaid = (row['paid_amount'] as num?)?.toDouble() ?? 0;
-        if (row['payment_status'] != 'PARTIAL' || (paidAmt - currentPaid).abs() > 0.5) {
-          await supabase.from('orders').update({
-            'payment_status': 'PARTIAL',
-            'paid_amount': paidAmt,
-          }).eq('id', orderId);
-          markedPartial++;
-        }
-      }
     }
 
-    return TallyPaymentSyncResult(
-      checkedCount: checked,
-      markedPaid: markedPaid,
-      markedPartial: markedPartial,
-    );
+    try {
+      final pendingBills = await TallyClient.fetchPendingBills(cfg.host, cfg.companyName);
+      final billsByRef = <String, TallyPendingBill>{
+        for (final b in pendingBills) b.billRef.toLowerCase(): b,
+      };
+
+      final ordersData = await supabase
+          .from('orders')
+          .select(
+            'id, invoice_number, payment_status, paid_amount, order_discount_pct, '
+            'order_line_items(qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate, variants(gst_rate_pct))',
+          )
+          .eq('tally_sync_status', 'POSTED')
+          .neq('payment_status', 'PAID');
+
+      int checked = 0;
+      int wouldPaid = 0;
+      int wouldPartial = 0;
+      final proposals = <TallyPaymentProposal>[];
+
+      for (final row in (ordersData as List)) {
+        final orderId = row['id'] as String;
+        final invNum = (row['invoice_number'] as String?)?.trim();
+        if (invNum == null || invNum.isEmpty) continue;
+
+        checked++;
+
+        final items = (row['order_line_items'] as List? ?? []);
+        final orderDisc = (row['order_discount_pct'] as num?)?.toDouble() ?? 0;
+        final grandTotal = computeOrderGrandTotal(
+          lineItems: items,
+          orderDiscountPct: orderDisc,
+        );
+
+        final pending = billsByRef[invNum.toLowerCase()];
+        final currentStatus = row['payment_status'] as String? ?? 'UNPAID';
+
+        if (pending == null || pending.pendingAmount <= 0.5) {
+          wouldPaid++;
+          proposals.add(TallyPaymentProposal(
+            orderId: orderId,
+            invoiceNumber: invNum,
+            currentStatus: currentStatus,
+            proposedStatus: 'PAID',
+            grandTotal: grandTotal,
+            proposedPaidAmount: grandTotal,
+          ));
+        } else if (pending.pendingAmount < grandTotal - 1.0) {
+          final paidAmt = double.parse((grandTotal - pending.pendingAmount).toStringAsFixed(2));
+          final currentPaid = (row['paid_amount'] as num?)?.toDouble() ?? 0;
+          if (currentStatus != 'PARTIAL' || (paidAmt - currentPaid).abs() > 0.5) {
+            wouldPartial++;
+            proposals.add(TallyPaymentProposal(
+              orderId: orderId,
+              invoiceNumber: invNum,
+              currentStatus: currentStatus,
+              proposedStatus: 'PARTIAL',
+              grandTotal: grandTotal,
+              proposedPaidAmount: paidAmt,
+            ));
+          }
+        }
+      }
+
+      return TallyPaymentSyncResult(
+        checkedCount: checked,
+        markedPaid: 0,
+        markedPartial: 0,
+        wouldMarkPaid: wouldPaid,
+        wouldMarkPartial: wouldPartial,
+        previewOnly: true,
+        proposals: proposals,
+      );
+    } catch (e) {
+      return TallyPaymentSyncResult(
+        checkedCount: 0,
+        markedPaid: 0,
+        markedPartial: 0,
+        previewOnly: true,
+        error: e.toString(),
+      );
+    }
   }
 }

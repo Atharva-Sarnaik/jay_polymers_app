@@ -35,16 +35,35 @@ class SyncService {
         final localOrder = bundle.order;
         if (bundle.items.isEmpty) continue;
 
-        final result = await OrderSubmissionService.submitAtomic(
-          customerId: localOrder.customerId,
-          localDraftId: localOrder.id,
-          items: bundle.items
-              .map((item) => OrderLinePayload(variantId: item.variantId, qty: item.qty))
-              .toList(),
-        );
+        // Recheck authenticated session before each submission
+        final preUser = _ref.read(authProvider).user;
+        if (preUser == null || preUser.id != user.id) break;
 
-        await OfflineRepository.markOrderSynced(localOrder.id, result.orderId);
-        syncedCount++;
+        // Never submit another user's offline draft or an unowned legacy draft
+        final ownerId = await OfflineRepository.getDraftOwner(localOrder.id);
+        if (ownerId == null || ownerId != preUser.id) {
+          continue;
+        }
+
+        try {
+          final result = await OrderSubmissionService.submitAtomic(
+            customerId: localOrder.customerId,
+            localDraftId: localOrder.id,
+            items: bundle.items
+                .map((item) => OrderLinePayload(variantId: item.variantId, qty: item.qty))
+                .toList(),
+          );
+
+          // Recheck authenticated session before clearing local pending state
+          final postUser = _ref.read(authProvider).user;
+          if (postUser == null || postUser.id != preUser.id) break;
+
+          await OfflineRepository.markOrderSynced(localOrder.id, result.orderId);
+          syncedCount++;
+        } catch (_) {
+          // Preserve conflicting or failed drafts locally for review; never clear pendingSync
+          continue;
+        }
       }
     } finally {
       _isSyncing = false;

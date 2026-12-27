@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../shared/models/models.dart';
 import 'local_database.dart';
 
@@ -122,12 +124,43 @@ class OfflineRepository {
 
   // ── Offline Orders ───────────────────────────────────────────
 
+  static const _draftOwnersKey = 'offline_draft_owners_v1';
+
+  static Future<void> _recordDraftOwner(String localId, String? ownerUserId) async {
+    if (ownerUserId == null || ownerUserId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_draftOwnersKey);
+      final map = raw == null || raw.isEmpty
+          ? <String, dynamic>{}
+          : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      map[localId] = ownerUserId;
+      await prefs.setString(_draftOwnersKey, jsonEncode(map));
+    } catch (_) {}
+  }
+
+  static Future<String?> getDraftOwner(String localId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_draftOwnersKey);
+      if (raw == null || raw.isEmpty) return null;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      return map[localId] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> saveOfflineOrder({
     required String localId,
     required String customerId,
     required String customerName,
     required List<CartItem> items,
+    String? ownerUserId,
   }) async {
+    if (items.isEmpty) {
+      throw ArgumentError('Cannot save an empty offline order.');
+    }
     await _db.transaction(() async {
       await _db.into(_db.localOrders).insert(
             LocalOrdersCompanion.insert(
@@ -160,6 +193,7 @@ class OfflineRepository {
         );
       });
     });
+    await _recordDraftOwner(localId, ownerUserId);
   }
 
   static Future<List<OfflineOrderBundle>> getPendingOrders() async {

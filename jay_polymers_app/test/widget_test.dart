@@ -1,20 +1,36 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import 'package:jay_polymers_app/core/auth/auth_provider.dart';
 import 'package:jay_polymers_app/features/rep/providers/cart_provider.dart';
 import 'package:jay_polymers_app/shared/models/models.dart';
 import 'package:jay_polymers_app/shared/widgets/series_category_bar.dart';
 
+class _TestAuthNotifier extends AuthNotifier {
+  @override
+  AuthState build() => const AuthState(
+    user: sb.User(
+      id: 'test-user-1',
+      appMetadata: {'app_role': 'employee'},
+      userMetadata: {},
+      aud: 'authenticated',
+      createdAt: '',
+    ),
+    role: AppRole.employee,
+  );
+}
+
 void main() {
   group('AppRoleExt', () {
-    test('parses valid roles and defaults unknown to employee', () {
+    test('parses valid roles and returns null for missing or unknown roles', () {
       expect(AppRoleExt.fromString('admin'), AppRole.admin);
       expect(AppRoleExt.fromString('accountant'), AppRole.accountant);
       expect(AppRoleExt.fromString('customer'), AppRole.customer);
       expect(AppRoleExt.fromString('employee'), AppRole.employee);
-      expect(AppRoleExt.fromString(null), AppRole.employee);
-      expect(AppRoleExt.fromString('unknown'), AppRole.employee);
+      expect(AppRoleExt.fromString(null), isNull);
+      expect(AppRoleExt.fromString(''), isNull);
+      expect(AppRoleExt.fromString('unknown'), isNull);
     });
   });
 
@@ -53,7 +69,9 @@ void main() {
     late Variant v2;
 
     setUp(() {
-      container = ProviderContainer();
+      container = ProviderContainer(
+        overrides: [authProvider.overrideWith(_TestAuthNotifier.new)],
+      );
       v1 = Variant(
         id: 'v1',
         seriesId: 's1',

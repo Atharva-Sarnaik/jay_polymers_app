@@ -18,19 +18,16 @@ import '../../../shared/widgets/catalog_variant_tile.dart';
 import '../../rep/providers/cart_provider.dart';
 
 final variantsForSeriesCustomerProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
+  // Query customer-safe projection (masks discounts when customer_show_discounts is FALSE
+  // and avoids exposing internal discount_rate_history).
   final data = await supabase
-      .from('variants')
-      .select('*, series(hero_image_url), variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
+      .from('variants_with_current_discount')
+      .select('*')
       .eq('series_id', seriesId)
       .eq('is_active', true)
       .order('name');
 
-  return (data as List).map((j) {
-    final rates = (j['discount_rate_history'] as List? ?? []);
-    rates.sort((a, b) => b['effective_from'].compareTo(a['effective_from']));
-    j['current_discount_rate'] = rates.isNotEmpty ? (rates.first['rate_pct'] as num).toDouble() : 0.0;
-    return Variant.fromJson(j);
-  }).toList();
+  return (data as List).map((j) => Variant.fromJson(j as Map<String, dynamic>)).toList();
 });
 
 class CustomerVariantCatalogScreen extends ConsumerStatefulWidget {

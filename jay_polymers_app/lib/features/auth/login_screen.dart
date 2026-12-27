@@ -66,8 +66,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         return AppRoutes.accountantQueue;
       case AppRole.customer:
         return AppRoutes.customerCatalog;
-      default:
+      case AppRole.employee:
         return AppRoutes.repCustomers;
+      case null:
+        return AppRoutes.accessError;
     }
   }
 

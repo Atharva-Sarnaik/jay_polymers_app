@@ -260,8 +260,12 @@ class Order {
   final double paidAmount;
   final String? tallyVoucherNumber;
   final String? tallyVoucherGuid;
+  final String? tallyMasterId;
   final String tallySyncStatus;
   final String? tallySyncError;
+  final String? issuanceAttemptId;
+  final Map<String, dynamic>? issuanceSnapshot;
+  final DateTime? invoicedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
   // Denormalized
@@ -282,8 +286,12 @@ class Order {
     this.paidAmount = 0,
     this.tallyVoucherNumber,
     this.tallyVoucherGuid,
+    this.tallyMasterId,
     this.tallySyncStatus = 'NOT_POSTED',
     this.tallySyncError,
+    this.issuanceAttemptId,
+    this.issuanceSnapshot,
+    this.invoicedAt,
     required this.createdAt,
     required this.updatedAt,
     this.customerName,
@@ -304,8 +312,16 @@ class Order {
         paidAmount: (j['paid_amount'] as num?)?.toDouble() ?? 0,
         tallyVoucherNumber: j['tally_voucher_number'] as String?,
         tallyVoucherGuid: j['tally_voucher_guid'] as String?,
+        tallyMasterId: j['tally_master_id'] as String?,
         tallySyncStatus: j['tally_sync_status'] as String? ?? 'NOT_POSTED',
         tallySyncError: j['tally_sync_error'] as String?,
+        issuanceAttemptId: j['issuance_attempt_id'] as String?,
+        issuanceSnapshot: j['issuance_snapshot'] is Map<String, dynamic>
+            ? j['issuance_snapshot'] as Map<String, dynamic>
+            : null,
+        invoicedAt: j['invoiced_at'] != null
+            ? DateTime.tryParse(j['invoiced_at'] as String)
+            : null,
         createdAt: DateTime.parse(j['created_at'] as String),
         updatedAt: DateTime.parse(j['updated_at'] as String),
         customerName: j['customers']?['name'] as String?,
@@ -394,6 +410,10 @@ class TallyConfig {
   final String igstLedgerName;
   final String roundOffLedgerName;
   final bool isEnabled;
+  final String? issuerMode;
+  final int? configVersion;
+  final String? standaloneAuthorizedBy;
+  final DateTime? updatedAt;
 
   const TallyConfig({
     required this.id,
@@ -406,6 +426,10 @@ class TallyConfig {
     this.igstLedgerName = 'IGST',
     this.roundOffLedgerName = 'Round Off',
     this.isEnabled = true,
+    this.issuerMode,
+    this.configVersion,
+    this.standaloneAuthorizedBy,
+    this.updatedAt,
   });
 
   factory TallyConfig.fromJson(Map<String, dynamic> j) => TallyConfig(
@@ -419,6 +443,12 @@ class TallyConfig {
         igstLedgerName: j['igst_ledger_name'] as String? ?? 'IGST',
         roundOffLedgerName: j['round_off_ledger_name'] as String? ?? 'Round Off',
         isEnabled: j['is_enabled'] as bool? ?? true,
+        issuerMode: j['issuer_mode'] as String?,
+        configVersion: (j['config_version'] as num?)?.toInt(),
+        standaloneAuthorizedBy: j['standalone_authorized_by'] as String?,
+        updatedAt: j['updated_at'] != null
+            ? DateTime.tryParse(j['updated_at'] as String)
+            : null,
       );
 
   Map<String, dynamic> toUpdateJson() => {

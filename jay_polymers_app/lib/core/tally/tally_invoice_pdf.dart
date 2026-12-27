@@ -15,9 +15,10 @@ class TallyInvoicePdf {
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
     AppSettings? settings,
+    DateTime? invoiceDate,
   }) async {
     final doc = pw.Document();
-    final dateStr = DateFormat('dd MMM yyyy').format(DateTime.now());
+    final dateStr = DateFormat('dd MMM yyyy').format(invoiceDate ?? order.invoicedAt ?? DateTime.now());
     final orderDiscPct = order.orderDiscountPct ?? 0.0;
 
     final companyName = (settings?.companyName.isNotEmpty ?? false)

@@ -30,15 +30,18 @@ jobs:
       - name: Analyze code
         run: flutter analyze --no-pub --no-fatal-infos
 
-      - name: Baseline and isolated Tally controls
+      - name: Baseline, Phase 1 regression, and isolated Tally controls
         run: |
-          flutter test --no-pub
+          flutter test --no-pub test/phase0_config_test.dart
+          flutter test --no-pub --dart-define-from-file=config/test.example.json
           flutter test --no-pub --dart-define-from-file=config/test.example.json tool/phase0/isolated_test.dart
           dart ../scripts/phase0/check_targets.dart
           python ../scripts/phase0/test_image_target.py
 
-      - name: Rehearse isolated database restore
-        run: python ../scripts/phase0/rehearse.py --pg-bin "$(pg_config --bindir)"
+      - name: Rehearse isolated database restore and Phase 1 RLS
+        run: |
+          python ../scripts/phase0/rehearse.py --pg-bin "$(pg_config --bindir)"
+          python ../scripts/phase1/verify_db_rls.py --pg-bin "$(pg_config --bindir)"
       - name: Exercise upgrade checks with synthetic APK metadata
         run: python ../scripts/phase0/test_android.py
 

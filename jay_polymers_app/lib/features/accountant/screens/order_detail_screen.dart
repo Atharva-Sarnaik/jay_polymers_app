@@ -213,7 +213,10 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   isLoading: _generatingChit,
                   onPressed: () => _generateChit(order),
                 ),
-                if (!(ref.watch(appSettingsProvider).valueOrNull?.requireChitBeforeInvoice ?? true)) ...[
+                if (ref.watch(appSettingsProvider).maybeWhen(
+                      data: (s) => s.id.isNotEmpty && !s.requireChitBeforeInvoice,
+                      orElse: () => false,
+                    )) ...[
                   const SizedBox(height: 8),
                   AppSecondaryButton(
                     label: 'Skip Chit & Apply Discount',
@@ -275,9 +278,9 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   width: double.infinity,
                   onPressed: () async {
                     try {
-                      final pdfBytes = await StorageService.downloadPdfBytes(
-                        AppConfig.bucketInvoices,
-                        order.invoicePdfUrl!,
+                      final pdfBytes = await StorageService.downloadOrderInvoiceBytes(
+                        order.id,
+                        fallbackPathOrUrl: order.invoicePdfUrl,
                       );
                       await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
                     } catch (e) {

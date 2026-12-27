@@ -50,34 +50,42 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
 - [ ] **[B02](AUDIT.md#L55) · P0 · DB** — Staff approval does not control database access
   - Move staff invitations and grants to trusted actions. Check current membership, active status and role in policies, RPCs and functions. Treat requested roles as untrusted.
   - **Verify** — Pending, disabled and demoted accounts lose privileged reads, writes and jobs even with a pre-change token. An active account retains authorized operations.
+  - **Phase 1 Evidence** — Implemented in `016_phase1_safeguards.sql`; local PostgreSQL 18 RLS/grant/hook checks passed (`scripts/phase1/verify_db_rls.py`). Live Supabase Auth JWT refresh verification pending deployment (`PHASE_1.md`).
 
 - [ ] **[B03](AUDIT.md#L63) · P0 · DB** — Private invoices lack customer isolation
   - Scope invoice downloads to the linked dealer and permitted staff. Resolve legacy paths through the owning order. Use short-lived access and disallow arbitrary file substitution.
   - **Verify** — Buyer A can print an old and a new invoice. Buyer B, an unrelated rep and a disabled account cannot list, download or obtain a new link. Verify expiry behavior for existing links.
+  - **Phase 1 Evidence** — Implemented in `016_phase1_safeguards.sql`, `017_phase1_review_fixes.sql` (`guard_protected_order_fields` trigger, NULL-safe `can_access_invoice_object`), `StorageService.downloadOrderInvoiceBytes`, and `generate-invoice/index.ts`; local PostgreSQL 18 Storage policy/RPC/trigger checks passed (`scripts/phase1/verify_db_rls.py`). Live Storage signed-URL download verification pending deployment (`PHASE_1.md`).
 
 - [ ] **[B06](AUDIT.md#L87) · P0 · Integration** — Tally mode can silently fall back to standalone invoicing
   - Require an explicit versioned issuer at both invoice entry points. Reject missing, ambiguous, stale or disabled configuration. Bind mode to each issuance attempt.
   - **Verify** — Diagnostic 7 inverted. Loading and error states disable generation. An enabled Tally company cannot call standalone issuance. Explicit standalone still works in its own fixture.
+  - **Phase 1 Evidence** — Implemented in `TallyCapabilityPolicy`, `GenerateInvoiceScreen`, `TallySettingsScreen`, `TallyClient`, `016`–`019` (`reserve_tally_invoice_issuance`, `record_tally_voucher_posted`, `finalize_tally_invoice`, `set_tally_issuer_mode`), and `generate-invoice/index.ts`; `P07`–`P09`, `P11`, `Test 10`, `Test 15`, `Test 16`, `Test 20`, recovery widget test, `isolated_test.dart`, and PostgreSQL 18 RPC tests passed. Live Edge Function and real Tally verification pending deployment (`PHASE_1.md`).
 
 - [ ] **[F03](AUDIT.md#L267) · P1 · Flutter** — Business settings can be skipped during checkout and billing
   - Await validated settings in checkout, discounts and invoice flows. Use visible retry states. Revalidate on the server at commit.
   - **Verify** — Diagnostic 4 inverted. No cold-start, error or stale-cache case bypasses credit, portal, discount, seller or chit rules.
+  - **Phase 1 Evidence** — Implemented in checkout/discount/invoice screens, `016_phase1_safeguards.sql`, `017_phase1_review_fixes.sql` (strict `app_settings` singleton validation in `submit_order_atomic` and `apply_discounts_atomic`), and `generate-chit`/`generate-invoice` Edge Functions; `P04` and PostgreSQL 18 missing-settings/RPC checks passed. Live Edge Function verification pending deployment (`PHASE_1.md`).
 
 - [ ] **[A05](AUDIT.md#L479) · P1 · DB** — Tally configuration and discount visibility are broader than the UI
   - Separate customer-safe product and price projections from internal history and Tally settings. Review grants and view ownership.
   - **Verify** — An approved customer sees allowed prices only. Pending users see no business data. Internal configuration and discount history stay private even when hiding discounts is enabled.
+  - **Phase 1 Evidence** — Implemented in `016_phase1_safeguards.sql` (`variants_with_current_discount`, `tally_config`, `discount_rate_history`, `app_settings` RLS) and `customer_variant_catalog_screen.dart`; local PostgreSQL 18 checks passed (`scripts/phase1/verify_db_rls.py`). Live Supabase client verification pending deployment (`PHASE_1.md`).
 
-- [ ] **[A07](AUDIT.md#L495) · P2 · Flutter** — Unknown roles are routed into the sales workspace
+- [x] **[A07](AUDIT.md#L495) · P2 · Flutter** — Unknown roles are routed into the sales workspace
   - Unify session resolution and remove the employee fallback. Present an access-resolution error for absent or inconsistent roles.
   - **Verify** — Update the old fallback test. Unknown, missing and changed roles cannot open the wrong shell. Test all four valid home routes.
+  - **Phase 1 Evidence** — Verified via `AppRoleExt.fromString` (`null` on unknown/missing), `AccessErrorScreen` (`/access-error`), `test/widget_test.dart`, and `test/phase1_regression_test.dart`.
 
 - [ ] **[T13](AUDIT.md#L233) · P2 · Integration** — Import response validation is incomplete
   - Validate the expected response structure for each XML operation, company, error counters, exceptions, record counts, missing fields and decimals. Differentiate no data from failure.
   - **Verify** — Fixtures for HTTP 200 with errors, incomplete exports, duplicate nodes, invalid money and unexpected counts produce no business writes. Valid responses round-trip.
+  - **Phase 1 Evidence** — Implemented in `TallyClient` (`_validateResponseEnvelope`, `_parseOptionalNonNegativeInt`, strict MasterID/reference/FY/paise validation); local `test/phase1_regression_test.dart`, `test/tally_test.dart`, and `tool/phase0/isolated_test.dart` passed. Live TallyPrime XML verification pending deployment (`PHASE_1.md`).
 
 - [ ] **[T14](AUDIT.md#L241) · P2 · Integration** — Payment sync works differently when Tally mode is off
   - Use one server-side capability policy for Overview, Master Sync, invoice issuance and manual retries. Make disabled-mode behavior explicit.
   - **Verify** — Every entry point agrees for missing, disabled, enabled and maintenance states. No background write runs when its operation is paused.
+  - **Phase 1 Evidence** — Implemented in `TallyCapabilityPolicy`, `TallySyncScreen`, `KpiDashboardScreen`, `GenerateInvoiceScreen`, and preview-only `TallyPaymentSyncService.syncPayments` (zero DB writes, `Preview Only` UI labels); local `test/phase1_regression_test.dart` (`P01` + `Test 19`, `TallyCapabilityPolicy` tests) passed. Live Tally/cloud verification pending deployment (`PHASE_1.md`).
 
 ## Phase 2
 

@@ -8,7 +8,6 @@ import 'package:intl/intl.dart';
 
 import 'package:printing/printing.dart';
 
-import '../../../core/config/app_config.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/storage_service.dart';
 import '../../../core/supabase/supabase_client.dart';
@@ -216,9 +215,9 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                         width: double.infinity,
                         onPressed: () async {
                           try {
-                            final pdfBytes = await StorageService.downloadPdfBytes(
-                              AppConfig.bucketInvoices,
-                              order.invoicePdfUrl!,
+                            final pdfBytes = await StorageService.downloadOrderInvoiceBytes(
+                              order.id,
+                              fallbackPathOrUrl: order.invoicePdfUrl,
                             );
                             await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
                           } catch (e) {

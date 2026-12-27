@@ -133,7 +133,11 @@ void main() {
       expect(TallyClient.parseStockClosingQty('120.00 Nos'), closeTo(120.0, 0.001));
       expect(TallyClient.parseStockClosingQty('1,250.50 Box'), closeTo(1250.5, 0.001));
       expect(TallyClient.parseStockClosingQty('-5.00 Pcs'), closeTo(-5.0, 0.001));
-      expect(TallyClient.parseStockClosingQty(''), closeTo(0.0, 0.001));
+      expect(TallyClient.parseStockClosingQty('0.00 Nos'), closeTo(0.0, 0.001));
+      expect(
+        () => TallyClient.parseStockClosingQty(''),
+        throwsA(isA<TallyValidationException>()),
+      );
     });
 
     test('computeOrderGrandTotal uses per-variant gst_rate_pct instead of hardcoded 18%', () {

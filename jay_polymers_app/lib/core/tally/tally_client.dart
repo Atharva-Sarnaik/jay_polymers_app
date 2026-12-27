@@ -61,8 +61,16 @@ class TallyImportResult {
   });
 }
 
+class TallyValidationException implements Exception {
+  final String message;
+  const TallyValidationException(this.message);
+  @override
+  String toString() => message;
+}
+
 class TallyVoucherResult {
   final bool success;
+  final bool uncertain;
   final String? voucherNumber;
   final String? masterId;
   final String? guid;
@@ -70,6 +78,7 @@ class TallyVoucherResult {
 
   const TallyVoucherResult({
     required this.success,
+    this.uncertain = false,
     this.voucherNumber,
     this.masterId,
     this.guid,
@@ -105,12 +114,150 @@ class TallyClient {
   TallyClient._();
 
   static const Duration _timeout = Duration(seconds: 25);
+  static final Map<String, Future<TallyVoucherResult>> _inFlightPosts = {};
 
   /// Parses Tally stock balance strings like "120.00 Nos" or "-5.00 Pcs" into a double.
+  /// Throws [TallyValidationException] if empty or non-numeric.
   static double parseStockClosingQty(String raw) {
-    final match = RegExp(r'-?[\d,]+(?:\.\d+)?').firstMatch(raw);
-    if (match == null) return 0.0;
-    return double.tryParse(match.group(0)!.replaceAll(',', '')) ?? 0.0;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      throw const TallyValidationException('Missing stock closing balance.');
+    }
+    final match = RegExp(r'^-?[\d,]+(?:\.\d+)?').firstMatch(trimmed);
+    if (match == null) {
+      throw TallyValidationException('Invalid stock closing balance: "$trimmed"');
+    }
+    final parsed = double.tryParse(match.group(0)!.replaceAll(',', ''));
+    if (parsed == null || !parsed.isFinite) {
+      throw TallyValidationException('Invalid numeric stock balance: "$trimmed"');
+    }
+    return parsed;
+  }
+
+  static double _parseStrictMoney(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      throw const TallyValidationException('Missing monetary amount in Tally response.');
+    }
+    // Strip optional trailing Dr/Cr and commas
+    final cleaned = trimmed
+        .replaceAll(RegExp(r'\s*(Dr|Cr)\s*$', caseSensitive: false), '')
+        .replaceAll(',', '')
+        .trim();
+    final parsed = double.tryParse(cleaned);
+    if (parsed == null || !parsed.isFinite) {
+      throw TallyValidationException('Invalid monetary amount: "$trimmed"');
+    }
+    return parsed.abs();
+  }
+
+  static int _parseOptionalNonNegativeInt(XmlDocument doc, String tagName) {
+    final elements = doc.findAllElements(tagName).toList();
+    if (elements.isEmpty) return 0;
+    int? resolved;
+    for (final el in elements) {
+      final raw = el.innerText.trim();
+      final parsed = int.tryParse(raw);
+      if (parsed == null || parsed < 0) {
+        throw TallyValidationException('Malformed $tagName counter: "$raw"');
+      }
+      if (resolved != null && resolved != parsed) {
+        throw TallyValidationException(
+          'Contradictory $tagName counters in Tally response: $resolved vs $parsed',
+        );
+      }
+      resolved = parsed;
+    }
+    return resolved ?? 0;
+  }
+
+  static int _indianFinancialYear(DateTime dt) =>
+      dt.month >= 4 ? dt.year : dt.year - 1;
+
+  static int? _parseTallyDateFy(String? rawDate) {
+    final clean = rawDate?.trim() ?? '';
+    if (clean.isEmpty) return null;
+    if (!RegExp(r'^\d{8}$').hasMatch(clean)) {
+      throw TallyValidationException('Malformed Tally voucher date: "$clean"');
+    }
+    final year = int.parse(clean.substring(0, 4));
+    final month = int.parse(clean.substring(4, 6));
+    final day = int.parse(clean.substring(6, 8));
+    if (month < 1 || month > 12 || day < 1 || day > 31) {
+      throw TallyValidationException('Invalid Tally voucher date: "$clean"');
+    }
+    return month >= 4 ? year : year - 1;
+  }
+
+  static void _validateResponseEnvelope(
+    XmlDocument doc, {
+    String? expectedCompany,
+  }) {
+    final hasEnvelope = doc.findAllElements('ENVELOPE').isNotEmpty;
+    final hasResponse = doc.findAllElements('RESPONSE').isNotEmpty;
+    final hasAnyChild = doc.rootElement.children.whereType<XmlElement>().isNotEmpty;
+    final hasBodyOrData = doc.findAllElements('BODY').isNotEmpty ||
+        doc.findAllElements('DATA').isNotEmpty ||
+        doc.findAllElements('VOUCHER').isNotEmpty ||
+        doc.findAllElements('LEDGER').isNotEmpty ||
+        doc.findAllElements('STOCKITEM').isNotEmpty ||
+        doc.findAllElements('BILLFIXED').isNotEmpty ||
+        doc.findAllElements('IMPORTRESULT').isNotEmpty ||
+        doc.findAllElements('CREATED').isNotEmpty ||
+        doc.findAllElements('ALTERED').isNotEmpty ||
+        doc.findAllElements('IGNORED').isNotEmpty ||
+        doc.findAllElements('ERRORS').isNotEmpty ||
+        doc.findAllElements('LINEERROR').isNotEmpty ||
+        doc.findAllElements('EXCEPTION').isNotEmpty;
+    if (hasEnvelope && hasAnyChild && !hasResponse && !hasBodyOrData) {
+      throw const TallyValidationException('Incomplete Tally XML response: missing BODY.');
+    }
+
+    final lineErrors = doc
+        .findAllElements('LINEERROR')
+        .map((e) => e.innerText.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (lineErrors.isNotEmpty) {
+      throw TallyValidationException(lineErrors.join('; '));
+    }
+
+    final exceptions = doc
+        .findAllElements('EXCEPTION')
+        .map((e) => e.innerText.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (exceptions.isNotEmpty) {
+      throw TallyValidationException(exceptions.join('; '));
+    }
+
+    final errCount = _parseOptionalNonNegativeInt(doc, 'ERRORS');
+    if (errCount > 0) {
+      throw TallyValidationException('Tally reported $errCount error(s).');
+    }
+
+    if (expectedCompany != null && expectedCompany.trim().isNotEmpty) {
+      final respCompanies = [
+        ...doc.findAllElements('SVCURRENTCOMPANY'),
+        ...doc.findAllElements('COMPANYNAME'),
+      ].map((e) => e.innerText.trim()).where((s) => s.isNotEmpty).toList();
+
+      final distinct = respCompanies.map((c) => c.toLowerCase()).toSet();
+      if (distinct.length > 1) {
+        throw TallyValidationException(
+          'Ambiguous Tally company identity in response: ${respCompanies.join(", ")}.',
+        );
+      }
+
+      if (respCompanies.isNotEmpty &&
+          !respCompanies.any(
+            (c) => c.toLowerCase() == expectedCompany.trim().toLowerCase(),
+          )) {
+        throw TallyValidationException(
+          'Wrong Tally company: expected "$expectedCompany", got "${respCompanies.first}".',
+        );
+      }
+    }
   }
 
   static String escapeXml(String input) {
@@ -145,35 +292,54 @@ class TallyClient {
   }
 
   static TallyImportResult parseImportResponse(XmlDocument doc) {
-    final lineErrors = doc
-        .findAllElements('LINEERROR')
-        .map((e) => e.innerText.trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
-    if (lineErrors.isNotEmpty) {
-      return TallyImportResult(success: false, error: lineErrors.join('; '));
+    try {
+      _validateResponseEnvelope(doc);
+      final created = _parseOptionalNonNegativeInt(doc, 'CREATED');
+      final altered = _parseOptionalNonNegativeInt(doc, 'ALTERED');
+      final ignored = _parseOptionalNonNegativeInt(doc, 'IGNORED');
+      final cancelled = _parseOptionalNonNegativeInt(doc, 'CANCELLED');
+      final deleted = _parseOptionalNonNegativeInt(doc, 'DELETED');
+      final masterId =
+          doc.findAllElements('LASTVCHID').firstOrNull?.innerText.trim();
+
+      if (cancelled > 0 || deleted > 0) {
+        return TallyImportResult(
+          success: false,
+          created: created,
+          altered: altered,
+          error: 'Unexpected import counters (cancelled=$cancelled, deleted=$deleted).',
+        );
+      }
+
+      if ((created > 0 || altered > 0) && ignored > 0) {
+        return TallyImportResult(
+          success: false,
+          created: created,
+          altered: altered,
+          error: 'Contradictory Tally import counters: created=$created, altered=$altered, ignored=$ignored.',
+        );
+      }
+
+      if (created == 0 && altered == 0) {
+        return TallyImportResult(
+          success: false,
+          created: created,
+          altered: altered,
+          error: ignored > 0
+              ? 'Tally ignored $ignored record(s).'
+              : 'Tally did not create or alter any record.',
+        );
+      }
+
+      return TallyImportResult(
+        success: true,
+        created: created,
+        altered: altered,
+        masterId: masterId,
+      );
+    } on TallyValidationException catch (e) {
+      return TallyImportResult(success: false, error: e.message);
     }
-
-    final created = int.tryParse(
-          doc.findAllElements('CREATED').firstOrNull?.innerText.trim() ?? '0',
-        ) ??
-        0;
-    final altered = int.tryParse(
-          doc.findAllElements('ALTERED').firstOrNull?.innerText.trim() ?? '0',
-        ) ??
-        0;
-    final masterId =
-        doc.findAllElements('LASTVCHID').firstOrNull?.innerText.trim();
-
-    return TallyImportResult(
-      success: created > 0 || altered > 0,
-      created: created,
-      altered: altered,
-      masterId: masterId,
-      error: (created == 0 && altered == 0)
-          ? 'Tally did not create or alter any record.'
-          : null,
-    );
   }
 
   /// Verifies TallyPrime / Tally.ERP 9 XML server is reachable and checks open companies.
@@ -199,6 +365,7 @@ class TallyClient {
 
     try {
       final doc = await _postXml(host, xmlPayload);
+      _validateResponseEnvelope(doc);
       final companies = doc
           .findAllElements('COMPANYNAME')
           .map((e) => e.innerText.trim())
@@ -207,21 +374,22 @@ class TallyClient {
 
       if (companies.isEmpty) {
         return const TallyConnectionResult(
-          connected: true,
+          connected: false,
           message: 'Connected to Tally, but no company is currently open.',
         );
       }
 
-      final matched = companies.any(
-        (c) => c.toLowerCase() == expectedCompany.trim().toLowerCase(),
-      );
+      final matched = expectedCompany.trim().isEmpty ||
+          companies.any(
+            (c) => c.toLowerCase() == expectedCompany.trim().toLowerCase(),
+          );
 
       return TallyConnectionResult(
-        connected: true,
+        connected: matched,
         activeCompany: companies.first,
         message: matched
             ? 'Connected! Company "${companies.first}" is open and matched.'
-            : 'Connected to Tally (open: ${companies.join(", ")}), but "${expectedCompany.trim()}" was not matched.',
+            : 'Wrong Tally company open (${companies.join(", ")}); expected "${expectedCompany.trim()}".',
       );
     } on TimeoutException {
       return const TallyConnectionResult(
@@ -270,6 +438,7 @@ class TallyClient {
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
+    _validateResponseEnvelope(doc, expectedCompany: companyName);
     return doc.findAllElements('LEDGER').map((el) {
       final name = el.getAttribute('NAME')?.trim() ??
           el.findElements('NAME').firstOrNull?.innerText.trim() ??
@@ -315,6 +484,7 @@ class TallyClient {
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
+    _validateResponseEnvelope(doc, expectedCompany: companyName);
     return doc.findAllElements('STOCKITEM').map((el) {
       final name = el.getAttribute('NAME')?.trim() ??
           el.findElements('NAME').firstOrNull?.innerText.trim() ??
@@ -417,8 +587,17 @@ class TallyClient {
     return parseImportResponse(doc);
   }
 
-  /// Queries Tally for a voucher's VoucherNumber and GUID by its MasterID.
-  static Future<({String? voucherNumber, String? guid})> fetchVoucherByMasterId(
+  /// Queries Tally for a voucher's authoritative identity and metadata by its MasterID.
+  static Future<({
+    String? voucherNumber,
+    String? guid,
+    String? masterId,
+    String? partyName,
+    String? reference,
+    double? amount,
+    String? date,
+    String? voucherType,
+  })> fetchVoucherByMasterId(
     String host,
     String companyName,
     String masterId,
@@ -442,7 +621,7 @@ class TallyClient {
         <TDLMESSAGE>
           <COLLECTION NAME="VoucherByMasterId" ISMODIFY="No">
             <TYPE>Voucher</TYPE>
-            <FETCH>VOUCHERNUMBER, GUID, MASTERID</FETCH>
+            <FETCH>VOUCHERNUMBER, GUID, MASTERID, REFERENCE, PARTYLEDGERNAME, AMOUNT, DATE, VOUCHERTYPENAME</FETCH>
             <FILTER>MasterIdFilter</FILTER>
           </COLLECTION>
           <SYSTEM TYPE="Formulae" NAME="MasterIdFilter">\$MasterID = $safeId</SYSTEM>
@@ -453,17 +632,51 @@ class TallyClient {
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
-    final voucher = doc.findAllElements('VOUCHER').firstOrNull;
-    if (voucher == null) return (voucherNumber: null, guid: null);
+    _validateResponseEnvelope(doc, expectedCompany: companyName);
+    final vouchers = doc.findAllElements('VOUCHER').toList();
+    if (vouchers.isEmpty) {
+      return (
+        voucherNumber: null,
+        guid: null,
+        masterId: null,
+        partyName: null,
+        reference: null,
+        amount: null,
+        date: null,
+        voucherType: null,
+      );
+    }
+    if (vouchers.length > 1) {
+      throw TallyValidationException(
+        'Ambiguous MasterID "$masterId": ${vouchers.length} vouchers returned.',
+      );
+    }
 
+    final voucher = vouchers.first;
     final vchNum = voucher.findElements('VOUCHERNUMBER').firstOrNull?.innerText.trim();
     final guid = voucher.findElements('GUID').firstOrNull?.innerText.trim();
-    return (voucherNumber: vchNum, guid: guid);
+    final retMasterId = voucher.findElements('MASTERID').firstOrNull?.innerText.trim();
+    final partyName = voucher.findElements('PARTYLEDGERNAME').firstOrNull?.innerText.trim();
+    final reference = voucher.findElements('REFERENCE').firstOrNull?.innerText.trim();
+    final vchDate = voucher.findElements('DATE').firstOrNull?.innerText.trim();
+    final vchType = voucher.findElements('VOUCHERTYPENAME').firstOrNull?.innerText.trim();
+    final rawAmt = voucher.findElements('AMOUNT').firstOrNull?.innerText.trim();
+    final amount = (rawAmt != null && rawAmt.isNotEmpty) ? _parseStrictMoney(rawAmt) : null;
+    return (
+      voucherNumber: vchNum,
+      guid: guid,
+      masterId: retMasterId,
+      partyName: partyName,
+      reference: reference,
+      amount: amount,
+      date: vchDate,
+      voucherType: vchType,
+    );
   }
 
   /// Checks if a Sales Voucher with [reference] (e.g. `ORD-12345678`) already exists
   /// in Tally so retries after timeouts never create duplicate invoices.
-  static Future<({String? voucherNumber, String? masterId, String? guid})?> findVoucherByReference(
+  static Future<({String? voucherNumber, String? masterId, String? guid, String? partyName, double? amount, String? reference, String? date})?> findVoucherByReference(
     String host,
     String companyName,
     String reference,
@@ -487,7 +700,7 @@ class TallyClient {
         <TDLMESSAGE>
           <COLLECTION NAME="VoucherByRef" ISMODIFY="No">
             <TYPE>Voucher</TYPE>
-            <FETCH>VOUCHERNUMBER, GUID, MASTERID, REFERENCE</FETCH>
+            <FETCH>VOUCHERNUMBER, GUID, MASTERID, REFERENCE, PARTYLEDGERNAME, AMOUNT, DATE</FETCH>
             <FILTER>RefFilter</FILTER>
           </COLLECTION>
           <SYSTEM TYPE="Formulae" NAME="RefFilter">\$Reference = "$safeRef"</SYSTEM>
@@ -498,13 +711,33 @@ class TallyClient {
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
-    final voucher = doc.findAllElements('VOUCHER').firstOrNull;
-    if (voucher == null) return null;
+    _validateResponseEnvelope(doc, expectedCompany: companyName);
+    final vouchers = doc.findAllElements('VOUCHER').toList();
+    if (vouchers.isEmpty) return null;
+    if (vouchers.length > 1) {
+      throw TallyValidationException(
+        'Ambiguous reference "$reference": ${vouchers.length} vouchers found in Tally.',
+      );
+    }
 
+    final voucher = vouchers.first;
     final vchNum = voucher.findElements('VOUCHERNUMBER').firstOrNull?.innerText.trim();
     final masterId = voucher.findElements('MASTERID').firstOrNull?.innerText.trim();
     final guid = voucher.findElements('GUID').firstOrNull?.innerText.trim();
-    return (voucherNumber: vchNum, masterId: masterId, guid: guid);
+    final partyName = voucher.findElements('PARTYLEDGERNAME').firstOrNull?.innerText.trim();
+    final vchRef = voucher.findElements('REFERENCE').firstOrNull?.innerText.trim();
+    final vchDate = voucher.findElements('DATE').firstOrNull?.innerText.trim();
+    final rawAmt = voucher.findElements('AMOUNT').firstOrNull?.innerText.trim() ?? '';
+    final amount = _parseStrictMoney(rawAmt);
+    return (
+      voucherNumber: vchNum,
+      masterId: masterId,
+      guid: guid,
+      partyName: partyName,
+      amount: amount,
+      reference: vchRef,
+      date: vchDate,
+    );
   }
 
   /// Ensures required Sales, Tax, and Round Off ledgers exist in Tally.
@@ -595,7 +828,7 @@ class TallyClient {
   }
 
   /// Posts a Sales Voucher to Tally and returns Tally's official VoucherNumber & GUID.
-  /// Idempotent by `ORD-<shortId>` reference to prevent duplicate vouchers on retry.
+  /// Idempotent by `ORD-<shortId>` reference and guarded against concurrent sends.
   static Future<TallyVoucherResult> postSalesVoucher({
     required TallyConfig config,
     required Order order,
@@ -604,32 +837,58 @@ class TallyClient {
     required Map<String, Variant> variantsById,
     required String sellerGstin,
   }) async {
+    final existingFuture = _inFlightPosts[order.id];
+    if (existingFuture != null) {
+      return await existingFuture;
+    }
+    final future = _postSalesVoucherInternal(
+      config: config,
+      order: order,
+      customer: customer,
+      lineItems: lineItems,
+      variantsById: variantsById,
+      sellerGstin: sellerGstin,
+    );
+    _inFlightPosts[order.id] = future;
     try {
-      final safeCompany = escapeXml(config.companyName);
-      final voucherType = escapeXml(config.salesVoucherType);
-      final partyName = escapeXml(customer.tallyLedgerName ?? customer.name);
-      final salesLedger = escapeXml(config.salesLedgerName);
-      final tallyDate = DateFormat('yyyyMMdd').format(DateTime.now());
-      final refNo = 'ORD-${order.id.substring(0, 8).toUpperCase()}';
-      final orderDiscPct = order.orderDiscountPct ?? 0.0;
+      return await future;
+    } finally {
+      _inFlightPosts.remove(order.id);
+    }
+  }
 
-      // 1. Duplicate-voucher guard: check if this order reference already exists in Tally
-      final existingVch = await findVoucherByReference(
-        config.host,
-        config.companyName,
-        refNo,
-      );
-      if (existingVch != null && (existingVch.voucherNumber?.isNotEmpty ?? false)) {
-        return TallyVoucherResult(
-          success: true,
-          voucherNumber: existingVch.voucherNumber,
-          masterId: existingVch.masterId,
-          guid: existingVch.guid,
+  static Future<TallyVoucherResult> _postSalesVoucherInternal({
+    required TallyConfig config,
+    required Order order,
+    required Customer customer,
+    required List<OrderLineItem> lineItems,
+    required Map<String, Variant> variantsById,
+    required String sellerGstin,
+  }) async {
+    bool sendAttempted = false;
+    try {
+      if (lineItems.isEmpty) {
+        return const TallyVoucherResult(
+          success: false,
+          error: 'Cannot post an empty order to Tally.',
+        );
+      }
+      if (config.companyName.trim().isEmpty) {
+        return const TallyVoucherResult(
+          success: false,
+          error: 'Tally company name is not configured.',
         );
       }
 
-      // 2. Ensure Sales, CGST, SGST, IGST, Round Off ledgers exist in Tally
-      await ensureSystemLedgers(config);
+      final safeCompany = escapeXml(config.companyName);
+      final voucherType = escapeXml(config.salesVoucherType);
+      final rawPartyName = (customer.tallyLedgerName ?? customer.name).trim();
+      final partyName = escapeXml(rawPartyName);
+      final salesLedger = escapeXml(config.salesLedgerName);
+      final issuanceDate = order.invoicedAt ?? DateTime.now();
+      final tallyDate = DateFormat('yyyyMMdd').format(issuanceDate);
+      final refNo = 'ORD-${order.id.substring(0, 8).toUpperCase()}';
+      final orderDiscPct = order.orderDiscountPct ?? 0.0;
 
       // Determine CGST+SGST vs IGST
       final sellerState = RegExp(r'^\d{2}').hasMatch(sellerGstin)
@@ -677,12 +936,11 @@ class TallyClient {
 
       taxableTotal = double.parse(taxableTotal.toStringAsFixed(2));
       totalTax = double.parse(totalTax.toStringAsFixed(2));
-      final rawGrand = taxableTotal + totalTax;
-      final roundedGrand = rawGrand.roundToDouble();
-      final roundOff = double.parse((roundedGrand - rawGrand).toStringAsFixed(2));
 
       final taxLedgerXml = StringBuffer();
+      double exactTaxSum = 0;
       if (isInterState) {
+        exactTaxSum = totalTax;
         final igstLedger = escapeXml(config.igstLedgerName);
         taxLedgerXml.writeln('''
             <LEDGERENTRIES.LIST>
@@ -693,6 +951,7 @@ class TallyClient {
       } else {
         final cgst = double.parse((totalTax / 2).toStringAsFixed(2));
         final sgst = double.parse((totalTax - cgst).toStringAsFixed(2));
+        exactTaxSum = cgst + sgst;
         final cgstLedger = escapeXml(config.cgstLedgerName);
         final sgstLedger = escapeXml(config.sgstLedgerName);
         taxLedgerXml.writeln('''
@@ -708,8 +967,13 @@ class TallyClient {
             </LEDGERENTRIES.LIST>''');
       }
 
-      if (roundOff != 0 && config.roundOffLedgerName.isNotEmpty) {
-        final roLedger = escapeXml(config.roundOffLedgerName);
+      final rawGrand = double.parse((taxableTotal + exactTaxSum).toStringAsFixed(2));
+      final hasRoundOffLedger = config.roundOffLedgerName.trim().isNotEmpty;
+      final partyTotal = hasRoundOffLedger ? rawGrand.roundToDouble() : rawGrand;
+      final roundOff = double.parse((partyTotal - rawGrand).toStringAsFixed(2));
+
+      if (roundOff != 0 && hasRoundOffLedger) {
+        final roLedger = escapeXml(config.roundOffLedgerName.trim());
         taxLedgerXml.writeln('''
             <LEDGERENTRIES.LIST>
               <LEDGERNAME>$roLedger</LEDGERNAME>
@@ -717,6 +981,44 @@ class TallyClient {
               <AMOUNT>${roundOff.toStringAsFixed(2)}</AMOUNT>
             </LEDGERENTRIES.LIST>''');
       }
+
+      // 1. Duplicate-voucher guard: check if this order reference already exists in Tally
+      final existingVch = await findVoucherByReference(
+        config.host,
+        config.companyName,
+        refNo,
+      );
+      if (existingVch != null) {
+        final partyMatches = existingVch.partyName != null &&
+            existingVch.partyName!.trim().toLowerCase() == rawPartyName.trim().toLowerCase();
+        final expectedPaise = (partyTotal * 100).round();
+        final existingPaise = existingVch.amount != null ? (existingVch.amount! * 100).round() : null;
+        final amountMatches = existingPaise != null && existingPaise == expectedPaise;
+        final hasAuthoritativeId = (existingVch.voucherNumber?.isNotEmpty ?? false) &&
+            ((existingVch.guid?.isNotEmpty ?? false) || (existingVch.masterId?.isNotEmpty ?? false));
+        final refMatches = existingVch.reference != null &&
+            existingVch.reference!.trim().toLowerCase() == refNo.toLowerCase();
+        final vchFy = _parseTallyDateFy(existingVch.date);
+        final fyMatches = vchFy != null && vchFy == _indianFinancialYear(issuanceDate);
+
+        if (!partyMatches || !amountMatches || !hasAuthoritativeId || !refMatches || !fyMatches) {
+          return TallyVoucherResult(
+            success: false,
+            uncertain: true,
+            error: 'Check Tally before retrying: existing voucher for $refNo '
+                'failed strict identity/amount/period verification.',
+          );
+        }
+        return TallyVoucherResult(
+          success: true,
+          voucherNumber: existingVch.voucherNumber,
+          masterId: existingVch.masterId,
+          guid: existingVch.guid,
+        );
+      }
+
+      // 2. Ensure Sales, CGST, SGST, IGST, Round Off ledgers exist in Tally
+      await ensureSystemLedgers(config);
 
       final xmlPayload = '''<ENVELOPE>
   <HEADER>
@@ -743,7 +1045,7 @@ class TallyClient {
               <LEDGERNAME>$partyName</LEDGERNAME>
               <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
               <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
-              <AMOUNT>-${roundedGrand.toStringAsFixed(2)}</AMOUNT>
+              <AMOUNT>-${partyTotal.toStringAsFixed(2)}</AMOUNT>
             </LEDGERENTRIES.LIST>
 $taxLedgerXml
 $inventoryXml
@@ -754,37 +1056,92 @@ $inventoryXml
   </BODY>
 </ENVELOPE>''';
 
+      sendAttempted = true;
       final doc = await _postXml(config.host, xmlPayload);
       final importRes = parseImportResponse(doc);
       if (!importRes.success) {
+        final hasExplicitTallyRejection =
+            doc.findAllElements('LINEERROR').any((e) => e.innerText.trim().isNotEmpty) ||
+            doc.findAllElements('EXCEPTION').any((e) => e.innerText.trim().isNotEmpty) ||
+            (importRes.created == 0 && importRes.altered == 0 && (importRes.error?.contains('ignored') ?? false));
         return TallyVoucherResult(
           success: false,
-          error: importRes.error ?? 'Tally failed to create Sales Voucher.',
+          uncertain: !hasExplicitTallyRejection,
+          error: !hasExplicitTallyRejection
+              ? 'Check Tally before retrying: ${importRes.error ?? 'ambiguous Tally response'}'
+              : (importRes.error ?? 'Tally failed to create Sales Voucher.'),
         );
       }
 
-      String? vchNum;
-      String? guid;
-      if (importRes.masterId != null && importRes.masterId!.isNotEmpty) {
-        final details = await fetchVoucherByMasterId(
-          config.host,
-          config.companyName,
-          importRes.masterId!,
+      if (importRes.created != 1 || importRes.altered != 0) {
+        return TallyVoucherResult(
+          success: false,
+          uncertain: true,
+          masterId: importRes.masterId,
+          error: 'Check Tally before retrying: expected created=1 and altered=0, got created=${importRes.created}, altered=${importRes.altered}.',
         );
-        vchNum = details.voucherNumber;
-        guid = details.guid;
+      }
+
+      if (importRes.masterId == null || importRes.masterId!.isEmpty) {
+        return const TallyVoucherResult(
+          success: false,
+          uncertain: true,
+          error: 'Check Tally before retrying: Tally did not return a voucher MasterID.',
+        );
+      }
+
+      final details = await fetchVoucherByMasterId(
+        config.host,
+        config.companyName,
+        importRes.masterId!,
+      );
+      final vchNum = details.voucherNumber;
+      final guid = details.guid;
+
+      final masterMatches = details.masterId != null &&
+          details.masterId!.isNotEmpty &&
+          details.masterId == importRes.masterId;
+      final partyOk = details.partyName != null &&
+          details.partyName!.isNotEmpty &&
+          details.partyName!.trim().toLowerCase() == rawPartyName.trim().toLowerCase();
+      final refOk = details.reference != null &&
+          details.reference!.isNotEmpty &&
+          details.reference!.trim().toLowerCase() == refNo.toLowerCase();
+      final amtOk = details.amount != null &&
+          (details.amount! * 100).round() == (partyTotal * 100).round();
+      final typeOk = details.voucherType != null &&
+          details.voucherType!.isNotEmpty &&
+          details.voucherType!.trim().toLowerCase() == config.salesVoucherType.trim().toLowerCase();
+      final detailsFy = _parseTallyDateFy(details.date);
+      final fyOk = detailsFy != null && detailsFy == _indianFinancialYear(issuanceDate);
+      final hasId = (vchNum != null && vchNum.isNotEmpty) &&
+          (guid != null && guid.isNotEmpty) &&
+          importRes.masterId!.isNotEmpty;
+
+      if (!hasId || !masterMatches || !partyOk || !refOk || !amtOk || !typeOk || !fyOk) {
+        return TallyVoucherResult(
+          success: false,
+          uncertain: true,
+          masterId: importRes.masterId,
+          guid: guid,
+          error: 'Check Tally before retrying: MasterID ${importRes.masterId} lookup failed strict verification.',
+        );
       }
 
       return TallyVoucherResult(
         success: true,
-        voucherNumber: (vchNum != null && vchNum.isNotEmpty)
-            ? vchNum
-            : 'TALLY-${importRes.masterId ?? refNo}',
+        voucherNumber: vchNum,
         masterId: importRes.masterId,
         guid: guid,
       );
     } catch (e) {
-      return TallyVoucherResult(success: false, error: e.toString());
+      return TallyVoucherResult(
+        success: false,
+        uncertain: sendAttempted,
+        error: sendAttempted
+            ? 'Check Tally before retrying: $e'
+            : e.toString(),
+      );
     }
   }
 
@@ -812,28 +1169,38 @@ $inventoryXml
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
+    _validateResponseEnvelope(doc, expectedCompany: companyName);
     final bills = <TallyPendingBill>[];
+    final seenRefs = <String>{};
 
     // Tally's Bills Receivable XML pairs <BILLFIXED> with following <BILLCL>
     final fixedNodes = doc.findAllElements('BILLFIXED').toList();
     final closingNodes = doc.findAllElements('BILLCL').toList();
 
+    if (fixedNodes.length != closingNodes.length) {
+      throw TallyValidationException(
+        'Incomplete Bills Receivable XML: ${fixedNodes.length} bill headers vs ${closingNodes.length} balances.',
+      );
+    }
+
     for (int i = 0; i < fixedNodes.length; i++) {
       final fixed = fixedNodes[i];
       final ref = fixed.findElements('BILLREF').firstOrNull?.innerText.trim() ?? '';
       final party = fixed.findElements('BILLPARTY').firstOrNull?.innerText.trim() ?? '';
-      final rawAmt = i < closingNodes.length ? closingNodes[i].innerText.trim() : '0';
-      // Tally formats amounts like "-1,250.00" or "1,250.00 Dr"
-      final cleaned = rawAmt.replaceAll(RegExp(r'[^0-9.\-]'), '');
-      final amt = (double.tryParse(cleaned) ?? 0.0).abs();
-
-      if (ref.isNotEmpty) {
-        bills.add(TallyPendingBill(
-          billRef: ref,
-          partyName: party,
-          pendingAmount: amt,
-        ));
+      if (ref.isEmpty) {
+        throw const TallyValidationException('Bills Receivable contains a row with missing BILLREF.');
       }
+      if (!seenRefs.add(ref.toLowerCase())) {
+        throw TallyValidationException(
+          'Conflicting duplicate bill reference "$ref" in Bills Receivable.',
+        );
+      }
+      final amt = _parseStrictMoney(closingNodes[i].innerText);
+      bills.add(TallyPendingBill(
+        billRef: ref,
+        partyName: party,
+        pendingAmount: amt,
+      ));
     }
 
     return bills;
@@ -871,13 +1238,14 @@ $inventoryXml
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
+    _validateResponseEnvelope(doc, expectedCompany: companyName);
     return doc.findAllElements('STOCKITEM').map((el) {
       final name = el.getAttribute('NAME')?.trim() ??
           el.findElements('NAME').firstOrNull?.innerText.trim() ??
           '';
       final unit = el.findElements('BASEUNITS').firstOrNull?.innerText.trim();
       final rawBal =
-          el.findElements('CLOSINGBALANCE').firstOrNull?.innerText.trim() ?? '0';
+          el.findElements('CLOSINGBALANCE').firstOrNull?.innerText.trim() ?? '';
       return TallyStockBalance(
         name: name,
         closingQty: parseStockClosingQty(rawBal),

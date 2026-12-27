@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../auth/auth_provider.dart';
 
 // Feature imports
+import '../../features/auth/access_error_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/signup_screen.dart';
 import '../auth/require_approval_wrapper.dart';
@@ -55,6 +56,7 @@ class AppRoutes {
   static const splash = '/';
   static const login = '/login';
   static const signup = '/signup';
+  static const accessError = '/access-error';
 
   // Admin
   static const admin = '/admin';
@@ -139,8 +141,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         return null;
       }
 
-      // Authenticated users shouldn't stay on login/signup
-      if (isLoggingIn) {
+      // Authenticated users with missing/unknown role must go to access error
+      if (role == null) {
+        if (loc != AppRoutes.accessError && loc != AppRoutes.splash) {
+          return AppRoutes.accessError;
+        }
+        return null;
+      }
+
+      // Authenticated users with a valid role shouldn't stay on login/signup/accessError
+      if (isLoggingIn || loc == AppRoutes.accessError) {
         return _roleHome(role);
       }
 
@@ -165,6 +175,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.splash,
         builder: (_, _) => const SplashScreen(),
+      ),
+
+      // Access Error
+      GoRoute(
+        path: AppRoutes.accessError,
+        builder: (_, _) => const AccessErrorScreen(),
       ),
 
       // Login
@@ -372,7 +388,9 @@ String _roleHome(AppRole? role) {
       return AppRoutes.accountantQueue;
     case AppRole.customer:
       return AppRoutes.customerCatalog;
-    default:
+    case AppRole.employee:
       return AppRoutes.repCustomers;
+    case null:
+      return AppRoutes.accessError;
   }
 }

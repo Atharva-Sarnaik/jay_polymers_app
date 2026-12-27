@@ -58,8 +58,16 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
 
   Future<void> _save(Order order) async {
     final settings = ref.read(appSettingsProvider).valueOrNull;
-    final maxDisc = settings?.maxAccountantDiscountPct ?? 100.0;
-    final allowStacking = settings?.allowDiscountStacking ?? false;
+    if (settings == null || settings.id.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Business settings are unavailable. Please retry.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+      return;
+    }
+    final maxDisc = settings.maxAccountantDiscountPct;
 
     if (_useOrderFlat) {
       final rate = double.tryParse(_flatRateCtrl.text) ?? 0;
@@ -89,36 +97,25 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
 
     setState(() => _saving = true);
     try {
-      if (_useOrderFlat) {
-        final rate = double.tryParse(_flatRateCtrl.text) ?? 0;
-        if (!allowStacking) {
-          // Clear any prior per-line discounts so they don't stack with flat order discount
-          await supabase
-              .from('order_line_items')
-              .update({'additional_discount_rate': 0})
-              .eq('order_id', widget.orderId);
-        }
-        await supabase.from('orders').update({
-          'order_discount_pct': rate,
-          'status': 'DISCOUNTED',
-          'discounted_at': DateTime.now().toIso8601String(),
-        }).eq('id', widget.orderId);
-      } else {
-        await Future.wait(
-          order.lineItems.map((item) {
-            final rate = double.tryParse(_lineCtrlMap[item.id]?.text ?? '') ?? 0;
-            return supabase
-                .from('order_line_items')
-                .update({'additional_discount_rate': rate})
-                .eq('id', item.id);
-          }),
-        );
-        await supabase.from('orders').update({
-          'order_discount_pct': null,
-          'status': 'DISCOUNTED',
-          'discounted_at': DateTime.now().toIso8601String(),
-        }).eq('id', widget.orderId);
-      }
+      final flatRate = _useOrderFlat ? (double.tryParse(_flatRateCtrl.text) ?? 0) : 0.0;
+      final lineDiscounts = _useOrderFlat
+          ? <Map<String, dynamic>>[]
+          : order.lineItems
+              .map((item) => {
+                    'id': item.id,
+                    'rate': double.tryParse(_lineCtrlMap[item.id]?.text ?? '') ?? 0,
+                  })
+              .toList();
+
+      await supabase.rpc(
+        'apply_discounts_atomic',
+        params: {
+          'p_order_id': widget.orderId,
+          'p_use_order_flat': _useOrderFlat,
+          'p_order_discount_pct': flatRate,
+          'p_line_discounts': lineDiscounts,
+        },
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Discounts saved'), backgroundColor: AppTheme.statusSuccess),
@@ -135,6 +132,8 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
   @override
   Widget build(BuildContext context) {
     final orderAsync = ref.watch(orderDetailProvider(widget.orderId));
+    final settingsAsync = ref.watch(appSettingsProvider);
+    final settingsReady = settingsAsync is AsyncData<AppSettings> && settingsAsync.value.id.isNotEmpty;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -323,11 +322,11 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
 
                       const SizedBox(height: 16),
                       AppPrimaryButton(
-                        label: 'Save Discounts & Mark Ready',
+                        label: settingsAsync.isLoading ? 'Loading Settings...' : 'Save Discounts & Mark Ready',
                         width: double.infinity,
                         height: 48,
                         isLoading: _saving,
-                        onPressed: () => _save(order),
+                        onPressed: (_saving || !settingsReady) ? null : () => _save(order),
                       ),
                       const SizedBox(height: 24),
                     ],

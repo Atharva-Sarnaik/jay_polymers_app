@@ -4,23 +4,32 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/auth/auth_provider.dart';
 import '../../../core/config/app_config.dart';
 import '../../../shared/models/models.dart';
 
 class CartNotifier extends Notifier<List<CartItem>> {
-  static String get _storageKey => AppConfig.target.cartKey;
+  String? _activeUserId;
+
+  String _storageKeyFor(String? userId) =>
+      '${AppConfig.target.cartKey}_${userId ?? 'anon'}';
 
   @override
   List<CartItem> build() {
-    _restoreCart();
+    final userId = ref.watch(authProvider.select((s) => s.user?.id));
+    _activeUserId = userId;
+    if (userId != null) {
+      _restoreCart(userId);
+    }
     return [];
   }
 
-  Future<void> _restoreCart() async {
+  Future<void> _restoreCart(String expectedUserId) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_storageKey);
+      final raw = prefs.getString(_storageKeyFor(expectedUserId));
       if (raw == null || raw.isEmpty) return;
+      if (_activeUserId != expectedUserId) return;
 
       final decoded = jsonDecode(raw) as List<dynamic>;
       final restored = decoded.map((entry) {
@@ -49,9 +58,12 @@ class CartNotifier extends Notifier<List<CartItem>> {
 
   Future<void> _persistCart(List<CartItem> items) async {
     try {
+      final userId = _activeUserId;
+      if (userId == null) return;
       final prefs = await SharedPreferences.getInstance();
+      final key = _storageKeyFor(userId);
       if (items.isEmpty) {
-        await prefs.remove(_storageKey);
+        await prefs.remove(key);
       } else {
         final encoded = jsonEncode(
           items
@@ -69,7 +81,7 @@ class CartNotifier extends Notifier<List<CartItem>> {
                   })
               .toList(),
         );
-        await prefs.setString(_storageKey, encoded);
+        await prefs.setString(key, encoded);
       }
     } catch (_) {
       // Ignore storage errors

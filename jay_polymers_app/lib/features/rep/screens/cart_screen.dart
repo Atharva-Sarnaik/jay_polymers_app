@@ -16,6 +16,7 @@ import '../../../core/supabase/order_submission_service.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
+import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/cart_item_card.dart';
@@ -44,6 +45,19 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final userId = supabase.auth.currentUser?.id;
     if (userId == null) return;
 
+    final settings = ref.read(appSettingsProvider).valueOrNull;
+    if (settings == null || settings.id.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Business settings are not loaded yet. Please retry.'),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+      }
+      return;
+    }
+
     setState(() => _submitting = true);
 
     try {
@@ -51,12 +65,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final localDraftId = _uuid.v4();
 
       if (isOnline) {
-        final settings = ref.read(appSettingsProvider).valueOrNull;
         final cartTotal = ref.read(cartProvider.notifier).totalAfterDiscount;
         final creditError = await CreditLimitHelper.checkLimit(
           customer: customer,
           cartTotal: cartTotal,
-          enforceCreditLimit: settings?.enforceCreditLimit ?? false,
+          enforceCreditLimit: settings.enforceCreditLimit,
         );
         if (creditError != null) {
           throw Exception(creditError);
@@ -92,6 +105,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           customerId: customer.id,
           customerName: customer.name,
           items: cart,
+          ownerUserId: userId,
         );
         ref.read(cartProvider.notifier).clear();
         ref.read(activeCustomerProvider.notifier).state = null;
@@ -122,6 +136,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final cart = ref.watch(cartProvider);
     final cartNotifier = ref.watch(cartProvider.notifier);
     final customer = ref.watch(activeCustomerProvider);
+    final settingsAsync = ref.watch(appSettingsProvider);
+    final settingsReady = settingsAsync is AsyncData<AppSettings> && settingsAsync.value.id.isNotEmpty;
     final totalMrp = cartNotifier.totalMrp;
     final totalDiscounted = cartNotifier.totalAfterDiscount;
 
@@ -179,13 +195,31 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
           ),
           const SizedBox(height: 14),
+          if (settingsAsync.hasError)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Could not load business rules.',
+                      style: TextStyle(color: AppTheme.errorRed, fontSize: 12),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ref.invalidate(appSettingsProvider),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
           AppPrimaryButton(
-            label: 'Submit Order',
+            label: settingsAsync.isLoading ? 'Loading Settings...' : 'Submit Order',
             icon: Icons.send_rounded,
             width: double.infinity,
             height: 46,
             isLoading: _submitting,
-            onPressed: _submitOrder,
+            onPressed: (_submitting || !settingsReady) ? null : _submitOrder,
           ),
         ],
       ),

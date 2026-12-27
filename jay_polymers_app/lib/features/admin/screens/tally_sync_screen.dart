@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/supabase/supabase_client.dart';
+import '../../../core/tally/tally_capability.dart';
 import '../../../core/tally/tally_client.dart';
 import '../../../core/tally/tally_payment_sync.dart';
 import '../../../core/theme/app_theme.dart';
@@ -61,16 +62,31 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     return all;
   }
 
+  TallyCapabilityState _capability() {
+    return TallyCapabilityPolicy.evaluate(
+      tallyAsync: ref.read(tallyConfigProvider),
+    );
+  }
+
   Future<void> _loadAll() async {
+    final cap = _capability();
+    if (!cap.canRunTallyMasterSync || cap.tallyConfig == null) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = cap.blockedReason ?? 'Tally Master Sync is disabled.';
+        });
+      }
+      return;
+    }
+    final cfg = cap.tallyConfig!;
+
     setState(() {
       _loading = true;
       _error = null;
     });
 
     try {
-      final cfg = await ref.read(tallyConfigProvider.future);
-      if (cfg == null) throw Exception('Tally config not found.');
-
       final custRes = await supabase.from('customers').select().eq('is_active', true).order('name');
       final allVariants = await _fetchAllActiveVariants();
 
@@ -97,8 +113,9 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _syncStockQuantities() async {
-    final cfg = await ref.read(tallyConfigProvider.future);
-    if (cfg == null) return;
+    final cap = _capability();
+    if (!cap.canSyncStockQuantities || cap.tallyConfig == null) return;
+    final cfg = cap.tallyConfig!;
     setState(() => _syncing = true);
     int updated = 0;
     try {
@@ -139,6 +156,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _autoMatchCustomers() async {
+    if (!_capability().canMatchMasters) return;
     setState(() => _syncing = true);
     int matched = 0;
     try {
@@ -171,8 +189,9 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _pushMissingCustomers() async {
-    final cfg = await ref.read(tallyConfigProvider.future);
-    if (cfg == null) return;
+    final cap = _capability();
+    if (!cap.canCreateCustomerLedgers || cap.tallyConfig == null) return;
+    final cfg = cap.tallyConfig!;
     setState(() => _syncing = true);
     int pushed = 0;
     try {
@@ -199,6 +218,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _autoMatchVariants() async {
+    if (!_capability().canMatchMasters) return;
     setState(() => _syncing = true);
     int matched = 0;
     try {
@@ -226,8 +246,9 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _pushMissingVariants() async {
-    final cfg = await ref.read(tallyConfigProvider.future);
-    if (cfg == null) return;
+    final cap = _capability();
+    if (!cap.canCreateStockItems || cap.tallyConfig == null) return;
+    final cfg = cap.tallyConfig!;
     setState(() => _syncing = true);
     int pushed = 0;
     try {
@@ -253,6 +274,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _pickManualLedger(Customer c) async {
+    if (!_capability().canMatchMasters) return;
     String? selected = c.tallyLedgerName;
     final ok = await showDialog<bool>(
       context: context,
@@ -287,6 +309,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<void> _pickManualStockItem(Variant v) async {
+    if (!_capability().canMatchMasters) return;
     String? selected = v.tallyStockItemName;
     final ok = await showDialog<bool>(
       context: context,
@@ -321,7 +344,10 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final company = ref.watch(tallyConfigProvider).valueOrNull?.companyName;
+    final cap = TallyCapabilityPolicy.evaluate(
+      tallyAsync: ref.watch(tallyConfigProvider),
+    );
+    final company = cap.tallyConfig?.companyName;
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -356,30 +382,43 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                       ),
                       IconButton(
                         icon: const Icon(Icons.payments_outlined),
-                        tooltip: 'Sync Payments from Tally',
+                        tooltip: 'Preview Payments from Tally (Preview Only)',
                         onPressed: _loading || _syncing
                             ? null
                             : () async {
-                                final cfg = await ref.read(tallyConfigProvider.future);
-                                if (cfg == null) return;
-                                setState(() => _syncing = true);
-                                try {
-                                  final res = await TallyPaymentSyncService.syncPayments(cfg);
+                                final capability = TallyCapabilityPolicy.evaluate(
+                                  tallyAsync: ref.read(tallyConfigProvider),
+                                );
+                                if (!capability.canPreviewPayments) {
                                   if (context.mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
                                         content: Text(
-                                          'Checked ${res.checkedCount} order(s): ${res.markedPaid} Paid, ${res.markedPartial} Partial.',
+                                          capability.blockedReason ?? 'Tally mode is disabled.',
                                         ),
-                                        backgroundColor: AppTheme.statusSuccess,
                                       ),
                                     );
                                   }
-                                } catch (e) {
+                                  return;
+                                }
+                                setState(() => _syncing = true);
+                                try {
+                                  final res = await TallyPaymentSyncService.syncPayments(capability.tallyConfig!);
                                   if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('Payment sync error: $e'), backgroundColor: AppTheme.errorRed),
-                                    );
+                                    if (res.error != null) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Payment preview error: ${res.error}'), backgroundColor: AppTheme.errorRed),
+                                      );
+                                    } else {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Preview Only (no DB writes): ${res.checkedCount} checked — ${res.wouldMarkPaid} Paid, ${res.wouldMarkPartial} Partial.',
+                                          ),
+                                          backgroundColor: AppTheme.accentPrimary,
+                                        ),
+                                      );
+                                    }
                                   }
                                 } finally {
                                   if (mounted) setState(() => _syncing = false);
@@ -442,13 +481,13 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                                 label: 'Auto-Match (${_tallyLedgers.length} in Tally)',
                                 icon: Icons.auto_fix_high_rounded,
                                 isLoading: _syncing,
-                                onPressed: _autoMatchCustomers,
+                                onPressed: cap.canMatchMasters ? _autoMatchCustomers : null,
                               ),
                               AppPrimaryButton(
                                 label: 'Push Unmapped to Tally',
                                 icon: Icons.cloud_upload_outlined,
                                 isLoading: _syncing,
-                                onPressed: _pushMissingCustomers,
+                                onPressed: cap.canCreateCustomerLedgers ? _pushMissingCustomers : null,
                               ),
                             ],
                           ),
@@ -479,7 +518,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                                       ),
                                     ),
                                     TextButton(
-                                      onPressed: () => _pickManualLedger(c),
+                                      onPressed: cap.canMatchMasters ? () => _pickManualLedger(c) : null,
                                       child: Text(mapped ? 'Change' : 'Map'),
                                     ),
                                   ],
@@ -531,19 +570,19 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                                     label: 'Auto-Match (${_tallyItems.length} in Tally)',
                                     icon: Icons.auto_fix_high_rounded,
                                     isLoading: _syncing,
-                                    onPressed: _autoMatchVariants,
+                                    onPressed: cap.canMatchMasters ? _autoMatchVariants : null,
                                   ),
                                   AppSecondaryButton(
                                     label: 'Sync Stock Qty',
                                     icon: Icons.inventory_2_outlined,
                                     isLoading: _syncing,
-                                    onPressed: _syncStockQuantities,
+                                    onPressed: cap.canSyncStockQuantities ? _syncStockQuantities : null,
                                   ),
                                   AppPrimaryButton(
                                     label: 'Push Unmapped to Tally',
                                     icon: Icons.cloud_upload_outlined,
                                     isLoading: _syncing,
-                                    onPressed: _pushMissingVariants,
+                                    onPressed: cap.canCreateStockItems ? _pushMissingVariants : null,
                                   ),
                                 ],
                               ),
@@ -576,7 +615,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                                           ),
                                         ),
                                         TextButton(
-                                          onPressed: () => _pickManualStockItem(v),
+                                          onPressed: cap.canMatchMasters ? () => _pickManualStockItem(v) : null,
                                           child: Text(mapped ? 'Change' : 'Map'),
                                         ),
                                       ],

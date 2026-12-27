@@ -57,6 +57,7 @@ serve(async (req: Request) => {
       .from('orders')
       .select(`
         id,
+        status,
         created_at,
         customers(name, address, phone),
         order_line_items(
@@ -70,6 +71,21 @@ serve(async (req: Request) => {
 
     if (orderErr) throw orderErr
     if (!order) throw new Error('Order not found')
+
+    if (!['SUBMITTED', 'CHIT_GENERATED'].includes(order.status as string)) {
+      return new Response(
+        JSON.stringify({ error: `Cannot generate chit for order in status ${order.status}` }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
+
+    const lineItemsCheck = (order.order_line_items as Array<Record<string, unknown>>) ?? []
+    if (lineItemsCheck.length === 0) {
+      return new Response(
+        JSON.stringify({ error: 'Cannot generate chit for an empty order' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+      )
+    }
 
     // ── Build PDF ──────────────────────────────────────────────
     const pdfDoc = await PDFDocument.create()
@@ -205,10 +221,10 @@ serve(async (req: Request) => {
       .upload(fileName, pdfBytes, { contentType: 'application/pdf', upsert: true })
     if (uploadErr) throw uploadErr
 
-    // Generate short-lived signed URL for immediate printing
+    // Generate short-lived signed URL for immediate printing (5 min)
     const { data: signedData, error: signedErr } = await supabase.storage
       .from('chits')
-      .createSignedUrl(fileName, 3600)
+      .createSignedUrl(fileName, 300)
     if (signedErr) throw signedErr
 
     // Store storage object path (non-expiring) in orders.chit_pdf_url

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/supabase/supabase_client.dart';
+import '../../../core/tally/tally_capability.dart';
 import '../../../core/tally/tally_payment_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
@@ -137,34 +138,37 @@ class KpiDashboardScreen extends ConsumerWidget {
                     if (Responsive.isDesktop(context)) ...[
                       _ToolbarIconBtn(
                         icon: Icons.payments_outlined,
-                        tooltip: 'Sync Payments from Tally',
+                        tooltip: 'Preview Payments from Tally (Preview Only)',
                         onPressed: () async {
-                          final cfg = await ref.read(tallyConfigProvider.future);
-                          if (cfg == null || !cfg.isEnabled) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Enable Tally Mode in Tally Settings first.')),
-                              );
-                            }
-                            return;
-                          }
-                          try {
-                            final res = await TallyPaymentSyncService.syncPayments(cfg);
-                            ref.invalidate(kpiSummaryProvider);
+                          final capability = TallyCapabilityPolicy.evaluate(
+                            tallyAsync: ref.read(tallyConfigProvider),
+                          );
+                          if (!capability.canPreviewPayments) {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    'Synced Tally Payments (${res.checkedCount} checked: ${res.markedPaid} Paid, ${res.markedPartial} Partial)',
+                                    capability.blockedReason ?? 'Enable Tally Mode in Tally Settings first.',
                                   ),
-                                  backgroundColor: AppTheme.statusSuccess,
                                 ),
                               );
                             }
-                          } catch (e) {
-                            if (context.mounted) {
+                            return;
+                          }
+                          final res = await TallyPaymentSyncService.syncPayments(capability.tallyConfig!);
+                          if (context.mounted) {
+                            if (res.error != null) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Sync failed: $e'), backgroundColor: AppTheme.errorRed),
+                                SnackBar(content: Text('Preview failed: ${res.error}'), backgroundColor: AppTheme.errorRed),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Preview Only (no DB writes): ${res.checkedCount} checked — ${res.wouldMarkPaid} Paid, ${res.wouldMarkPartial} Partial',
+                                  ),
+                                  backgroundColor: AppTheme.accentPrimary,
+                                ),
                               );
                             }
                           }

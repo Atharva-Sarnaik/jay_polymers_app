@@ -55,28 +55,85 @@ serve(async (req: Request) => {
       })
     }
 
-    const { order_id } = await req.json()
+    const { order_id, issuer_mode, config_version } = await req.json()
     if (!order_id) throw new Error('order_id is required')
 
-    // Fetch seller & GST rules from app_settings (falls back to env)
-    const { data: appSettings } = await supabase
+    // ── B06: Require explicitly configured and authorized standalone issuer ──
+    if (issuer_mode !== 'standalone') {
+      return new Response(
+        JSON.stringify({
+          error: 'Explicit issuer_mode="standalone" is required for Edge Function invoicing.',
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
+
+    const { data: tallyRows, error: tallyCfgErr } = await supabase
+      .from('tally_config')
+      .select('id, is_enabled, issuer_mode, standalone_authorized_by, config_version')
+      .limit(2)
+
+    if (tallyCfgErr) throw tallyCfgErr
+    if (!tallyRows || tallyRows.length !== 1) {
+      return new Response(
+        JSON.stringify({ error: 'Tally configuration is missing or ambiguous; cannot verify issuer.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
+
+    const tallyCfg = tallyRows[0]
+    if (
+      tallyCfg.issuer_mode !== 'STANDALONE' ||
+      tallyCfg.is_enabled !== false ||
+      !tallyCfg.standalone_authorized_by
+    ) {
+      return new Response(
+        JSON.stringify({ error: 'Standalone invoicing is not explicitly authorized.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
+
+    if (config_version === undefined || config_version === null || Number(config_version) !== Number(tallyCfg.config_version)) {
+      return new Response(
+        JSON.stringify({ error: 'Configuration version is missing or stale; refresh and retry.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
+
+    // ── F03: Require exactly one valid business settings row ──
+    const { data: settingsRows, error: settingsErr } = await supabase
       .from('app_settings')
-      .select('company_name, seller_gstin, seller_address, default_gst_rate_pct, round_off_enabled, invoice_terms')
-      .limit(1)
-      .maybeSingle()
+      .select('company_name, seller_gstin, seller_address, default_gst_rate_pct, round_off_enabled, invoice_terms, require_chit_before_invoice')
+      .limit(2)
 
-    const SELLER_NAME = (appSettings?.company_name as string | undefined)?.trim() || ENV_SELLER_NAME
-    const SELLER_GSTIN = (appSettings?.seller_gstin as string | undefined)?.trim() || ENV_SELLER_GSTIN
-    const SELLER_ADDRESS = (appSettings?.seller_address as string | undefined)?.trim() || ENV_SELLER_ADDRESS
-    const DEFAULT_GST_RATE = Number(appSettings?.default_gst_rate_pct ?? ENV_GST_RATE)
-    const ROUND_OFF_ENABLED = Boolean(appSettings?.round_off_enabled ?? true)
-    const INVOICE_TERMS = (appSettings?.invoice_terms as string | undefined)?.trim() || 'E. & O.E.'
+    if (settingsErr || !settingsRows || settingsRows.length !== 1) {
+      return new Response(
+        JSON.stringify({ error: 'Business settings are missing or ambiguous.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
+    const appSettings = settingsRows[0]
 
-    // Fetch full order (including existing invoice_number for idempotency)
+    const SELLER_NAME = (appSettings.company_name as string | undefined)?.trim() || ENV_SELLER_NAME
+    const SELLER_GSTIN = (appSettings.seller_gstin as string | undefined)?.trim() || ENV_SELLER_GSTIN
+    const SELLER_ADDRESS = (appSettings.seller_address as string | undefined)?.trim() || ENV_SELLER_ADDRESS
+    const DEFAULT_GST_RATE = Number(appSettings.default_gst_rate_pct ?? ENV_GST_RATE)
+    const ROUND_OFF_ENABLED = Boolean(appSettings.round_off_enabled ?? true)
+    const REQUIRE_CHIT = Boolean(appSettings.require_chit_before_invoice ?? true)
+    const INVOICE_TERMS = (appSettings.invoice_terms as string | undefined)?.trim() || 'E. & O.E.'
+
+    if (!SELLER_NAME || SELLER_GSTIN === 'GSTIN_PENDING') {
+      return new Response(
+        JSON.stringify({ error: 'Seller GSTIN and company profile must be configured before invoicing.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+      )
+    }
+
+    // Fetch full order (including status & tally_sync_status for transition guard)
     const { data: order, error: orderErr } = await supabase
       .from('orders')
       .select(`
-        id, created_at, order_discount_pct, invoice_number,
+        id, status, tally_sync_status, created_at, order_discount_pct, invoice_number,
         customers(name, phone, address, gstin),
         order_line_items(
           id, qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate,
@@ -89,16 +146,62 @@ serve(async (req: Request) => {
     if (orderErr) throw orderErr
     if (!order) throw new Error('Order not found')
 
-    // Reuse existing invoice number if already generated (idempotent)
-    let invoiceNumber = order.invoice_number as string | null
-    if (!invoiceNumber) {
-      const { data: invNumData, error: invNumErr } = await supabase.rpc('generate_invoice_number')
-      if (invNumErr) throw invNumErr
-      invoiceNumber = (invNumData as string) ?? `JP-INV-${Date.now()}`
+    const status = order.status as string
+    if (
+      status === 'INVOICED' ||
+      status === 'SENT_TO_CUSTOMER' ||
+      order.tally_sync_status === 'POSTED' ||
+      order.tally_sync_status === 'UNCERTAIN' ||
+      order.tally_sync_status === 'RESERVING'
+    ) {
+      return new Response(
+        JSON.stringify({ error: `Order cannot be invoiced in state ${status} / ${order.tally_sync_status}.` }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
+    if (status === 'DRAFT') {
+      return new Response(
+        JSON.stringify({ error: 'Cannot invoice a DRAFT order.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
+    if (REQUIRE_CHIT && status === 'SUBMITTED') {
+      return new Response(
+        JSON.stringify({ error: 'Warehouse chit is required before invoicing.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
     }
 
+    const lineItems = (order.order_line_items as Array<Record<string, unknown>>) ?? []
+    if (lineItems.length === 0) {
+      return new Response(
+        JSON.stringify({ error: 'Cannot generate invoice for an empty order.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+      )
+    }
+
+    // ── Atomic server-side standalone reservation before invoice number & PDF ──
+    const { data: reservation, error: resErr } = await supabase.rpc(
+      'reserve_standalone_invoice_issuance',
+      {
+        p_order_id: order_id,
+        p_expected_config_version: Number(config_version),
+        p_operator_id: user.id,
+      }
+    )
+    if (resErr || !reservation?.reserved) {
+      return new Response(
+        JSON.stringify({ error: resErr?.message ?? 'Could not reserve standalone invoice issuance.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
+
+    const attemptId = reservation.attempt_id as string
+    const invoiceNumber = reservation.invoice_number as string
+
+    try {
+
     // ── Price computation ──────────────────────────────────────
-    const lineItems = order.order_line_items as Array<Record<string, unknown>>
     type LineComputed = {
       id: string; variantName: string; brandName: string; seriesName: string
       hsnCode: string; qty: number; mrp: number; gstRate: number
@@ -275,46 +378,45 @@ serve(async (req: Request) => {
 
     const pdfBytes = await pdfDoc.save()
 
-    // ── Upload to Storage ──────────────────────────────────────
-    const fileName = `invoices/${order_id}_invoice_${Date.now()}.pdf`
-    const { error: uploadErr } = await supabase.storage
-      .from('invoices')
-      .upload(fileName, pdfBytes, { contentType: 'application/pdf', upsert: true })
-    if (uploadErr) throw uploadErr
+      // ── Upload to Storage & finalize atomically ──
+      const fileName = `invoices/${order_id}_standalone_${attemptId}_${Date.now()}.pdf`
+      const { error: uploadErr } = await supabase.storage
+        .from('invoices')
+        .upload(fileName, pdfBytes, { contentType: 'application/pdf', upsert: true })
+      if (uploadErr) throw uploadErr
 
-    const { data: signedData, error: signedErr } = await supabase.storage
-      .from('invoices')
-      .createSignedUrl(fileName, 3600)
-    if (signedErr) throw signedErr
+      const { data: signedData, error: signedErr } = await supabase.storage
+        .from('invoices')
+        .createSignedUrl(fileName, 300)
+      if (signedErr) throw signedErr
 
-    // ── Update line items with computed prices in parallel ────
-    const lineResults = await Promise.all(
-      computed.map((c) =>
-        supabase
-          .from('order_line_items')
-          .update({
-            effective_unit_price: c.unitPrice,
-            line_total: c.lineTotal,
-          })
-          .eq('id', c.id)
+      const lineTotals = computed.map((c) => ({
+        id: c.id,
+        effective_unit_price: c.unitPrice,
+        line_total: c.lineTotal,
+      }))
+
+      const { error: finErr } = await supabase.rpc('finalize_standalone_invoice', {
+        p_order_id: order_id,
+        p_attempt_id: attemptId,
+        p_invoice_pdf_url: fileName,
+        p_line_totals: lineTotals,
+        p_operator_id: user.id,
+      })
+      if (finErr) throw finErr
+
+      return new Response(
+        JSON.stringify({ invoice_url: signedData.signedUrl, storage_path: fileName, invoice_number: invoiceNumber }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
       )
-    )
-    const lineUpdateErr = lineResults.find((r) => r.error)?.error
-    if (lineUpdateErr) throw lineUpdateErr
-
-    // ── Update order status with non-expiring storage path ────
-    const { error: orderUpdateErr } = await supabase.from('orders').update({
-      status: 'INVOICED',
-      invoice_pdf_url: fileName,
-      invoice_number: invoiceNumber,
-      invoiced_at: new Date().toISOString(),
-    }).eq('id', order_id)
-    if (orderUpdateErr) throw orderUpdateErr
-
-    return new Response(
-      JSON.stringify({ invoice_url: signedData.signedUrl, storage_path: fileName, invoice_number: invoiceNumber }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
-    )
+    } catch (postResErr) {
+      await supabase.rpc('release_standalone_invoice_reservation', {
+        p_order_id: order_id,
+        p_attempt_id: attemptId,
+        p_operator_id: user.id,
+      })
+      throw postResErr
+    }
   } catch (err) {
     console.error(err)
     return new Response(
