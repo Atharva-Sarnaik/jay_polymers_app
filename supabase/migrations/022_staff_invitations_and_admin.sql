@@ -6,7 +6,7 @@
 -- ── 1. Immutable Audit Log Table ──────────────────────────────
 
 CREATE TABLE IF NOT EXISTS audit_logs (
-  id             UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id             UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   actor_id       UUID NULL,
   operation      TEXT NOT NULL,
   entity_type    TEXT NOT NULL,
@@ -29,7 +29,7 @@ REVOKE UPDATE, DELETE ON audit_logs FROM PUBLIC, anon, authenticated;
 -- ── 2. Staff Invitations ──────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS staff_invitations (
-  id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id          UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   email       TEXT NOT NULL,
   full_name   TEXT NOT NULL,
   role        TEXT NOT NULL CHECK (role IN ('admin', 'accountant', 'employee')),

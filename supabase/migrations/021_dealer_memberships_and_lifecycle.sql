@@ -135,7 +135,7 @@ CREATE TRIGGER trg_sync_customer_membership_state
 -- ── 2. A02: Dealer Memberships & Invitations ──────────────────
 
 CREATE TABLE IF NOT EXISTS dealer_memberships (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   customer_id       UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
   user_id           UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   lifecycle_state   TEXT NOT NULL DEFAULT 'PENDING'
@@ -161,7 +161,7 @@ CREATE INDEX IF NOT EXISTS idx_dealer_memberships_customer_active
   ON dealer_memberships (customer_id, lifecycle_state);
 
 CREATE TABLE IF NOT EXISTS dealer_invitations (
-  id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id          UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
   email       TEXT NOT NULL,
   token_hash  TEXT NOT NULL UNIQUE,
