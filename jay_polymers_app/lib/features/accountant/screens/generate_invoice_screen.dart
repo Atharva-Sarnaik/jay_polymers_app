@@ -16,6 +16,7 @@ import '../../../core/supabase/storage_service.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/tally/tally_capability.dart';
 import '../../../core/tally/tally_client.dart';
+import '../../../core/tally/tally_gateway.dart';
 import '../../../core/tally/tally_invoice_pdf.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
@@ -120,7 +121,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
 
     // 1. Fetch full customer & variants BEFORE reserving, so data-fetch errors don't orphan reservations
     final custData = await supabase.from('customers').select().eq('id', order.customerId).single();
-    var customer = Customer.fromJson(custData);
+    final customer = Customer.fromJson(custData);
 
     final variantIds = order.lineItems.map((l) => l.variantId).toSet().toList();
     final variantsData = variantIds.isEmpty
@@ -131,48 +132,29 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
         row['id'] as String: Variant.fromJson(row as Map<String, dynamic>)
     };
 
-    // 2. Auto-create missing Customer ledger in Tally via narrow mapping RPC
-    if (customer.tallyLedgerName == null || customer.tallyLedgerName!.isEmpty) {
-      final ledgerRes = await TallyClient.upsertCustomerLedger(cfg.host, cfg.companyName, customer);
-      if (ledgerRes.success) {
-        await supabase.rpc('map_customer_tally_ledger', params: {
-          'p_customer_id': customer.id,
-          'p_ledger_name': customer.name,
-          'p_expected_config_version': cfg.configVersion,
-          'p_expected_company_name': cfg.companyName,
-        });
-        customer = Customer.fromJson({...custData, 'tally_ledger_name': customer.name});
+    final gateway = TallyGateway.forConfig(cfg);
+
+    // 2. Explicit master-readiness check (T10): NEVER silently create missing Tally masters
+    //    during invoice issuance. Preserve the pending order and direct authorized staff to
+    //    complete Tally Master Setup first.
+    final missingMasters = <String>[];
+    if (customer.tallyLedgerName == null || customer.tallyLedgerName!.trim().isEmpty) {
+      missingMasters.add('Customer ledger "${customer.name}"');
+    }
+    for (final item in order.lineItems) {
+      final v = variantsById[item.variantId];
+      if (v == null || v.tallyStockItemName == null || v.tallyStockItemName!.trim().isEmpty) {
+        missingMasters.add('Stock item "${v?.name ?? item.variantName ?? item.variantId}"');
       }
     }
-
-    // 3. Auto-create missing Stock Items in Tally via narrow mapping RPC
-    for (final entry in variantsById.entries.toList()) {
-      final v = entry.value;
-      if (v.tallyStockItemName == null || v.tallyStockItemName!.isEmpty) {
-        final itemRes = await TallyClient.upsertStockItem(cfg.host, cfg.companyName, v);
-        if (itemRes.success) {
-          await supabase.rpc('map_variant_tally_stock_item', params: {
-            'p_variant_id': v.id,
-            'p_stock_item_name': v.name,
-            'p_expected_config_version': cfg.configVersion,
-            'p_expected_company_name': cfg.companyName,
-          });
-          variantsById[entry.key] = Variant(
-            id: v.id,
-            seriesId: v.seriesId,
-            name: v.name,
-            mrp: v.mrp,
-            stdPkgQty: v.stdPkgQty,
-            boxPkgQty: v.boxPkgQty,
-            hsnCode: v.hsnCode,
-            isActive: v.isActive,
-            tallyStockItemName: v.name,
-            tallyUnit: v.tallyUnit,
-            gstRatePct: v.gstRatePct,
-            createdAt: v.createdAt,
-          );
-        }
-      }
+    if (cfg.salesLedgerName.trim().isEmpty) {
+      missingMasters.add('Configured Sales ledger');
+    }
+    if (missingMasters.isNotEmpty) {
+      throw StateError(
+        'Tally master setup required before issuing this invoice. '
+        'Complete mapping in Tally Master Sync first: ${missingMasters.toSet().join(', ')}.',
+      );
     }
 
     // 4. Durable server-side reservation right before Sales Voucher transmission
@@ -189,7 +171,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
 
     final TallyVoucherResult vchRes;
     try {
-      vchRes = await TallyClient.postSalesVoucher(
+      vchRes = await gateway.postSalesVoucher(
         config: cfg,
         order: order,
         customer: customer,

@@ -255,6 +255,12 @@ def main():
 
             # 10. Step 4: Offline draft deduplication checks owner, customer & line items
             sql("INSERT INTO employee_customer_assignments (employee_id, customer_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000004') ON CONFLICT DO NOTHING;")
+            # Provide explicit synthetic seller/buyer supply state for Phase 3 A2 validation
+            sql("""
+              UPDATE app_settings SET seller_state_code = '27', seller_gstin = '27ABCDE1234F1Z5';
+              UPDATE customers SET state_code = '27', gst_registration_type = 'REGISTERED'
+              WHERE id = '00000000-0000-0000-0000-000000000004';
+            """)
             dedup_ok = as_user_commit(
                 '00000000-0000-0000-0000-000000000003', 'employee',
                 "SELECT (submit_order_atomic('00000000-0000-0000-0000-000000000004', '[{\"variant_id\":\"30000000-0000-0000-0000-000000000001\",\"qty\":2}]'::jsonb, 'draft-phase1-1'))->>'deduplicated';"

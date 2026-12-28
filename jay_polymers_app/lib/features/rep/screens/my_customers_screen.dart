@@ -8,6 +8,9 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/auth/auth_provider.dart';
+import '../../../core/db/offline_repository.dart';
+import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
@@ -16,13 +19,81 @@ import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
 import '../providers/cart_provider.dart';
 
+class RepCustomersResult {
+  final List<Customer> customers;
+  final bool fromCache;
+  final bool cacheExpired;
+  final DateTime? lastRefreshed;
+
+  const RepCustomersResult({
+    required this.customers,
+    this.fromCache = false,
+    this.cacheExpired = false,
+    this.lastRefreshed,
+  });
+}
+
 final myCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
-  final data = await supabase
-      .from('customers')
-      .select()
-      .eq('lifecycle_state', 'ACTIVE')
-      .order('name');
-  return (data as List).map((j) => Customer.fromJson(j)).toList();
+  final result = await ref.watch(myCustomersWithMetaProvider.future);
+  return result.customers;
+});
+
+final myCustomersWithMetaProvider = FutureProvider.autoDispose<RepCustomersResult>((ref) async {
+  final ownerId = ref.watch(authProvider.select((s) => s.user?.id));
+  final isOnline = ref.watch(isOnlineProvider);
+
+  Future<RepCustomersResult> loadOffline() async {
+    if (ownerId == null || ownerId.isEmpty) {
+      return const RepCustomersResult(customers: [], fromCache: true);
+    }
+    final refreshed = await OfflineRepository.getCacheLastRefreshed(
+      ownerUserId: ownerId,
+      resource: 'customers',
+    );
+    final fresh = await OfflineRepository.isCacheFresh(
+      ownerUserId: ownerId,
+      resource: 'customers',
+      maxAge: OfflineRepository.defaultOfflineAccessWindow,
+    );
+    if (!fresh) {
+      return RepCustomersResult(
+        customers: const [],
+        fromCache: true,
+        cacheExpired: refreshed != null,
+        lastRefreshed: refreshed,
+      );
+    }
+    final cached = await OfflineRepository.getCachedCustomers(
+      ownerUserId: ownerId,
+      maxAge: OfflineRepository.defaultOfflineAccessWindow,
+    );
+    return RepCustomersResult(
+      customers: cached,
+      fromCache: true,
+      lastRefreshed: refreshed,
+    );
+  }
+
+  if (!isOnline) {
+    return loadOffline();
+  }
+
+  try {
+    final data = await supabase
+        .from('customers')
+        .select()
+        .eq('lifecycle_state', 'ACTIVE')
+        .order('name');
+    final list = (data as List).map((j) => Customer.fromJson(j)).toList();
+    if (ownerId != null && ownerId.isNotEmpty) {
+      try {
+        await OfflineRepository.cacheCustomers(ownerUserId: ownerId, customers: list);
+      } catch (_) {}
+    }
+    return RepCustomersResult(customers: list, lastRefreshed: DateTime.now().toUtc());
+  } catch (_) {
+    return loadOffline();
+  }
 });
 
 class MyCustomersScreen extends ConsumerWidget {
@@ -30,7 +101,7 @@ class MyCustomersScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final customersAsync = ref.watch(myCustomersProvider);
+    final customersAsync = ref.watch(myCustomersWithMetaProvider);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -80,31 +151,65 @@ class MyCustomersScreen extends ConsumerWidget {
             child: customersAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
-              data: (customers) => customers.isEmpty
-                  ? const Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.person_off_outlined, size: 56, color: AppTheme.textMuted),
-                          SizedBox(height: 14),
-                          Text('No customers available', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
-                          SizedBox(height: 4),
-                          Text('Add a new customer to get started.', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-                        ],
+              data: (result) {
+                final customers = result.customers;
+                return Column(
+                  children: [
+                    if (result.fromCache)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        color: result.cacheExpired ? AppTheme.errorRed.withValues(alpha: 0.1) : AppTheme.statusPendingBg,
+                        child: Text(
+                          result.cacheExpired
+                              ? 'Offline cache expired — reconnect to browse dealers. Saved drafts remain safe.'
+                              : 'Offline mode · cached dealer list'
+                                '${result.lastRefreshed != null ? ' (refreshed ${result.lastRefreshed!.toLocal().toString().substring(0, 16)})' : ''}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: result.cacheExpired ? AppTheme.errorRed : AppTheme.statusPending,
+                          ),
+                        ),
                       ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: customers.length,
-                      itemBuilder: (_, i) => _CustomerTile(
-                        customer: customers[i],
-                        onTap: () {
-                          ref.read(activeCustomerProvider.notifier).state = customers[i];
-                          ref.read(cartProvider.notifier).clear();
-                          context.push(AppRoutes.repBrandCatalog.replaceFirst(':customerId', customers[i].id));
-                        },
-                      ),
+                    Expanded(
+                      child: customers.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.person_off_outlined, size: 56, color: AppTheme.textMuted),
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    result.cacheExpired ? 'Offline access expired' : 'No customers available',
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    result.cacheExpired
+                                        ? 'Reconnect to refresh assigned dealers.'
+                                        : 'Add a new customer to get started.',
+                                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: customers.length,
+                              itemBuilder: (_, i) => _CustomerTile(
+                                customer: customers[i],
+                                onTap: () {
+                                  // Switch scope WITHOUT clearing previous dealer's saved basket (O03)
+                                  ref.read(activeCustomerProvider.notifier).state = customers[i];
+                                  context.push(AppRoutes.repBrandCatalog.replaceFirst(':customerId', customers[i].id));
+                                },
+                              ),
+                            ),
                     ),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -244,7 +349,6 @@ class MyCustomersScreen extends ConsumerWidget {
                   }
 
                   ref.read(activeCustomerProvider.notifier).state = newCust;
-                  ref.read(cartProvider.notifier).clear();
                   if (context.mounted) {
                     context.push(AppRoutes.repBrandCatalog.replaceFirst(':customerId', newCust.id));
                   }

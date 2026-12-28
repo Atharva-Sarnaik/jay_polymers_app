@@ -50,6 +50,7 @@ class _JayPolymersAppState extends ConsumerState<JayPolymersApp> with WidgetsBin
       ref.invalidate(approvalLifecycleProvider);
       ref.invalidate(activeDealerMembershipsProvider);
       ref.invalidate(currentCustomerProvider);
+      ref.read(syncServiceProvider).syncPendingOrders();
     } catch (_) {
       // Preserve current session and local offline baskets on temporary network errors.
     } finally {

@@ -8,7 +8,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/config/app_settings_provider.dart';
+import '../../../core/pricing/money_engine.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/supabase/order_submission_service.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
@@ -29,6 +31,8 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
   final _flatRateCtrl = TextEditingController();
   final Map<String, TextEditingController> _lineCtrlMap = {};
   bool _saving = false;
+  MoneyQuote? _serverPreview;
+  int _previewEpoch = 0;
   final _currencyFmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
   @override
@@ -40,20 +44,59 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
     super.dispose();
   }
 
-  double _computeFinalTotal(Order order) {
-    double lineSubtotal = 0;
-    for (final item in order.lineItems) {
-      double lineAddlRate = 0;
-      if (!_useOrderFlat) {
-        lineAddlRate = double.tryParse(_lineCtrlMap[item.id]?.text ?? '') ?? item.additionalDiscountRate;
+  MoneyQuote _computeQuotePreview(Order order, AppSettings? settings) {
+    final allowStacking = settings?.allowDiscountStacking ?? false;
+    final flatRate = _useOrderFlat ? (double.tryParse(_flatRateCtrl.text) ?? 0) : 0.0;
+    return MoneyEngine.computeQuote(
+      orderDiscountPct: flatRate,
+      roundOffEnabled: settings?.roundOffEnabled ?? true,
+      isInterState: order.taxRegime == 'INTERSTATE',
+      lines: order.lineItems.map((item) {
+        final lineAddlRate = (!_useOrderFlat || allowStacking)
+            ? (double.tryParse(_lineCtrlMap[item.id]?.text ?? '') ?? item.additionalDiscountRate)
+            : 0.0;
+        return MoneyLineInput(
+          variantId: item.variantId,
+          qty: item.qty,
+          mrp: item.mrpSnapshot,
+          stdDiscountPct: item.stdDiscountRateSnapshot,
+          additionalDiscountPct: lineAddlRate,
+          gstRatePct: item.gstRatePct,
+        );
+      }).toList(),
+    );
+  }
+
+  Future<void> _refreshServerPreview(Order order) async {
+    final epoch = ++_previewEpoch;
+    try {
+      final flatRate = _useOrderFlat ? (double.tryParse(_flatRateCtrl.text) ?? 0) : 0.0;
+      final lineDiscounts = _useOrderFlat
+          ? const <Map<String, dynamic>>[]
+          : order.lineItems
+              .map((item) => {
+                    'id': item.id,
+                    'rate': double.tryParse(_lineCtrlMap[item.id]?.text ?? '') ?? 0,
+                  })
+              .toList();
+      final q = await OrderSubmissionService.previewQuote(
+        customerId: order.customerId,
+        orderId: order.id,
+        useOrderFlat: _useOrderFlat,
+        orderDiscountPct: flatRate,
+        lineDiscounts: lineDiscounts,
+      );
+      if (mounted && epoch == _previewEpoch) {
+        setState(() => _serverPreview = q);
       }
-      lineSubtotal += item.mrpSnapshot * (1 - item.stdDiscountRateSnapshot / 100) * (1 - lineAddlRate / 100) * item.qty;
+    } catch (_) {
+      // Fall back to deterministic local MoneyEngine preview when offline/invalid range
     }
-    if (_useOrderFlat) {
-      final flatRate = double.tryParse(_flatRateCtrl.text) ?? 0;
-      return lineSubtotal * (1 - flatRate / 100);
-    }
-    return lineSubtotal;
+  }
+
+  double _computeFinalTotal(Order order, [AppSettings? settings]) {
+    final q = _serverPreview ?? _computeQuotePreview(order, settings);
+    return q.payableRupees;
   }
 
   Future<void> _save(Order order) async {
@@ -114,8 +157,10 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
           'p_use_order_flat': _useOrderFlat,
           'p_order_discount_pct': flatRate,
           'p_line_discounts': lineDiscounts,
+          'p_expected_revision': order.currentPriceRevision,
         },
       );
+      ref.invalidate(orderDetailProvider(widget.orderId));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Discounts saved'), backgroundColor: AppTheme.statusSuccess),
@@ -206,7 +251,13 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                           label: 'Flat Order %',
                           icon: Icons.percent,
                           selected: _useOrderFlat,
-                          onTap: () => setState(() => _useOrderFlat = true),
+                          onTap: () {
+                            setState(() {
+                              _useOrderFlat = true;
+                              _serverPreview = null;
+                            });
+                            _refreshServerPreview(order);
+                          },
                         ),
                       ),
                       Expanded(
@@ -214,7 +265,13 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                           label: 'Per Line Item',
                           icon: Icons.list_alt_rounded,
                           selected: !_useOrderFlat,
-                          onTap: () => setState(() => _useOrderFlat = false),
+                          onTap: () {
+                            setState(() {
+                              _useOrderFlat = false;
+                              _serverPreview = null;
+                            });
+                            _refreshServerPreview(order);
+                          },
                         ),
                       ),
                     ],
@@ -254,7 +311,8 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                                   } else if (d < 0) {
                                     _flatRateCtrl.text = '0';
                                   }
-                                  setState(() {});
+                                  setState(() => _serverPreview = null);
+                                  _refreshServerPreview(order);
                                 },
                               ),
                             ],
@@ -296,7 +354,8 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                                     } else if (d < 0) {
                                       _lineCtrlMap[item.id]!.text = '0';
                                     }
-                                    setState(() {});
+                                    setState(() => _serverPreview = null);
+                                  _refreshServerPreview(order);
                                   },
                                 ),
                               ),
@@ -306,19 +365,52 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                       ],
 
                       const SizedBox(height: 12),
-                      AppCard(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('Estimated Order Total', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
-                            Text(
-                              _currencyFmt.format(_computeFinalTotal(order)),
-                              style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 18),
-                            ),
-                          ],
-                        ),
-                      ),
+                      Builder(builder: (_) {
+                        final q = _serverPreview ?? _computeQuotePreview(order, settingsAsync.valueOrNull);
+                        return AppCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Taxable Value', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                                  Text(_currencyFmt.format(q.taxableRupees), style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary)),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(q.taxRegime == 'INTERSTATE' ? 'IGST' : 'CGST + SGST', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                                  Text(_currencyFmt.format(q.totalTaxRupees), style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary)),
+                                ],
+                              ),
+                              if (q.roundOffPaise != 0) ...[
+                                const SizedBox(height: 4),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text('Round Off', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                                    Text(_currencyFmt.format(q.roundOffRupees), style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary)),
+                                  ],
+                                ),
+                              ],
+                              const Divider(height: 16),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Payable Order Total', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
+                                  Text(
+                                    _currencyFmt.format(_computeFinalTotal(order, settingsAsync.valueOrNull)),
+                                    style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 18),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
 
                       const SizedBox(height: 16),
                       AppPrimaryButton(

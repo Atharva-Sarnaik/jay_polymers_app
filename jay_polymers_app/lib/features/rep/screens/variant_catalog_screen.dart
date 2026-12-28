@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/auth/auth_provider.dart';
+import '../../../core/db/offline_repository.dart';
+import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
@@ -18,19 +21,45 @@ import '../../../shared/widgets/catalog_variant_tile.dart';
 import '../providers/cart_provider.dart';
 
 final variantsForSeriesRepProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
-  final data = await supabase
-      .from('variants')
-      .select('*, series(hero_image_url), variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
-      .eq('series_id', seriesId)
-      .eq('is_active', true)
-      .order('name');
+  final ownerId = ref.watch(authProvider.select((s) => s.user?.id));
+  final isOnline = ref.watch(isOnlineProvider);
 
-  return (data as List).map((j) {
-    final rates = (j['discount_rate_history'] as List? ?? []);
-    rates.sort((a, b) => b['effective_from'].compareTo(a['effective_from']));
-    j['current_discount_rate'] = rates.isNotEmpty ? (rates.first['rate_pct'] as num).toDouble() : 0.0;
-    return Variant.fromJson(j);
-  }).toList();
+  Future<List<Variant>> loadCached() async {
+    if (ownerId == null || ownerId.isEmpty) return const [];
+    final fresh = await OfflineRepository.isCacheFresh(
+      ownerUserId: ownerId,
+      resource: 'brands',
+      maxAge: OfflineRepository.defaultOfflineAccessWindow,
+    );
+    if (!fresh) return const [];
+    return OfflineRepository.getCachedVariants(seriesId);
+  }
+
+  if (!isOnline) return loadCached();
+  try {
+    final data = await supabase
+        .from('variants')
+        .select('*, series(hero_image_url), variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
+        .eq('series_id', seriesId)
+        .eq('is_active', true)
+        .order('name');
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final list = (data as List).map((j) {
+      final rates = (j['discount_rate_history'] as List? ?? [])
+          .where((r) => ((r['effective_from'] as String?) ?? '').compareTo(nowIso) <= 0)
+          .toList();
+      rates.sort((a, b) => (b['effective_from'] as String).compareTo(a['effective_from'] as String));
+      j['current_discount_rate'] = rates.isNotEmpty ? (rates.first['rate_pct'] as num).toDouble() : 0.0;
+      return Variant.fromJson(j);
+    }).toList();
+    try {
+      await OfflineRepository.cacheVariants(list);
+    } catch (_) {}
+    return list;
+  } catch (_) {
+    return loadCached();
+  }
 });
 
 class VariantCatalogScreen extends ConsumerStatefulWidget {
@@ -147,6 +176,16 @@ class _VariantCatalogScreenState extends ConsumerState<VariantCatalogScreen> {
               ],
             ),
           ),
+          if (!ref.watch(isOnlineProvider))
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              color: AppTheme.statusPendingBg,
+              child: const Text(
+                'Offline mode · showing cached provisional prices.',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.statusPending),
+              ),
+            ),
           Expanded(
             child: variantsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),

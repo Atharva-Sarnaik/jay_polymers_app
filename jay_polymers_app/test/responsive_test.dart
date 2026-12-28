@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jay_polymers_app/core/auth/auth_provider.dart';
+import 'package:jay_polymers_app/core/db/sync_service.dart';
 import 'package:jay_polymers_app/core/theme/responsive.dart';
 import 'package:jay_polymers_app/shared/widgets/adaptive_shell.dart';
 import 'package:jay_polymers_app/shared/widgets/app_sidebar.dart';
+
+class _TestSignedOutAuth extends AuthNotifier {
+  @override
+  AuthState build() => const AuthState();
+}
 
 void main() {
   group('Responsive breakpoints', () {
@@ -41,6 +48,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            authProvider.overrideWith(_TestSignedOutAuth.new),
+            pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
+          ],
           child: MaterialApp(
             home: AdaptiveShell(
             navItems: items,
@@ -71,6 +82,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            authProvider.overrideWith(_TestSignedOutAuth.new),
+            pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
+          ],
           child: MaterialApp(
             home: AdaptiveShell(
             navItems: items,

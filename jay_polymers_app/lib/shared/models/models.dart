@@ -93,6 +93,7 @@ class Variant {
   final String? imageUrl;
   final bool isActive;
   final String? tallyStockItemName;
+  final String? tallyGuid;
   final String tallyUnit;
   final double gstRatePct;
   final double stockQty;
@@ -112,6 +113,7 @@ class Variant {
     this.imageUrl,
     this.isActive = true,
     this.tallyStockItemName,
+    this.tallyGuid,
     this.tallyUnit = 'Nos',
     this.gstRatePct = 18.0,
     this.stockQty = 0,
@@ -138,6 +140,7 @@ class Variant {
             (j['series'] is Map ? _nonEmpty(j['series']['hero_image_url']) : null),
         isActive: j['is_active'] as bool? ?? true,
         tallyStockItemName: j['tally_stock_item_name'] as String?,
+        tallyGuid: j['tally_guid'] as String?,
         tallyUnit: j['tally_unit'] as String? ?? 'Nos',
         gstRatePct: (j['gst_rate_pct'] as num?)?.toDouble() ?? 18.0,
         stockQty: (j['stock_qty'] as num?)?.toDouble() ?? 0,
@@ -210,6 +213,8 @@ class Customer {
   final String? tallyGuid;
   final String? createdByEmployeeId;
   final String? creatorName;
+  final String? stateCode;
+  final String gstRegistrationType;
 
   const Customer({
     required this.id,
@@ -225,6 +230,8 @@ class Customer {
     this.tallyGuid,
     this.createdByEmployeeId,
     this.creatorName,
+    this.stateCode,
+    this.gstRegistrationType = 'UNKNOWN',
   });
 
   factory Customer.fromJson(Map<String, dynamic> j) {
@@ -247,6 +254,8 @@ class Customer {
       tallyGuid: j['tally_guid'] as String?,
       createdByEmployeeId: j['created_by_employee_id'] as String?,
       creatorName: cName,
+      stateCode: j['state_code'] as String?,
+      gstRegistrationType: j['gst_registration_type'] as String? ?? 'UNKNOWN',
     );
   }
 }
@@ -272,6 +281,17 @@ class Order {
   final DateTime? invoicedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final int currentPriceRevision;
+  final int? acceptedPayablePaise;
+  final int? payablePaise;
+  final int? taxablePaise;
+  final int? totalTaxPaise;
+  final int? cgstPaise;
+  final int? sgstPaise;
+  final int? igstPaise;
+  final int? roundOffPaise;
+  final String? taxRegime;
+  final DateTime? businessDate;
   // Denormalized
   final String? customerName;
   final String? employeeName;
@@ -298,6 +318,17 @@ class Order {
     this.invoicedAt,
     required this.createdAt,
     required this.updatedAt,
+    this.currentPriceRevision = 1,
+    this.acceptedPayablePaise,
+    this.payablePaise,
+    this.taxablePaise,
+    this.totalTaxPaise,
+    this.cgstPaise,
+    this.sgstPaise,
+    this.igstPaise,
+    this.roundOffPaise,
+    this.taxRegime,
+    this.businessDate,
     this.customerName,
     this.employeeName,
     this.lineItems = const [],
@@ -328,6 +359,19 @@ class Order {
             : null,
         createdAt: DateTime.parse(j['created_at'] as String),
         updatedAt: DateTime.parse(j['updated_at'] as String),
+        currentPriceRevision: (j['current_price_revision'] as num?)?.toInt() ?? 1,
+        acceptedPayablePaise: (j['accepted_payable_paise'] as num?)?.toInt(),
+        payablePaise: (j['payable_paise'] as num?)?.toInt(),
+        taxablePaise: (j['taxable_paise'] as num?)?.toInt(),
+        totalTaxPaise: (j['total_tax_paise'] as num?)?.toInt(),
+        cgstPaise: (j['cgst_paise'] as num?)?.toInt(),
+        sgstPaise: (j['sgst_paise'] as num?)?.toInt(),
+        igstPaise: (j['igst_paise'] as num?)?.toInt(),
+        roundOffPaise: (j['round_off_paise'] as num?)?.toInt(),
+        taxRegime: j['tax_regime'] as String?,
+        businessDate: j['business_date'] != null
+            ? DateTime.tryParse(j['business_date'] as String)
+            : null,
         customerName: j['customers']?['name'] as String?,
         employeeName: j['profiles']?['full_name'] as String?,
         lineItems: (j['order_line_items'] as List<dynamic>? ?? [])
@@ -351,7 +395,11 @@ class OrderLineItem {
   final String? seriesName;
   final String? brandName;
   final String? hsnCode;
+  final String? unitSnapshot;
   final double gstRatePct;
+  final int? lineTaxablePaise;
+  final int? lineTaxPaise;
+  final int? lineTotalPaise;
 
   const OrderLineItem({
     required this.id,
@@ -367,7 +415,11 @@ class OrderLineItem {
     this.seriesName,
     this.brandName,
     this.hsnCode,
+    this.unitSnapshot,
     this.gstRatePct = 18.0,
+    this.lineTaxablePaise,
+    this.lineTaxPaise,
+    this.lineTotalPaise,
   });
 
   factory OrderLineItem.fromJson(Map<String, dynamic> j) => OrderLineItem(
@@ -380,11 +432,17 @@ class OrderLineItem {
         additionalDiscountRate: (j['additional_discount_rate'] as num?)?.toDouble() ?? 0,
         effectiveUnitPrice: (j['effective_unit_price'] as num?)?.toDouble(),
         lineTotal: (j['line_total'] as num?)?.toDouble(),
-        variantName: j['variants']?['name'] as String?,
-        seriesName: j['variants']?['series']?['name'] as String?,
-        brandName: j['variants']?['series']?['brands']?['name'] as String?,
-        hsnCode: j['variants']?['hsn_code'] as String?,
-        gstRatePct: (j['variants']?['gst_rate_pct'] as num?)?.toDouble() ?? 18.0,
+        variantName: (j['variant_name_snapshot'] as String?) ?? (j['variants']?['name'] as String?),
+        seriesName: (j['series_name_snapshot'] as String?) ?? (j['variants']?['series']?['name'] as String?),
+        brandName: (j['brand_name_snapshot'] as String?) ?? (j['variants']?['series']?['brands']?['name'] as String?),
+        hsnCode: (j['hsn_code_snapshot'] as String?) ?? (j['variants']?['hsn_code'] as String?),
+        unitSnapshot: j['unit_snapshot'] as String?,
+        gstRatePct: (j['gst_rate_pct_snapshot'] as num?)?.toDouble() ??
+            (j['variants']?['gst_rate_pct'] as num?)?.toDouble() ??
+            18.0,
+        lineTaxablePaise: (j['line_taxable_paise'] as num?)?.toInt(),
+        lineTaxPaise: (j['line_tax_paise'] as num?)?.toInt(),
+        lineTotalPaise: (j['line_total_paise'] as num?)?.toInt(),
       );
 
   /// Computed effective price (before order-level discount)
@@ -418,6 +476,10 @@ class TallyConfig {
   final String? issuerMode;
   final int? configVersion;
   final String? standaloneAuthorizedBy;
+  final bool workerModeEnabled;
+  final bool directClientTallyDisabled;
+  final String? companyGuid;
+  final String? expectedFyStart;
   final DateTime? updatedAt;
 
   const TallyConfig({
@@ -434,6 +496,10 @@ class TallyConfig {
     this.issuerMode,
     this.configVersion,
     this.standaloneAuthorizedBy,
+    this.workerModeEnabled = false,
+    this.directClientTallyDisabled = false,
+    this.companyGuid,
+    this.expectedFyStart,
     this.updatedAt,
   });
 
@@ -451,9 +517,53 @@ class TallyConfig {
         issuerMode: j['issuer_mode'] as String?,
         configVersion: (j['config_version'] as num?)?.toInt(),
         standaloneAuthorizedBy: j['standalone_authorized_by'] as String?,
+        workerModeEnabled: j['worker_mode_enabled'] as bool? ?? false,
+        directClientTallyDisabled: j['direct_client_tally_disabled'] as bool? ?? false,
+        companyGuid: j['company_guid'] as String?,
+        expectedFyStart: j['expected_fy_start'] as String?,
         updatedAt: j['updated_at'] != null
             ? DateTime.tryParse(j['updated_at'] as String)
             : null,
+      );
+
+  TallyConfig copyWith({
+    String? host,
+    String? companyName,
+    String? salesVoucherType,
+    String? salesLedgerName,
+    String? cgstLedgerName,
+    String? sgstLedgerName,
+    String? igstLedgerName,
+    String? roundOffLedgerName,
+    bool? isEnabled,
+    String? issuerMode,
+    int? configVersion,
+    String? standaloneAuthorizedBy,
+    bool? workerModeEnabled,
+    bool? directClientTallyDisabled,
+    String? companyGuid,
+    String? expectedFyStart,
+    DateTime? updatedAt,
+  }) =>
+      TallyConfig(
+        id: id,
+        host: host ?? this.host,
+        companyName: companyName ?? this.companyName,
+        salesVoucherType: salesVoucherType ?? this.salesVoucherType,
+        salesLedgerName: salesLedgerName ?? this.salesLedgerName,
+        cgstLedgerName: cgstLedgerName ?? this.cgstLedgerName,
+        sgstLedgerName: sgstLedgerName ?? this.sgstLedgerName,
+        igstLedgerName: igstLedgerName ?? this.igstLedgerName,
+        roundOffLedgerName: roundOffLedgerName ?? this.roundOffLedgerName,
+        isEnabled: isEnabled ?? this.isEnabled,
+        issuerMode: issuerMode ?? this.issuerMode,
+        configVersion: configVersion ?? this.configVersion,
+        standaloneAuthorizedBy: standaloneAuthorizedBy ?? this.standaloneAuthorizedBy,
+        workerModeEnabled: workerModeEnabled ?? this.workerModeEnabled,
+        directClientTallyDisabled: directClientTallyDisabled ?? this.directClientTallyDisabled,
+        companyGuid: companyGuid ?? this.companyGuid,
+        expectedFyStart: expectedFyStart ?? this.expectedFyStart,
+        updatedAt: updatedAt ?? this.updatedAt,
       );
 
   Map<String, dynamic> toUpdateJson() => {
@@ -474,6 +584,8 @@ class AppSettings {
   final String id;
   final String companyName;
   final String sellerGstin;
+  final String? sellerStateCode;
+  final String businessTimezone;
   final String sellerAddress;
   final String sellerPhone;
   final String sellerEmail;
@@ -495,6 +607,8 @@ class AppSettings {
     required this.id,
     this.companyName = 'Jay Polymers',
     this.sellerGstin = '',
+    this.sellerStateCode,
+    this.businessTimezone = 'Asia/Kolkata',
     this.sellerAddress = '',
     this.sellerPhone = '',
     this.sellerEmail = '',
@@ -517,6 +631,8 @@ class AppSettings {
         id: j['id'] as String? ?? '',
         companyName: j['company_name'] as String? ?? 'Jay Polymers',
         sellerGstin: j['seller_gstin'] as String? ?? '',
+        sellerStateCode: j['seller_state_code'] as String?,
+        businessTimezone: j['business_timezone'] as String? ?? 'Asia/Kolkata',
         sellerAddress: j['seller_address'] as String? ?? '',
         sellerPhone: j['seller_phone'] as String? ?? '',
         sellerEmail: j['seller_email'] as String? ?? '',

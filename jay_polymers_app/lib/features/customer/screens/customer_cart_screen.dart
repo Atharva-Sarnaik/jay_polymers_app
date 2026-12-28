@@ -4,13 +4,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/auth/auth_provider.dart';
 import '../../../core/config/app_settings_provider.dart';
 import '../../../core/config/credit_limit_helper.dart';
+import '../../../core/db/checkout_coordinator.dart';
 import '../../../core/db/offline_repository.dart';
+import '../../../core/pricing/money_engine.dart';
 import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/order_submission_service.dart';
@@ -23,13 +24,8 @@ import '../../../shared/widgets/cart_item_card.dart';
 import '../../rep/providers/cart_provider.dart';
 import '../providers/customer_provider.dart';
 
-/// Injectable online order submission function (allows controlled Completer tests).
-final customerOnlineSubmitProvider = Provider<
-    Future<void> Function({
-      required String customerId,
-      required String localDraftId,
-      required List<OrderLinePayload> items,
-    })>((ref) {
+/// Injectable online order submission function (typed receipt, enables controlled Completer tests).
+final customerOnlineSubmitProvider = Provider<TypedOnlineSubmitFn>((ref) {
   return ({required customerId, required localDraftId, required items}) =>
       OrderSubmissionService.submitAtomic(
         customerId: customerId,
@@ -66,7 +62,6 @@ class CustomerCartScreen extends ConsumerStatefulWidget {
 
 class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
   bool _submitting = false;
-  final _uuid = const Uuid();
   final _currencyFmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
   Future<void> _submitOrder() async {
@@ -104,60 +99,76 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
       return;
     }
 
+    for (final ci in cart) {
+      final pkgErr = MoneyEngine.validatePackageQty(
+        variant: ci.variant,
+        qty: ci.qty,
+        enforcePkgMultiples: settings.enforcePkgMultiples,
+      );
+      if (pkgErr != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(pkgErr), backgroundColor: AppTheme.errorRed),
+          );
+        }
+        return;
+      }
+    }
+
     final submittedUserId = userId;
     final submittedDealerId = customer.id;
-    final localDraftId = _uuid.v4();
-    // Capture stable application-level dependencies and frozen basket/line provenance
-    // BEFORE any async boundary so cleanup succeeds safely across edits, disposal, or switches.
+    if (_submitting) return;
+    // Capture ONE immutable CheckoutOperation synchronously BEFORE the first async boundary
+    // so edits, replacements, disposals, or scope switches during persistence never alter
+    // submitted items or corrupt cleanup.
     final cartNotifier = ref.read(cartProvider.notifier);
-    final checkoutSnapshot = cartNotifier.captureCheckoutSnapshot(operationId: localDraftId);
-    final submittedItems = List<CartItem>.from(cart);
+    final checkoutOp = cartNotifier.beginCheckoutOperation();
+    final cartTotal = cartNotifier.totalAfterDiscount;
     final onlineSubmit = ref.read(customerOnlineSubmitProvider);
     final offlineSave = ref.read(customerOfflineSaveProvider);
     final isOnline = ref.read(isOnlineProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
 
     setState(() => _submitting = true);
 
     try {
-      if (isOnline) {
-        final cartTotal = cartNotifier.totalAfterDiscount;
-        final creditError = await CreditLimitHelper.checkLimit(
+      final outcome = await CheckoutCoordinator.execute(
+        operation: checkoutOp,
+        customer: customer,
+        settings: settings,
+        isOnline: isOnline,
+        cartNotifier: cartNotifier,
+        creditCheck: (quote) => CreditLimitHelper.checkLimit(
           customer: customer,
           cartTotal: cartTotal,
           enforceCreditLimit: settings.enforceCreditLimit,
-        );
-        if (creditError != null) {
-          throw Exception(creditError);
-        }
+          cartPayablePaise: quote.payablePaise,
+        ),
+        onlineSubmit: onlineSubmit,
+        offlineSave: offlineSave,
+        isSessionStillValid: () =>
+            container.read(authProvider).user?.id == submittedUserId &&
+            container.read(currentCustomerProvider).valueOrNull?.id == submittedDealerId,
+      );
 
-        await onlineSubmit(
-          customerId: submittedDealerId,
-          localDraftId: localDraftId,
-          items: submittedItems
-              .map((ci) => OrderLinePayload(variantId: ci.variant.id, qty: ci.qty))
-              .toList(),
-        );
-      } else {
-        await offlineSave(
-          localId: localDraftId,
-          customerId: submittedDealerId,
-          customerName: customer.name,
-          items: submittedItems,
-          ownerUserId: submittedUserId,
-        );
-      }
-
-      await cartNotifier.clearSubmittedBasketFromSnapshot(checkoutSnapshot);
       if (mounted) {
         final stillSameScope = ref.read(authProvider).user?.id == submittedUserId &&
             ref.read(currentCustomerProvider).valueOrNull?.id == submittedDealerId;
+        final bgColor = switch (outcome.status) {
+          CheckoutOutcomeStatus.confirmed => AppTheme.statusSuccess,
+          CheckoutOutcomeStatus.queuedOffline ||
+          CheckoutOutcomeStatus.retryable ||
+          CheckoutOutcomeStatus.awaitingConfirmation =>
+            AppTheme.statusPending,
+          CheckoutOutcomeStatus.needsReview => AppTheme.warningOrange,
+        };
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(isOnline ? 'Order submitted successfully!' : 'Order saved offline. Will sync when online.'),
-            backgroundColor: AppTheme.successGreen,
+            content: Text(outcome.message),
+            backgroundColor: bgColor,
           ),
         );
-        if (stillSameScope) {
+        if (stillSameScope && outcome.shouldClearCart) {
           context.go(AppRoutes.customerOrders);
         }
       }
@@ -223,9 +234,11 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
-            '* Final price will be reviewed and finalized by Accounts.',
-            style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
+          Text(
+            ref.watch(isOnlineProvider)
+                ? '* Final price & taxes will be confirmed by the server on submit.'
+                : '* Offline provisional estimate. Final price, tax & credit are verified on sync.',
+            style: const TextStyle(color: AppTheme.textMuted, fontSize: 11),
           ),
           const SizedBox(height: 14),
           if (recoveryError != null)

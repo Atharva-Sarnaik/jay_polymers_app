@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +15,9 @@ import 'package:jay_polymers_app/core/auth/auth_provider.dart';
 import 'package:jay_polymers_app/core/auth/require_approval_wrapper.dart';
 import 'package:jay_polymers_app/core/config/app_config.dart';
 import 'package:jay_polymers_app/core/config/app_settings_provider.dart';
+import 'package:jay_polymers_app/core/db/local_database.dart';
 import 'package:jay_polymers_app/core/providers/connectivity_provider.dart';
+import 'package:jay_polymers_app/core/supabase/order_submission_service.dart';
 import 'package:jay_polymers_app/core/tally/tally_capability.dart';
 import 'package:jay_polymers_app/features/admin/screens/customer_manager_screen.dart';
 import 'package:jay_polymers_app/features/auth/access_error_screen.dart';
@@ -549,7 +553,18 @@ void main() {
     container.dispose();
   });
 
-  testWidgets('Fix 2: Disposed CustomerCartScreen during delayed online & offline submission clears Dealer A without touching Dealer B', (tester) async {
+  group('Fix 2 durable checkout (with isolated SQLite)', () {
+    late Directory fix2TempDir;
+    setUp(() async {
+      fix2TempDir = await Directory.systemTemp.createTemp('jay_p2_fix2_');
+      LocalDatabase.instance.db = AppDatabase(NativeDatabase(File('${fix2TempDir.path}/db.sqlite')));
+    });
+    tearDown(() async {
+      await LocalDatabase.instance.closeAndReset();
+      if (await fix2TempDir.exists()) await fix2TempDir.delete(recursive: true);
+    });
+
+    testWidgets('Fix 2: Disposed CustomerCartScreen during delayed online & offline submission clears Dealer A without touching Dealer B', (tester) async {
     final dealerA = const Customer(id: 'dealer-A', name: 'Dealer A', isUnlimitedCredit: true);
     final dealerB = const Customer(id: 'dealer-B', name: 'Dealer B', isUnlimitedCredit: true);
     final vA = Variant(id: 'vA', seriesId: 's1', name: 'Pipe A', mrp: 100, createdAt: DateTime(2026));
@@ -584,7 +599,8 @@ void main() {
       ]),
     });
 
-    final submitCompleter = Completer<void>();
+    final submitCompleter = Completer<OrderSubmissionResult>();
+    String? capturedDraftId;
     final selectedDealer = StateProvider<Customer?>((ref) => dealerA);
     final showCart = StateProvider<bool>((ref) => true);
 
@@ -596,7 +612,10 @@ void main() {
           currentCustomerProvider.overrideWith((ref) async => ref.watch(selectedDealer)),
           appSettingsProvider.overrideWith((ref) async => const AppSettings(id: 's1', customerSelfOrderEnabled: true, enforceCreditLimit: false)),
           isOnlineProvider.overrideWithValue(true),
-          customerOnlineSubmitProvider.overrideWithValue(({required customerId, required localDraftId, required items}) => submitCompleter.future),
+          customerOnlineSubmitProvider.overrideWithValue(({required customerId, required localDraftId, required items}) {
+            capturedDraftId = localDraftId;
+            return submitCompleter.future;
+          }),
         ],
         child: Consumer(
           builder: (ctx, ref, _) => MaterialApp(
@@ -628,7 +647,15 @@ void main() {
     expect(container.read(cartProvider).first.qty, 7);
 
     // Complete Dealer A's delayed submission after CustomerCartScreen is disposed
-    submitCompleter.complete();
+    submitCompleter.complete(OrderSubmissionResult.fromRpc({
+      'order_id': 'rem-fix2-1',
+      'customer_id': 'dealer-A',
+      'submitted_by_user_id': 'cust-user-1',
+      'local_draft_id': capturedDraftId,
+      'deduplicated': false,
+      'items': [{'variant_id': 'vA', 'qty': 2}],
+      'line_count': 1,
+    }));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
 
@@ -642,6 +669,7 @@ void main() {
     expect(prefs.getString('${AppConfig.target.cartKey}_cust-user-1_dealer-A'), isNull);
     expect(vA.id, 'vA');
     expect(vB.id, 'vB');
+  });
   });
 
   testWidgets('Fix 2b: Failed delayed submission preserves Dealer A and Dealer B baskets even after disposal', (tester) async {
@@ -1270,6 +1298,54 @@ void main() {
     final durable = await store.getAll();
     expect(jsonDecode(durable[keyA] as String).single['qty'], 3);
     expect(jsonDecode(durable[keyB] as String).single['qty'], 7);
+    c.dispose();
+  });
+
+  test('Fix 5e: Migrated legacy cart handles addItem/setQty/setVariantQty continuous edits and remove+readd replacement', () async {
+    final legacyKey = '${AppConfig.target.cartKey}_cust-user-1';
+    final scopedKey = '${legacyKey}_dealer-A';
+    SharedPreferences.setMockInitialValues({
+      legacyKey: jsonEncode([
+        {'id': 'pipe', 'series_id': 's1', 'name': 'Pipe', 'mrp': 10.0, 'qty': 2},
+        {'id': 'elbow', 'series_id': 's1', 'name': 'Elbow', 'mrp': 15.0, 'qty': 2},
+      ]),
+    });
+
+    final c = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(() => _ActiveCustomerAuth()),
+        activeDealerMembershipsProvider.overrideWith((ref) async => [
+              const Customer(id: 'dealer-A', name: 'Dealer A'),
+            ]),
+        currentCustomerProvider.overrideWith((ref) async => const Customer(id: 'dealer-A', name: 'Dealer A')),
+      ],
+    );
+    await c.read(activeDealerMembershipsProvider.future);
+    await c.read(currentCustomerProvider.future);
+    final cart = c.read(cartProvider.notifier);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    final pipe = Variant(id: 'pipe', seriesId: 's1', name: 'Pipe', mrp: 10, createdAt: DateTime(2026));
+    final elbow = Variant(id: 'elbow', seriesId: 's1', name: 'Elbow', mrp: 15, createdAt: DateTime(2026));
+    final snap = cart.captureCheckoutSnapshot(operationId: 'op-migrated-multi');
+
+    // Continuous edits via addItem + setVariantQty on pipe (2 -> 3 -> 5), remove+readd on elbow (2 -> 0 -> 2)
+    cart.addItem(pipe);
+    cart.setVariantQty(pipe, 5);
+    cart.removeItem('elbow');
+    cart.setQty('elbow', 2); // Not present so no-op; re-add via setVariantQty
+    cart.setVariantQty(elbow, 2);
+
+    await cart.clearSubmittedBasketFromSnapshot(snap);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(cart.qtyFor('pipe'), 3, reason: 'Continuous migrated line deducts 2 from 5 -> 3');
+    expect(cart.qtyFor('elbow'), 2, reason: 'Removed & re-added migrated line survives intact');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final saved = jsonDecode(prefs.getString(scopedKey)!) as List;
+    expect(saved.firstWhere((e) => e['id'] == 'pipe')['qty'], 3);
+    expect(saved.firstWhere((e) => e['id'] == 'elbow')['qty'], 2);
     c.dispose();
   });
 }

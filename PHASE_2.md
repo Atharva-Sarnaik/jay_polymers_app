@@ -73,8 +73,9 @@ Apply in strict order:
 - `flutter test --no-pub test/phase0_config_test.dart` — **6 passed, 0 failed** (exit 0).
 - `flutter test --no-pub --dart-define-from-file=config/test.example.json test/phase2/cart_pending_checkout_test.dart` — **Before fix:** 2 passed, 3 failed (exit 1: paused cleanup lost `elbow` -> `[0, 0]`; `online=true/false replacement=true` returned `[4, 4]` instead of `[6, 6]`). **After fix:** **5 passed, 0 failed** (exit 0; `[0, 1, 'elbow', 1]`, `[4, 4]` for controls, `[6, 6]` for replacements).
 - `flutter test --no-pub --dart-define-from-file=config/test.example.json test/phase2/cart_restart_regression_test.dart test/phase2/cart_reconciliation_fault_test.dart` — **16 passed, 0 failed** (exit 0).
-- `flutter test --no-pub --dart-define-from-file=config/test.example.json test/phase2/phase2_regression_test.dart` — **Passed** (exit 0; includes `Fix 5a`–`Fix 5d` for `clear()` + same-qty replacement, multi-line remove+re-add, duplicate `operationId`, and dealer switch during pending save).
-- `flutter test --no-pub --dart-define-from-file=config/test.example.json` — **105 passed, 0 failed** (exit 0).
+- `flutter test --no-pub --dart-define-from-file=config/test.example.json test/phase2/cart_migrated_checkout_test.dart` — **Before fix:** 1 passed (`scoped`), 2 failed (`auto`, `manual` returned `[6, 6, 6]`). **After fix (`_decodeCart` fallback `lineId: (m['line_id'] as String?) ?? 'legacy_${variant.id}'`):** **3 passed, 0 failed** (`[4, 4, 4]` across `scoped`, `auto`, `manual`, Dealer B `7`).
+- `flutter test --no-pub --dart-define-from-file=config/test.example.json test/phase2` — **50 passed, 0 failed** (exit 0; includes all 21 cart restart/fault/pending tests, 25+ remaining Phase 2 checks, 3 migrated checkout tests, and `Fix 5e`).
+- `flutter test --no-pub --dart-define-from-file=config/test.example.json` — **109 passed, 0 failed** (exit 0).
 - `flutter test --no-pub --dart-define-from-file=config/test.example.json tool/phase0/isolated_test.dart` — **3 passed, 0 failed** (exit 0).
 - `flutter test --no-pub --dart-define-from-file=config/test.example.json tool/phase0/known_failures_test.dart` — **Expected failure on P12** (exit 1; preserved for Phase 8).
 - `flutter build windows --debug --dart-define-from-file=config/test.example.json` — **Passed** (exit 0).

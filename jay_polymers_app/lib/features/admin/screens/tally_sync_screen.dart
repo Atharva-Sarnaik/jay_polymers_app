@@ -5,7 +5,10 @@ import 'package:go_router/go_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/tally/tally_capability.dart';
 import '../../../core/tally/tally_client.dart';
+import '../../../core/tally/tally_gateway.dart';
+import '../../../core/tally/tally_master_matcher.dart';
 import '../../../core/tally/tally_payment_sync.dart';
+import '../../../core/tally/tally_stock_observations.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_buttons.dart';
@@ -97,8 +100,9 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       final custRes = await supabase.from('customers').select().eq('is_active', true).order('name');
       final allVariants = await _fetchAllActiveVariants();
 
-      final ledgers = await TallyClient.fetchLedgers(cfg.host, cfg.companyName);
-      final items = await TallyClient.fetchStockItems(cfg.host, cfg.companyName);
+      final gateway = TallyGateway.forConfig(cfg);
+      final ledgers = await gateway.fetchLedgers(cfg.companyName);
+      final items = await gateway.fetchStockItems(cfg.companyName);
 
       if (mounted) {
         setState(() {
@@ -150,51 +154,178 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     int ambiguous = 0;
     int unitMismatched = 0;
     int negativeInvalid = 0;
+    int quarantined = 0;
     try {
       final bound = _requireLoadedConfig(cap);
-      final balances = await TallyClient.fetchStockSummary(cfg.host, cfg.companyName);
+      final gateway = TallyGateway.forConfig(cfg);
+      final batch = await gateway.fetchStockSummaryBatch(cfg.companyName);
+      final balances = batch.validItems;
+
+      // Index verified balances by GUID first (preferred) and explicit mapped name second (legacy).
+      // Never fall back to unmapped variant display name (`T07`, `T08`).
+      final guidCounts = <String, int>{};
       final nameCounts = <String, int>{};
       for (final b in balances) {
-        final key = b.name.trim().toLowerCase();
-        nameCounts[key] = (nameCounts[key] ?? 0) + 1;
+        final g = b.guid?.trim().toLowerCase() ?? '';
+        if (g.isNotEmpty) guidCounts[g] = (guidCounts[g] ?? 0) + 1;
+        final n = b.name.trim().toLowerCase();
+        nameCounts[n] = (nameCounts[n] ?? 0) + 1;
       }
+      final uniqueByGuid = <String, TallyStockBalance>{
+        for (final b in balances)
+          if ((b.guid?.trim().isNotEmpty ?? false) &&
+              guidCounts[b.guid!.trim().toLowerCase()] == 1)
+            b.guid!.trim().toLowerCase(): b,
+      };
       final uniqueByName = <String, TallyStockBalance>{
         for (final b in balances)
           if (nameCounts[b.name.trim().toLowerCase()] == 1)
             b.name.trim().toLowerCase(): b,
       };
+      final quarantinedByGuid = <String, TallyStockBatchQuarantine>{
+        for (final q in batch.quarantinedItems)
+          if (q.guid?.trim().isNotEmpty ?? false) q.guid!.trim().toLowerCase(): q,
+      };
+      final quarantinedByName = <String, TallyStockBatchQuarantine>{
+        for (final q in batch.quarantinedItems) q.name.trim().toLowerCase(): q,
+      };
 
-      final variantKeyCounts = <String, int>{};
+      final variantMappedNameCounts = <String, int>{};
       for (final v in _variants) {
-        final key = (v.tallyStockItemName ?? v.name).trim().toLowerCase();
-        variantKeyCounts[key] = (variantKeyCounts[key] ?? 0) + 1;
+        final mappedName = v.tallyStockItemName?.trim().toLowerCase() ?? '';
+        if (mappedName.isNotEmpty) {
+          variantMappedNameCounts[mappedName] = (variantMappedNameCounts[mappedName] ?? 0) + 1;
+        }
       }
 
+      String obsStatusDb(StockObservationStatus s) => switch (s) {
+            StockObservationStatus.valid => 'VALID',
+            StockObservationStatus.zero => 'ZERO',
+            StockObservationStatus.negative => 'NEGATIVE',
+            StockObservationStatus.unknownConversion => 'UNKNOWN_CONVERSION',
+            StockObservationStatus.unitMismatch => 'UNIT_MISMATCH',
+            StockObservationStatus.malformed => 'MALFORMED',
+            StockObservationStatus.missing => 'MISSING',
+            StockObservationStatus.stale => 'STALE',
+          };
+
       final payload = <Map<String, dynamic>>[];
+      final observationPayload = <Map<String, dynamic>>[];
+
       for (final v in _variants) {
-        final key = (v.tallyStockItemName ?? v.name).trim().toLowerCase();
-        if ((nameCounts[key] ?? 0) > 1 || (variantKeyCounts[key] ?? 0) > 1) {
-          ambiguous++;
+        final vGuid = v.tallyGuid?.trim().toLowerCase() ?? '';
+        final vMappedName = v.tallyStockItemName?.trim().toLowerCase() ?? '';
+        if (vGuid.isEmpty && vMappedName.isEmpty) {
+          // Never update stock using bare display name fallback
+          unmatched++;
           continue;
         }
-        final match = uniqueByName[key];
+
+        // Check if this verified item was quarantined in the mixed batch (N08)
+        final qHit = (vGuid.isNotEmpty ? quarantinedByGuid[vGuid] : null) ??
+            (vMappedName.isNotEmpty ? quarantinedByName[vMappedName] : null);
+        if (qHit != null) {
+          quarantined++;
+          final obs = StockObservation.evaluate(
+            companyName: cfg.companyName,
+            variantId: v.id,
+            masterGuid: v.tallyGuid ?? qHit.guid,
+            rawSourceQty: qHit.rawBalance,
+            sourceUnit: qHit.baseUnits,
+            targetUnit: v.tallyUnit,
+            lastVerifiedQty: v.stockQty,
+          );
+          observationPayload.add({
+            'variant_id': v.id,
+            'master_guid': obs.masterGuid,
+            'raw_source_balance': obs.rawSourceBalance ?? qHit.rawBalance,
+            'source_qty': obs.sourceQty,
+            'source_unit': obs.sourceUnit,
+            'target_unit': obs.targetUnit,
+            'conversion_factor': obs.conversionFactor,
+            'conversion_version': obs.conversionVersion,
+            'converted_qty': obs.convertedQty,
+            'status': obsStatusDb(obs.status),
+            'reason': qHit.reason,
+          });
+          continue;
+        }
+
+        TallyStockBalance? match;
+        if (vGuid.isNotEmpty) {
+          if ((guidCounts[vGuid] ?? 0) > 1) {
+            ambiguous++;
+            continue;
+          }
+          match = uniqueByGuid[vGuid];
+        } else if (vMappedName.isNotEmpty) {
+          if ((nameCounts[vMappedName] ?? 0) > 1 || (variantMappedNameCounts[vMappedName] ?? 0) > 1) {
+            ambiguous++;
+            continue;
+          }
+          match = uniqueByName[vMappedName];
+        }
+
         if (match == null) {
           unmatched++;
           continue;
         }
-        final matchUnit = (match.unit ?? '').trim().toLowerCase();
-        final varUnit = v.tallyUnit.trim().toLowerCase();
-        if (matchUnit.isNotEmpty && varUnit.isNotEmpty && matchUnit != varUnit) {
+
+        final obs = StockObservation.evaluate(
+          companyName: cfg.companyName,
+          variantId: v.id,
+          masterGuid: v.tallyGuid ?? match.guid,
+          rawSourceQty: match.rawBalance.isNotEmpty
+              ? match.rawBalance
+              : '${match.closingQty} ${match.unit ?? ''}'.trim(),
+          sourceUnit: match.baseUnits ?? match.unit,
+          targetUnit: v.tallyUnit,
+          lastVerifiedQty: v.stockQty,
+        );
+        observationPayload.add({
+          'variant_id': v.id,
+          'master_guid': obs.masterGuid,
+          'raw_source_balance': obs.rawSourceBalance,
+          'source_qty': obs.sourceQty,
+          'source_unit': obs.sourceUnit,
+          'target_unit': obs.targetUnit,
+          'conversion_factor': obs.conversionFactor,
+          'conversion_version': obs.conversionVersion,
+          'converted_qty': obs.convertedQty,
+          'status': obsStatusDb(obs.status),
+          'reason': obs.reason,
+        });
+
+        if (obs.status == StockObservationStatus.unknownConversion ||
+            obs.status == StockObservationStatus.unitMismatch) {
           unitMismatched++;
           continue;
         }
-        if (!match.closingQty.isFinite || match.closingQty < 0) {
+        if (obs.status == StockObservationStatus.negative ||
+            obs.status == StockObservationStatus.malformed ||
+            obs.status == StockObservationStatus.missing ||
+            obs.convertedQty == null ||
+            !obs.canApplyToSellableStock) {
           negativeInvalid++;
+          continue;
+        }
+        // Reject silent truncation beyond 2-decimal legacy column contract instead of rounding via toStringAsFixed(2)
+        final scaled100 = obs.convertedQty! * 100;
+        if ((scaled100 - scaled100.roundToDouble()).abs() > 1e-6) {
+          unitMismatched++;
           continue;
         }
         payload.add({
           'variant_id': v.id,
-          'stock_qty': double.parse(match.closingQty.toStringAsFixed(2)),
+          'stock_qty': obs.convertedQty,
+        });
+      }
+
+      if (observationPayload.isNotEmpty) {
+        await supabase.rpc('record_tally_stock_observations', params: {
+          'p_expected_config_version': bound.version,
+          'p_expected_company_name': bound.company,
+          'p_observations': observationPayload,
         });
       }
 
@@ -203,7 +334,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'No stock quantities updated (unmatched: $unmatched, ambiguous: $ambiguous, invalid: $negativeInvalid, unit mismatch: $unitMismatched).',
+                'No stock quantities updated (unmatched: $unmatched, ambiguous: $ambiguous, quarantined: $quarantined, invalid: $negativeInvalid, unit mismatch: $unitMismatched).',
               ),
               backgroundColor: AppTheme.warningOrange,
             ),
@@ -229,7 +360,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Synced $updated variant(s) (unmatched: $unmatched, ambiguous: $ambiguous, invalid: $negativeInvalid, unit mismatch: $unitMismatched).',
+              'Synced $updated variant(s) (unmatched: $unmatched, ambiguous: $ambiguous, quarantined: $quarantined, invalid: $negativeInvalid, unit mismatch: $unitMismatched).',
             ),
             backgroundColor: AppTheme.statusSuccess,
           ),
@@ -256,27 +387,24 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       final bound = _requireLoadedConfig(cap);
       for (final c in _customers) {
         if (c.tallyLedgerName != null && c.tallyLedgerName!.isNotEmpty) continue;
-        final found = _tallyLedgers.where((l) =>
-            l.name.toLowerCase() == c.name.trim().toLowerCase() ||
-            (c.gstin != null &&
-                c.gstin!.isNotEmpty &&
-                l.gstin?.toLowerCase() == c.gstin!.trim().toLowerCase())).toList();
-        if (found.length > 1) {
-          skippedAmbiguous++;
+        final decision = TallyMasterMatcher.matchCustomer(customer: c, ledgers: _tallyLedgers);
+        if (!decision.isAutoLinkSafe) {
+          if (decision.confidence == MatchConfidence.ambiguous ||
+              decision.confidence == MatchConfidence.conflict) {
+            skippedAmbiguous++;
+          }
           continue;
         }
-        if (found.length == 1) {
-          final ledger = found.single;
-          final res = await supabase.rpc('map_customer_tally_ledger', params: {
-            'p_customer_id': c.id,
-            'p_ledger_name': ledger.name,
-            'p_expected_config_version': bound.version,
-            'p_expected_company_name': bound.company,
-            'p_guid': ledger.guid,
-          });
-          if (((res as Map)['updated_count'] as num?)?.toInt() == 1) {
-            matched++;
-          }
+        final ledger = decision.candidate!;
+        final res = await supabase.rpc('map_customer_tally_ledger', params: {
+          'p_customer_id': c.id,
+          'p_ledger_name': ledger.name,
+          'p_expected_config_version': bound.version,
+          'p_expected_company_name': bound.company,
+          'p_guid': ledger.guid,
+        });
+        if (((res as Map)['updated_count'] as num?)?.toInt() == 1) {
+          matched++;
         }
       }
       await _loadAll();
@@ -305,27 +433,94 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     final cfg = cap.tallyConfig!;
     setState(() => _syncing = true);
     int pushed = 0;
+    int failed = 0;
     try {
       final bound = _requireLoadedConfig(cap);
+      final gateway = TallyGateway.forConfig(cfg);
       for (final c in _customers) {
         if (c.tallyLedgerName != null && c.tallyLedgerName!.isNotEmpty) continue;
-        final res = await TallyClient.upsertCustomerLedger(cfg.host, cfg.companyName, c);
-        if (res.success) {
-          final mapRes = await supabase.rpc('map_customer_tally_ledger', params: {
-            'p_customer_id': c.id,
-            'p_ledger_name': c.name,
-            'p_expected_config_version': bound.version,
-            'p_expected_company_name': bound.company,
-          });
-          if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
-            pushed++;
+        try {
+          final res = await gateway.upsertCustomerLedger(cfg.companyName, c);
+          if (res.success) {
+            // Read back created ledger from Tally to verify exact identity & GUID (T10)
+            final latestLedgers = await gateway.fetchLedgers(cfg.companyName);
+            final verified = latestLedgers
+                .where((l) => l.name.trim().toLowerCase() == c.name.trim().toLowerCase())
+                .toList();
+            if (verified.length != 1) {
+              failed++;
+              await supabase.rpc('record_tally_master_setup_result', params: {
+                'p_company_name': bound.company,
+                'p_master_type': 'CUSTOMER_LEDGER',
+                'p_local_id': c.id,
+                'p_master_name': c.name,
+                'p_status': 'UNCERTAIN',
+                'p_detail': 'Readback found ${verified.length} matching ledger(s) after create.',
+              });
+              continue;
+            }
+            final mapRes = await supabase.rpc('map_customer_tally_ledger', params: {
+              'p_customer_id': c.id,
+              'p_ledger_name': verified.single.name,
+              'p_expected_config_version': bound.version,
+              'p_expected_company_name': bound.company,
+              'p_guid': verified.single.guid,
+            });
+            if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
+              pushed++;
+              await supabase.rpc('record_tally_master_setup_result', params: {
+                'p_company_name': bound.company,
+                'p_master_type': 'CUSTOMER_LEDGER',
+                'p_local_id': c.id,
+                'p_master_name': verified.single.name,
+                'p_status': 'VERIFIED',
+                'p_detail': verified.single.guid != null ? 'guid=${verified.single.guid}' : 'readback ok',
+              });
+            } else {
+              failed++;
+              await supabase.rpc('record_tally_master_setup_result', params: {
+                'p_company_name': bound.company,
+                'p_master_type': 'CUSTOMER_LEDGER',
+                'p_local_id': c.id,
+                'p_master_name': c.name,
+                'p_status': 'FAILED',
+                'p_detail': 'Mapping RPC updated 0 rows.',
+              });
+            }
+          } else {
+            failed++;
+            await supabase.rpc('record_tally_master_setup_result', params: {
+              'p_company_name': bound.company,
+              'p_master_type': 'CUSTOMER_LEDGER',
+              'p_local_id': c.id,
+              'p_master_name': c.name,
+              'p_status': 'FAILED',
+              'p_detail': res.error ?? 'Tally import rejected ledger creation.',
+            });
           }
+        } catch (e) {
+          failed++;
+          try {
+            await supabase.rpc('record_tally_master_setup_result', params: {
+              'p_company_name': bound.company,
+              'p_master_type': 'CUSTOMER_LEDGER',
+              'p_local_id': c.id,
+              'p_master_name': c.name,
+              'p_status': 'FAILED',
+              'p_detail': e.toString(),
+            });
+          } catch (_) {}
         }
       }
       await _loadAll();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Created $pushed customer ledger(s) in Tally!'), backgroundColor: AppTheme.statusSuccess),
+          SnackBar(
+            content: Text(failed > 0
+                ? 'Created $pushed customer ledger(s); $failed failed — review and retry unresolved records.'
+                : 'Created $pushed customer ledger(s) in Tally!'),
+            backgroundColor: failed > 0 ? AppTheme.warningOrange : AppTheme.statusSuccess,
+          ),
         );
       }
     } finally {
@@ -341,25 +536,35 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     int skippedAmbiguous = 0;
     try {
       final bound = _requireLoadedConfig(cap);
+      final localNameCounts = <String, int>{};
+      for (final v in _variants) {
+        final key = v.name.trim().toLowerCase();
+        localNameCounts[key] = (localNameCounts[key] ?? 0) + 1;
+      }
       for (final v in _variants) {
         if (v.tallyStockItemName != null && v.tallyStockItemName!.isNotEmpty) continue;
-        final found = _tallyItems.where((t) => t.name.toLowerCase() == v.name.trim().toLowerCase()).toList();
-        if (found.length > 1) {
-          skippedAmbiguous++;
+        final decision = TallyMasterMatcher.matchVariant(
+          variant: v,
+          items: _tallyItems,
+          localDuplicateNameCount: localNameCounts[v.name.trim().toLowerCase()] ?? 1,
+        );
+        if (!decision.isAutoLinkSafe) {
+          if (decision.confidence == MatchConfidence.ambiguous ||
+              decision.confidence == MatchConfidence.conflict) {
+            skippedAmbiguous++;
+          }
           continue;
         }
-        if (found.length == 1) {
-          final item = found.single;
-          final mapRes = await supabase.rpc('map_variant_tally_stock_item', params: {
-            'p_variant_id': v.id,
-            'p_stock_item_name': item.name,
-            'p_expected_config_version': bound.version,
-            'p_expected_company_name': bound.company,
-            'p_guid': item.guid,
-          });
-          if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
-            matched++;
-          }
+        final item = decision.candidate!;
+        final mapRes = await supabase.rpc('map_variant_tally_stock_item', params: {
+          'p_variant_id': v.id,
+          'p_stock_item_name': item.name,
+          'p_expected_config_version': bound.version,
+          'p_expected_company_name': bound.company,
+          'p_guid': item.guid,
+        });
+        if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
+          matched++;
         }
       }
       await _loadAll();
@@ -388,27 +593,94 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     final cfg = cap.tallyConfig!;
     setState(() => _syncing = true);
     int pushed = 0;
+    int failed = 0;
     try {
       final bound = _requireLoadedConfig(cap);
+      final gateway = TallyGateway.forConfig(cfg);
       for (final v in _variants) {
         if (v.tallyStockItemName != null && v.tallyStockItemName!.isNotEmpty) continue;
-        final res = await TallyClient.upsertStockItem(cfg.host, cfg.companyName, v);
-        if (res.success) {
-          final mapRes = await supabase.rpc('map_variant_tally_stock_item', params: {
-            'p_variant_id': v.id,
-            'p_stock_item_name': v.name,
-            'p_expected_config_version': bound.version,
-            'p_expected_company_name': bound.company,
-          });
-          if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
-            pushed++;
+        try {
+          final res = await gateway.upsertStockItem(cfg.companyName, v);
+          if (res.success) {
+            // Read back created stock item from Tally to verify exact identity & GUID (T10)
+            final latestItems = await gateway.fetchStockItems(cfg.companyName);
+            final verified = latestItems
+                .where((i) => i.name.trim().toLowerCase() == v.name.trim().toLowerCase())
+                .toList();
+            if (verified.length != 1) {
+              failed++;
+              await supabase.rpc('record_tally_master_setup_result', params: {
+                'p_company_name': bound.company,
+                'p_master_type': 'STOCK_ITEM',
+                'p_local_id': v.id,
+                'p_master_name': v.name,
+                'p_status': 'UNCERTAIN',
+                'p_detail': 'Readback found ${verified.length} matching stock item(s) after create.',
+              });
+              continue;
+            }
+            final mapRes = await supabase.rpc('map_variant_tally_stock_item', params: {
+              'p_variant_id': v.id,
+              'p_stock_item_name': verified.single.name,
+              'p_expected_config_version': bound.version,
+              'p_expected_company_name': bound.company,
+              'p_guid': verified.single.guid,
+            });
+            if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
+              pushed++;
+              await supabase.rpc('record_tally_master_setup_result', params: {
+                'p_company_name': bound.company,
+                'p_master_type': 'STOCK_ITEM',
+                'p_local_id': v.id,
+                'p_master_name': verified.single.name,
+                'p_status': 'VERIFIED',
+                'p_detail': verified.single.guid != null ? 'guid=${verified.single.guid}' : 'readback ok',
+              });
+            } else {
+              failed++;
+              await supabase.rpc('record_tally_master_setup_result', params: {
+                'p_company_name': bound.company,
+                'p_master_type': 'STOCK_ITEM',
+                'p_local_id': v.id,
+                'p_master_name': v.name,
+                'p_status': 'FAILED',
+                'p_detail': 'Mapping RPC updated 0 rows.',
+              });
+            }
+          } else {
+            failed++;
+            await supabase.rpc('record_tally_master_setup_result', params: {
+              'p_company_name': bound.company,
+              'p_master_type': 'STOCK_ITEM',
+              'p_local_id': v.id,
+              'p_master_name': v.name,
+              'p_status': 'FAILED',
+              'p_detail': res.error ?? 'Tally import rejected stock item creation.',
+            });
           }
+        } catch (e) {
+          failed++;
+          try {
+            await supabase.rpc('record_tally_master_setup_result', params: {
+              'p_company_name': bound.company,
+              'p_master_type': 'STOCK_ITEM',
+              'p_local_id': v.id,
+              'p_master_name': v.name,
+              'p_status': 'FAILED',
+              'p_detail': e.toString(),
+            });
+          } catch (_) {}
         }
       }
       await _loadAll();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Created $pushed stock item(s) in Tally!'), backgroundColor: AppTheme.statusSuccess),
+          SnackBar(
+            content: Text(failed > 0
+                ? 'Created $pushed stock item(s); $failed failed — review and retry unresolved records.'
+                : 'Created $pushed stock item(s) in Tally!'),
+            backgroundColor: failed > 0 ? AppTheme.warningOrange : AppTheme.statusSuccess,
+          ),
         );
       }
     } finally {
@@ -418,78 +690,70 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
 
   Future<void> _pickManualLedger(Customer c) async {
     if (!_capability().canMatchMasters) return;
-    String? selected = c.tallyLedgerName;
-    final ok = await showDialog<bool>(
+    final res = await showManualMappingDialog<TallyLedger>(
       context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: Text('Map Ledger for ${c.name}'),
-          content: DropdownButtonFormField<String>(
-            initialValue: _tallyLedgers.any((l) => l.name == selected) ? selected : null,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Tally Sundry Debtor'),
-            items: _tallyLedgers
-                .map((l) => DropdownMenuItem(value: l.name, child: Text(l.name)))
-                .toList(),
-            onChanged: (v) => setDlgState(() => selected = v),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-          ],
-        ),
-      ),
+      title: 'Map Ledger for ${c.name}',
+      fieldLabel: 'Tally Sundry Debtor',
+      currentName: c.tallyLedgerName,
+      options: _tallyLedgers,
+      nameOf: (l) => l.name,
     );
-    if (ok == true && selected != null) {
-      final bound = _requireLoadedConfig(_capability());
-      final ledger = _tallyLedgers.firstWhere((l) => l.name == selected);
-      await supabase.rpc('map_customer_tally_ledger', params: {
+    if (res == null || res.action == ManualMappingAction.cancel) return;
+    final bound = _requireLoadedConfig(_capability());
+    if (res.action == ManualMappingAction.unlink) {
+      await supabase.rpc('unlink_customer_tally_ledger', params: {
         'p_customer_id': c.id,
-        'p_ledger_name': ledger.name,
         'p_expected_config_version': bound.version,
         'p_expected_company_name': bound.company,
-        'p_guid': ledger.guid,
+        'p_reason': 'Manual unlink from Tally Master Sync',
       });
       await _loadAll();
+      return;
     }
+    if (res.selected == null) return;
+    final ledger = res.selected!;
+    await supabase.rpc('map_customer_tally_ledger', params: {
+      'p_customer_id': c.id,
+      'p_ledger_name': ledger.name,
+      'p_expected_config_version': bound.version,
+      'p_expected_company_name': bound.company,
+      'p_guid': ledger.guid,
+    });
+    await _loadAll();
   }
 
   Future<void> _pickManualStockItem(Variant v) async {
     if (!_capability().canMatchMasters) return;
-    String? selected = v.tallyStockItemName;
-    final ok = await showDialog<bool>(
+    final res = await showManualMappingDialog<TallyStockItem>(
       context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: Text('Map Stock Item for ${v.name}'),
-          content: DropdownButtonFormField<String>(
-            initialValue: _tallyItems.any((i) => i.name == selected) ? selected : null,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Tally Stock Item'),
-            items: _tallyItems
-                .map((i) => DropdownMenuItem(value: i.name, child: Text(i.name)))
-                .toList(),
-            onChanged: (val) => setDlgState(() => selected = val),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-          ],
-        ),
-      ),
+      title: 'Map Stock Item for ${v.name}',
+      fieldLabel: 'Tally Stock Item',
+      currentName: v.tallyStockItemName,
+      options: _tallyItems,
+      nameOf: (i) => i.name,
     );
-    if (ok == true && selected != null) {
-      final bound = _requireLoadedConfig(_capability());
-      final item = _tallyItems.firstWhere((i) => i.name == selected);
-      await supabase.rpc('map_variant_tally_stock_item', params: {
+    if (res == null || res.action == ManualMappingAction.cancel) return;
+    final bound = _requireLoadedConfig(_capability());
+    if (res.action == ManualMappingAction.unlink) {
+      await supabase.rpc('unlink_variant_tally_stock_item', params: {
         'p_variant_id': v.id,
-        'p_stock_item_name': item.name,
         'p_expected_config_version': bound.version,
         'p_expected_company_name': bound.company,
-        'p_guid': item.guid,
+        'p_reason': 'Manual unlink from Tally Master Sync',
       });
       await _loadAll();
+      return;
     }
+    if (res.selected == null) return;
+    final item = res.selected!;
+    await supabase.rpc('map_variant_tally_stock_item', params: {
+      'p_variant_id': v.id,
+      'p_stock_item_name': item.name,
+      'p_expected_config_version': bound.version,
+      'p_expected_company_name': bound.company,
+      'p_guid': item.guid,
+    });
+    await _loadAll();
   }
 
   @override
@@ -786,4 +1050,100 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       ),
     );
   }
+}
+
+enum ManualMappingAction { cancel, save, unlink }
+
+class ManualMappingResult<T> {
+  final ManualMappingAction action;
+  final T? selected;
+  const ManualMappingResult({required this.action, this.selected});
+}
+
+/// Safe manual mapping dialog (`T12`): handles deleted/renamed entries explicitly,
+/// never throws when saving without a valid selection, and offers audited Unlink.
+Future<ManualMappingResult<T>?> showManualMappingDialog<T>({
+  required BuildContext context,
+  required String title,
+  required String fieldLabel,
+  required String? currentName,
+  required List<T> options,
+  required String Function(T) nameOf,
+}) {
+  final hasCurrent = currentName != null && currentName.trim().isNotEmpty;
+  final currentPresent = hasCurrent && options.any((o) => nameOf(o) == currentName);
+  String? selected = currentPresent ? currentName : null;
+
+  return showDialog<ManualMappingResult<T>>(
+    context: context,
+    builder: (_) => StatefulBuilder(
+      builder: (ctx, setDlgState) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (hasCurrent && !currentPresent)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  'Existing mapping "$currentName" is missing or renamed in Tally. Select a replacement or unlink.',
+                  style: const TextStyle(fontSize: 12, color: AppTheme.warningOrange, fontWeight: FontWeight.w600),
+                ),
+              ),
+            DropdownButtonFormField<String>(
+              initialValue: selected,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: fieldLabel),
+              items: options
+                  .map((o) => DropdownMenuItem(value: nameOf(o), child: Text(nameOf(o))))
+                  .toList(),
+              onChanged: (v) => setDlgState(() => selected = v),
+            ),
+          ],
+        ),
+        actions: [
+          if (hasCurrent)
+            TextButton(
+              onPressed: () => Navigator.pop(
+                ctx,
+                ManualMappingResult<T>(action: ManualMappingAction.unlink),
+              ),
+              child: const Text('Unlink', style: TextStyle(color: AppTheme.errorRed)),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(
+              ctx,
+              ManualMappingResult<T>(action: ManualMappingAction.cancel),
+            ),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (selected == null) {
+                Navigator.pop(
+                  ctx,
+                  ManualMappingResult<T>(action: ManualMappingAction.cancel),
+                );
+                return;
+              }
+              final match = options.where((o) => nameOf(o) == selected).firstOrNull;
+              if (match == null) {
+                Navigator.pop(
+                  ctx,
+                  ManualMappingResult<T>(action: ManualMappingAction.cancel),
+                );
+                return;
+              }
+              Navigator.pop(
+                ctx,
+                ManualMappingResult<T>(action: ManualMappingAction.save, selected: match),
+              );
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

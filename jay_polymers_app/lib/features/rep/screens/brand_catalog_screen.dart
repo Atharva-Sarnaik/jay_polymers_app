@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:badges/badges.dart' as bdg;
 
+import '../../../core/auth/auth_provider.dart';
+import '../../../core/db/offline_repository.dart';
+import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
@@ -17,8 +20,31 @@ import '../../../shared/widgets/catalog_helpers.dart';
 import '../providers/cart_provider.dart';
 
 final brandsForRepProvider = FutureProvider.autoDispose<List<Brand>>((ref) async {
-  final data = await supabase.from('brands').select().order('name');
-  return (data as List).map((j) => Brand.fromJson(j)).toList();
+  final ownerId = ref.watch(authProvider.select((s) => s.user?.id));
+  final isOnline = ref.watch(isOnlineProvider);
+
+  Future<List<Brand>> loadCached() async {
+    if (ownerId == null || ownerId.isEmpty) return const [];
+    final fresh = await OfflineRepository.isCacheFresh(
+      ownerUserId: ownerId,
+      resource: 'brands',
+      maxAge: OfflineRepository.defaultOfflineAccessWindow,
+    );
+    if (!fresh) return const [];
+    return OfflineRepository.getCachedBrands();
+  }
+
+  if (!isOnline) return loadCached();
+  try {
+    final data = await supabase.from('brands').select().order('name');
+    final list = (data as List).map((j) => Brand.fromJson(j)).toList();
+    try {
+      await OfflineRepository.cacheBrands(list, ownerUserId: ownerId);
+    } catch (_) {}
+    return list;
+  } catch (_) {
+    return loadCached();
+  }
 });
 
 class BrandCatalogScreen extends ConsumerStatefulWidget {

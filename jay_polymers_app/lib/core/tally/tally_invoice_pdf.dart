@@ -4,9 +4,125 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../../shared/models/models.dart';
 import '../config/app_config.dart';
+import '../pricing/money_engine.dart';
+
+class InvoiceDisplayModel {
+  final int taxablePaise;
+  final int cgstPaise;
+  final int sgstPaise;
+  final int igstPaise;
+  final int totalTaxPaise;
+  final int roundOffPaise;
+  final int payablePaise;
+  final bool isInterState;
+  final List<List<String>> rows;
+
+  const InvoiceDisplayModel({
+    required this.taxablePaise,
+    required this.cgstPaise,
+    required this.sgstPaise,
+    required this.igstPaise,
+    required this.totalTaxPaise,
+    required this.roundOffPaise,
+    required this.payablePaise,
+    required this.isInterState,
+    required this.rows,
+  });
+}
 
 class TallyInvoicePdf {
   TallyInvoicePdf._();
+
+  /// Computes the authoritative document display model using immutable order/line snapshots
+  /// when present, guaranteeing field-level parity with Tally XML and database totals.
+  static InvoiceDisplayModel computeDisplayModel({
+    required Order order,
+    required Customer customer,
+    required List<OrderLineItem> lineItems,
+    required Map<String, Variant> variantsById,
+    required String sellerGstin,
+    bool roundOffEnabled = true,
+  }) {
+    if (order.taxRegime == 'AMBIGUOUS') {
+      throw StateError('Supply state / tax regime is AMBIGUOUS; resolve before generating invoice PDF.');
+    }
+
+    final orderDiscPct = order.orderDiscountPct ?? 0.0;
+    final sellerState = RegExp(r'^\d{2}').hasMatch(sellerGstin)
+        ? sellerGstin.substring(0, 2)
+        : null;
+    final buyerGstin = customer.gstin ?? '';
+    final buyerState = RegExp(r'^\d{2}').hasMatch(buyerGstin)
+        ? buyerGstin.substring(0, 2)
+        : (customer.stateCode != null && RegExp(r'^\d{2}$').hasMatch(customer.stateCode!)
+            ? customer.stateCode
+            : null);
+    final isInterState = order.taxRegime != null
+        ? order.taxRegime == 'INTERSTATE'
+        : (sellerState != null && buyerState != null && sellerState != buyerState);
+
+    final hasAuthoritativeOrder = order.payablePaise != null &&
+        order.taxablePaise != null &&
+        order.totalTaxPaise != null;
+
+    final quote = MoneyEngine.computeQuote(
+      orderDiscountPct: orderDiscPct,
+      isInterState: isInterState,
+      roundOffEnabled: hasAuthoritativeOrder
+          ? (order.roundOffPaise ?? 0) != 0 ||
+              ((order.payablePaise! - (order.taxablePaise! + order.totalTaxPaise!)) != 0)
+          : roundOffEnabled,
+      lines: lineItems.map((item) {
+        final variant = variantsById[item.variantId];
+        // Prefer immutable line snapshot GST rate over mutable catalog variant
+        final gstRate = item.lineTaxablePaise != null
+            ? item.gstRatePct
+            : (item.gstRatePct != 18.0 ? item.gstRatePct : (variant?.gstRatePct ?? item.gstRatePct));
+        return MoneyLineInput(
+          variantId: item.variantId,
+          qty: item.qty,
+          mrp: item.mrpSnapshot,
+          stdDiscountPct: item.stdDiscountRateSnapshot,
+          additionalDiscountPct: item.additionalDiscountRate,
+          gstRatePct: gstRate,
+        );
+      }).toList(),
+    );
+
+    final rows = <List<String>>[];
+    for (int i = 0; i < lineItems.length; i++) {
+      final item = lineItems[i];
+      final variant = variantsById[item.variantId];
+      final qLine = quote.lines[i];
+      final lineTaxableP = item.lineTaxablePaise ?? qLine.taxablePaise;
+      final gstRate = item.lineTaxablePaise != null ? item.gstRatePct : qLine.gstRatePct;
+      final unit = item.unitSnapshot ?? variant?.tallyUnit ?? 'Nos';
+      final effectiveRate = item.qty > 0 ? (lineTaxableP / 100.0) / item.qty : 0.0;
+
+      rows.add([
+        '${i + 1}',
+        '${item.brandName ?? ''} ${item.variantName ?? ''}'.trim(),
+        item.hsnCode ?? variant?.hsnCode ?? '',
+        '${item.qty} $unit',
+        item.mrpSnapshot.toStringAsFixed(2),
+        effectiveRate.toStringAsFixed(2),
+        '${gstRate.toStringAsFixed(0)}%',
+        (lineTaxableP / 100.0).toStringAsFixed(2),
+      ]);
+    }
+
+    return InvoiceDisplayModel(
+      taxablePaise: order.taxablePaise ?? quote.taxablePaise,
+      cgstPaise: isInterState ? 0 : (order.cgstPaise ?? quote.cgstPaise),
+      sgstPaise: isInterState ? 0 : (order.sgstPaise ?? quote.sgstPaise),
+      igstPaise: isInterState ? (order.igstPaise ?? quote.igstPaise) : 0,
+      totalTaxPaise: order.totalTaxPaise ?? quote.totalTaxPaise,
+      roundOffPaise: order.roundOffPaise ?? quote.roundOffPaise,
+      payablePaise: order.payablePaise ?? quote.payablePaise,
+      isInterState: isInterState,
+      rows: rows,
+    );
+  }
 
   static Future<Uint8List> build({
     required String invoiceNumber,
@@ -19,7 +135,6 @@ class TallyInvoicePdf {
   }) async {
     final doc = pw.Document();
     final dateStr = DateFormat('dd MMM yyyy').format(invoiceDate ?? order.invoicedAt ?? DateTime.now());
-    final orderDiscPct = order.orderDiscountPct ?? 0.0;
 
     final companyName = (settings?.companyName.isNotEmpty ?? false)
         ? settings!.companyName
@@ -30,53 +145,26 @@ class TallyInvoicePdf {
     final sellerAddress = (settings?.sellerAddress.isNotEmpty ?? false)
         ? settings!.sellerAddress
         : AppConfig.sellerAddress;
+    final buyerGstin = customer.gstin ?? '';
     final roundOffEnabled = settings?.roundOffEnabled ?? true;
     final footerTerms = settings?.invoiceTerms ?? '';
-    final sellerState = RegExp(r'^\d{2}').hasMatch(sellerGstin)
-        ? sellerGstin.substring(0, 2)
-        : null;
-    final buyerGstin = customer.gstin ?? '';
-    final buyerState = RegExp(r'^\d{2}').hasMatch(buyerGstin)
-        ? buyerGstin.substring(0, 2)
-        : null;
-    final isInterState =
-        sellerState != null && buyerState != null && sellerState != buyerState;
 
-    double taxableTotal = 0;
-    double totalTax = 0;
-    final rows = <List<String>>[];
-
-    for (int i = 0; i < lineItems.length; i++) {
-      final item = lineItems[i];
-      final variant = variantsById[item.variantId];
-      final gstRate = variant?.gstRatePct ?? 18.0;
-      final unit = variant?.tallyUnit ?? 'Nos';
-      final effectiveRate = item.computedUnitPrice * (1 - orderDiscPct / 100);
-      final lineAmount = double.parse((effectiveRate * item.qty).toStringAsFixed(2));
-      taxableTotal += lineAmount;
-      totalTax += lineAmount * (gstRate / 100);
-
-      rows.add([
-        '${i + 1}',
-        '${item.brandName ?? ''} ${item.variantName ?? ''}'.trim(),
-        item.hsnCode ?? variant?.hsnCode ?? '',
-        '${item.qty} $unit',
-        item.mrpSnapshot.toStringAsFixed(2),
-        effectiveRate.toStringAsFixed(2),
-        '${gstRate.toStringAsFixed(0)}%',
-        lineAmount.toStringAsFixed(2),
-      ]);
-    }
-
-    taxableTotal = double.parse(taxableTotal.toStringAsFixed(2));
-    totalTax = double.parse(totalTax.toStringAsFixed(2));
-    final rawGrand = taxableTotal + totalTax;
-    final grandTotal = roundOffEnabled
-        ? rawGrand.roundToDouble()
-        : double.parse(rawGrand.toStringAsFixed(2));
-    final roundOff = double.parse((grandTotal - rawGrand).toStringAsFixed(2));
-    final cgst = isInterState ? 0.0 : double.parse((totalTax / 2).toStringAsFixed(2));
-    final sgst = isInterState ? 0.0 : double.parse((totalTax - cgst).toStringAsFixed(2));
+    final model = computeDisplayModel(
+      order: order,
+      customer: customer,
+      lineItems: lineItems,
+      variantsById: variantsById,
+      sellerGstin: sellerGstin,
+      roundOffEnabled: roundOffEnabled,
+    );
+    final isInterState = model.isInterState;
+    final rows = model.rows;
+    final taxableTotal = model.taxablePaise / 100.0;
+    final totalTax = model.totalTaxPaise / 100.0;
+    final grandTotal = model.payablePaise / 100.0;
+    final roundOff = model.roundOffPaise / 100.0;
+    final cgst = model.cgstPaise / 100.0;
+    final sgst = model.sgstPaise / 100.0;
 
     doc.addPage(
       pw.MultiPage(

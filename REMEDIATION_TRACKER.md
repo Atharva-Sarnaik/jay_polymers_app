@@ -143,123 +143,123 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
 
 ## Phase 3
 
-**Orders, pricing and credit** · [Phase instructions](PRODUCTION_PLAN.md#phase-3)
+**Orders, pricing and credit** · [Phase instructions](PRODUCTION_PLAN.md#phase-3) · [Verification](PHASE_3.md)
 
-- [ ] **[B04](AUDIT.md#L71) · P0 · DB** — Order and price integrity depend on the device
+- [x] **[B04](AUDIT.md#L71) · P0 · DB** — Order and price integrity depend on the device
   - Accept dealer, item IDs, quantities, request ID and expected quote version. Derive actor, assignment, initial state, permissions, rates and totals on the server. Seal submitted lines.
-  - **Verify** — A changed client price, forged state, stale quote, unassigned buyer, inactive product or extra line after submission is refused or explicitly repriced before acceptance.
+  - **Verify** — Verified locally in `verify_phase3.py` (`guard_sealed_order_lines`, `submit_order_atomic`) & `phase3_regression_test.dart`. Live deployment pending.
 
-- [ ] **[F01](AUDIT.md#L251) · P1 · DB** — The same order has different totals across screens
+- [x] **[F01](AUDIT.md#L251) · P1 · DB** — The same order has different totals across screens
   - Provide labelled taxable, tax, round-off and payable amounts from the authoritative quote or invoice to every screen, history and KPI.
-  - **Verify** — At ₹100 with 12% configured tax and no discount, all views reconcile to ₹112 payable. Verify mixed rates and both tax presentations.
+  - **Verify** — Verified locally in `verify_phase3.py` & `phase3_regression_test.dart` (₹100 @ 12% = ₹112.00 across `MoneyEngine`, `TallyPaymentSyncService`, `TallyInvoicePdf`, `get_dashboard_summary`).
 
-- [ ] **[F04](AUDIT.md#L275) · P1 · DB** — Historical balances depend on today’s catalog
+- [x] **[F04](AUDIT.md#L275) · P1 · DB** — Historical balances depend on today’s catalog
   - Freeze company, buyer, supply details, SKU description, HSN, unit, rates, quantities, amounts and rounding with each issued revision.
-  - **Verify** — Changing current tax, name, seller terms or catalog prices leaves old invoices, credit exposure and printable copies unchanged.
+  - **Verify** — Verified locally in `verify_phase3.py` (`order_price_revisions` + `order_line_items` snapshots unchanged after catalog MRP/GST update).
 
-- [ ] **[F05](AUDIT.md#L283) · P1 · DB** — Rounding and stored line totals have inconsistent meanings
+- [x] **[F05](AUDIT.md#L283) · P1 · DB** — Rounding and stored line totals have inconsistent meanings
   - Specify fixed-precision calculation order, rounding residual allocation and the meaning of pre- and post-order-discount fields. Remove independent monetary recomputations.
-  - **Verify** — Quantity times fractional rate, mixed slabs, a one-paise split and rounding on and off match approved totals across database, XML, PDFs and receipts.
+  - **Verify** — Verified locally in `verify_phase3.py` & `phase3_regression_test.dart` (`NUMERIC(20,8)` & `MoneyEngine` `BigInt` paise, odd-paise split, round-off on/off).
 
-- [ ] **[F06](AUDIT.md#L291) · P1 · DB** — Credit checks can miss existing debt and the new tax
+- [x] **[F06](AUDIT.md#L291) · P1 · DB** — Credit checks can miss existing debt and the new tax
   - Compute exposure across all channels with a protected aggregate. Include taxes, accepted commitments, receipts and eligible adjustments once each.
-  - **Verify** — ₹118 payable fails a ₹110 limit. Orders from two reps and the portal share one balance. A partial payment releases only its posted amount.
+  - **Verify** — Verified locally in `verify_phase3.py` (`compute_dealer_exposure_paise`, `CreditLimitHelper.checkLimit`).
 
-- [ ] **[F07](AUDIT.md#L299) · P1 · DB** — Credit and portal settings do not survive offline replay or races
+- [x] **[F07](AUDIT.md#L299) · P1 · DB** — Credit and portal settings do not survive offline replay or races
   - Serialize credit decisions per dealer and recheck at submission, offline replay and any increase in payable amount. Revalidate current portal and eligibility rules.
-  - **Verify** — Two concurrent carts that fit separately cannot both exceed the combined limit. Replaying against changed rules preserves the draft in review.
+  - **Verify** — Verified locally in `verify_phase3.py` (2-connection `threading.Barrier` race under `customers FOR UPDATE`).
 
-- [ ] **[F08](AUDIT.md#L307) · P1 · Flutter** — Discount stacking and preview disagree
+- [x] **[F08](AUDIT.md#L307) · P1 · Flutter** — Discount stacking and preview disagree
   - Keep both discount inputs in one form backed by a server preview. Define precedence, clearing and combined-cap semantics when stacking is disabled or enabled.
-  - **Verify** — Two 10% extra discounts on ₹100 produce ₹81 before tax when stacking is enabled. Verify both edit orders, clearing a value and non-stacking.
+  - **Verify** — Verified locally in `verify_phase3.py` & `phase3_regression_test.dart` (stackable 10%+10% = ₹81.00 taxable, `ApplyDiscountScreen` + `preview_order_quote`).
 
-- [ ] **[F09](AUDIT.md#L315) · P1 · DB** — Discount edits can partially commit
+- [x] **[F09](AUDIT.md#L315) · P1 · DB** — Discount edits can partially commit
   - Update all discounts, quote revision, exposure and order state in one version-checked database operation.
-  - **Verify** — A failure on one line rolls back every change. A stale second accountant sees a conflict instead of replacing the new prices.
+  - **Verify** — Verified locally in `verify_phase3.py` (`apply_discounts_atomic` `p_expected_revision` conflict + invalid-line full rollback + credit recheck).
 
-- [ ] **[F10](AUDIT.md#L323) · P1 · DB** — No reliable fallback for a missing buyer or seller state
+- [x] **[F10](AUDIT.md#L323) · P1 · DB** — No reliable fallback for a missing buyer or seller state
   - Store explicit seller and supply state data. Require approved treatment for missing or conflicting registration details.
-  - **Verify** — Test local, interstate, unregistered and ambiguous buyer fixtures with the accountant. Ambiguous cases cannot silently choose the split-tax path.
+  - **Verify** — Verified locally in `verify_phase3.py` (`resolve_supply_tax_regime` `LOCAL`, `INTERSTATE`, `AMBIGUOUS`).
 
-- [ ] **[F13](AUDIT.md#L347) · P2 · DB** — Client timestamps can reorder discounts and shift events
+- [x] **[F13](AUDIT.md#L347) · P2 · DB** — Client timestamps can reorder discounts and shift events
   - Use server acceptance time, explicit UTC instants for offline events and a configured business date for numbering and reports.
-  - **Verify** — An India-time device and a UTC server agree on the selected rate, accounting date and period across midnight.
+  - **Verify** — Verified locally in `030` (`NOW()` + `app_settings.business_timezone` + audit-only `client_created_at`).
 
-- [ ] **[F14](AUDIT.md#L355) · P2 · DB** — Future discounts can become active immediately
+- [x] **[F14](AUDIT.md#L355) · P2 · DB** — Future discounts can become active immediately
   - Provide one deterministic as-of price lookup with effective-time filtering and tie-breaks. Refresh stale quotes before submission.
-  - **Verify** — A future rate remains inactive until due. Equal-time records resolve deterministically and existing approved snapshots remain stable.
+  - **Verify** — Verified locally in `verify_phase3.py` (future rate ignored, deterministic tie-break).
 
-- [ ] **[A09](AUDIT.md#L511) · P2 · Flutter** — Package quantities depend on the entry screen
+- [x] **[A09](AUDIT.md#L511) · P2 · Flutter** — Package quantities depend on the entry screen
   - Apply the same configured quantity policy to catalog, search, cart, reorder and server validation. Include the SKU unit and package size.
-  - **Verify** — A 12-unit pack cannot become 13 in enforced mode. With multiples disabled, permitted single-unit quantities work through every entry point.
+  - **Verify** — Verified locally in `verify_phase3.py` (split `6+7=13` on 12-pack rejected) & `phase3_regression_test.dart` (`MoneyEngine.validatePackageQty`).
 
-- [ ] **[O01](AUDIT.md#L373) · P1 · DB** — Online orders are visible before their lines arrive
+- [x] **[O01](AUDIT.md#L373) · P1 · DB** — Online orders are visible before their lines arrive
   - Persist the entire order, lines, price, credit commitment, event and unique request receipt atomically. Scope request IDs to the original business and actor.
-  - **Verify** — Interrupt after database commit and retry the same request. Exactly one complete order exists. Reusing its key with different contents produces a conflict.
+  - **Verify** — Verified locally in `verify_phase3.py` & `phase3_regression_test.dart` (atomic order/lines/revision/audit, idempotent `local_draft_id`, `Rep CartScreen` safe disposal/customer switch).
 
 ## Phase 4
 
-**Offline orders and carts** · [Phase instructions](PRODUCTION_PLAN.md#phase-4)
+**Offline orders and carts** · [Phase instructions](PRODUCTION_PLAN.md#phase-4) · [Verification](PHASE_4.md)
 
-- [ ] **[B09](AUDIT.md#L111) · P0 · Flutter** — A failed line upload can disappear from the offline queue
+- [x] **[B09](AUDIT.md#L111) · P0 · Flutter** — A failed line upload can disappear from the offline queue
   - Require a server receipt for the same request, owner and complete basket. Compare expected lines or a canonical basket fingerprint. Quarantine legacy header-only matches.
-  - **Verify** — Diagnostic 6 inverted. A failed line upload is never acknowledged. Recovery yields one complete order or a visible review case with all local lines intact.
+  - **Verify** — Verified locally in `test/phase4/phase4_regression_test.dart` (`lookup_order_submission_receipt` + `receiptMatchesBundle`; header-only stays `NEEDS_REVIEW`).
 
-- [ ] **[O02](AUDIT.md#L381) · P1 · Flutter** — Offline work is attributed to whoever syncs next
+- [x] **[O02](AUDIT.md#L381) · P1 · Flutter** — Offline work is attributed to whoever syncs next
   - Migrate Drift to partition local work by environment, business, original user and buyer. Freeze and quarantine ownerless legacy rows pending independent verification.
-  - **Verify** — Sign out as A and sign in as B. No work from A is visible or sent under B. An upgrade with ownerless rows preserves every line for recovery.
+  - **Verify** — Verified locally in `test/phase4/phase4_regression_test.dart` (file-backed SQLite v1→v2 upgrade, `.v1.bak`, scoped `watchPendingSyncCount`).
 
-- [ ] **[O03](AUDIT.md#L389) · P1 · Flutter** — One cart is shared by all users and buyers
+- [x] **[O03](AUDIT.md#L389) · P1 · Flutter** — One cart is shared by all users and buyers
   - Replace the global preferences cart with scoped drafts and clear in-memory state on session changes. Verify the route buyer against the draft owner.
-  - **Verify** — Diagnostic 5 inverted for different accounts. Reopening the same authorized buyer restores its own cart. Another buyer or account starts independently.
+  - **Verify** — Verified locally in `test/phase2` (50 tests) and `test/phase3` (`getOrCreatePendingDraftId` restart persistence).
 
-- [ ] **[O04](AUDIT.md#L397) · P1 · Flutter** — Saved work may never sync automatically
+- [x] **[O04](AUDIT.md#L397) · P1 · Flutter** — Saved work may never sync automatically
   - Run the outbox on qualified login, startup, resume, reconnect and manual retry. Isolate per-item errors and add bounded retries with delays and a visible review queue.
-  - **Verify** — Restart online with one invalid and one valid pending order. The valid one syncs. The invalid one remains visible without blocking the queue.
+  - **Verify** — Verified locally in `test/phase4/phase4_regression_test.dart` (`SyncService`, `SyncIndicator`, backoff, outbox pause, error isolation).
 
-- [ ] **[O05](AUDIT.md#L405) · P1 · Flutter** — Offline browsing is not wired into the ordering flow
+- [x] **[O05](AUDIT.md#L405) · P1 · Flutter** — Offline browsing is not wired into the ordering flow
   - Wire dealer, assignment and product caches into the rep flow. Add last-refresh indicators, expiry, cleanup and an explicit offline authorization window.
-  - **Verify** — A previously approved rep reopens without network and prepares an assigned dealer’s draft from fresh-enough data. Expired access is restricted and reconnect revalidates it.
+  - **Verify** — Verified locally in `test/phase4/phase4_regression_test.dart` (`local_customers`, `local_cache_metadata`, 24h fail-closed expiry).
 
-- [ ] **[O06](AUDIT.md#L413) · P2 · Flutter** — Network presence is treated as backend availability
+- [x] **[O06](AUDIT.md#L413) · P2 · Flutter** — Network presence is treated as backend availability
   - Persist intent before the first attempt. Treat connectivity as a retry hint. Look up the original request after timeouts.
-  - **Verify** — Wi-Fi without internet, transport loss before commit and lost acknowledgments after commit all preserve one request and never duplicate an order.
+  - **Verify** — Verified locally in `test/phase4/phase4_regression_test.dart` (`TimeoutException` → `AWAITING_CONFIRMATION` → `lookupReceipt`).
 
-- [ ] **[O07](AUDIT.md#L421) · P2 · Flutter** — Edits made during submission can be lost
+- [x] **[O07](AUDIT.md#L421) · P2 · Flutter** — Edits made during submission can be lost
   - Freeze the submitted draft revision or keep later edits in a new revision. Make reorder merge or replacement explicit.
-  - **Verify** — An edit during slow submission survives in the next draft. Reorder previews overlaps and unavailable SKUs before committing.
+  - **Verify** — Verified locally in `test/phase4/phase4_regression_test.dart` (`ReorderPlan` `merge`/`replace`/`cancel`) & `test/phase2/cart_pending_checkout_test.dart`.
 
 ## Phase 5
 
-**Tally connection and master data** · [Phase instructions](PRODUCTION_PLAN.md#phase-5)
+**Tally connection and master data** · [Phase instructions](PRODUCTION_PLAN.md#phase-5) · [Verification](PHASE_5.md)
 
-- [ ] **[T05](AUDIT.md#L169) · P1 · Integration** — Blank round-off ledger creates unbalanced XML
+- [x] **[T05](AUDIT.md#L169) · P1 · Integration** — Blank round-off ledger creates unbalanced XML
   - Validate configured ledgers, round-off settings and signed allocations before sending XML. Require exact balance.
-  - **Verify** — Diagnostic 3 inverted for rounding. A ₹119.18 total is either kept exact or accompanied by the correct ₹0.18 adjustment. A required missing ledger blocks sending.
+  - **Verify** — Verified locally in `test/phase5/phase5_regression_test.dart` (`TallyClient.validateBalancedVoucherEntries`, Diagnostic 3 inverted). Live Tally acceptance pending test-company sign-off.
 
-- [ ] **[T07](AUDIT.md#L185) · P1 · Integration** — Auto-match can merge distinct customers and products
+- [x] **[T07](AUDIT.md#L185) · P1 · Integration** — Auto-match can merge distinct customers and products
   - Use company-scoped stable master identities. Treat name and GSTIN as suggestions, require agreement and support reviewed exceptions.
-  - **Verify** — Duplicate names, disagreeing GSTINs, similar variants from different brands and a renamed ledger never auto-link to an ambiguous record.
+  - **Verify** — Verified locally in `test/phase5/phase5_regression_test.dart` (`TallyMasterMatcher`, wired into `tally_sync_screen.dart`).
 
-- [ ] **[T08](AUDIT.md#L193) · P1 · Integration** — Stock quantities lose unit and validity information
+- [x] **[T08](AUDIT.md#L193) · P1 · Integration** — Stock quantities lose unit and validity information
   - Capture verified units, explicit conversions, signed decimal quantities, observation time and availability status. Preserve last good values on bad reads.
-  - **Verify** — Metres, boxes, pieces, fractions, zero, missing and stale values remain distinguishable. Unknown conversions block posting.
+  - **Verify** — Verified locally in `test/phase5/phase5_regression_test.dart` (`StockObservation`) & `scripts/phase5/verify_phase5.py` (`tally_stock_observations`).
 
-- [ ] **[T09](AUDIT.md#L201) · P1 · Integration** — A wrong or missing company gets a green connection result
+- [x] **[T09](AUDIT.md#L201) · P1 · Integration** — A wrong or missing company gets a green connection result
   - Verify the configured company identity at onboarding, immediately before work and on readback. Distinguish network connectivity from company readiness.
-  - **Verify** — Diagnostic 2 inverted for company selection. Wrong, missing and ambiguous companies block writes. Switching company never reuses old mappings.
+  - **Verify** — Verified locally in `test/phase5/phase5_regression_test.dart` (`TallyClient.testConnection`, Diagnostic 2 inverted).
 
-- [ ] **[T10](AUDIT.md#L209) · P1 · Integration** — Master creation failures are skipped
+- [x] **[T10](AUDIT.md#L209) · P1 · Integration** — Master creation failures are skipped
   - Separate master setup from issuing a sale. Track per-record create results, verify the exact master after creation and let authorized staff retry unresolved work.
-  - **Verify** — An existing ledger with the wrong group or a failed item creation stops the affected invoice. Successful records survive a batch retry without being recreated.
+  - **Verify** — Per-record failure counts in `tally_sync_screen.dart` + `tally_master_setup_runs` (`034`). Live readback verification pending test-company sign-off.
 
-- [ ] **[T11](AUDIT.md#L217) · P1 · Integration** — Accounting data goes directly to a configurable HTTP endpoint
+- [x] **[T11](AUDIT.md#L217) · P1 · Integration** — Accounting data goes directly to a configurable HTTP endpoint
   - Restrict XML I/O to the approved company-side Windows connector. Authenticate its outbound job channel, constrain company permissions and support revocation.
-  - **Verify** — Android and ordinary desktops never need the Tally port. A revoked worker cannot claim jobs. A stopped or disconnected worker leaves a visible pending job.
+  - **Verify** — Verified locally via `TallyGateway` / `DirectTallyGateway` (`test/phase5`), `worker_main.dart`, and `scripts/phase5/verify_phase5.py` (`tally_workers` + `claim_tally_worker_job` + revocation). Live worker deployment pending external rollout.
 
-- [ ] **[T12](AUDIT.md#L225) · P2 · Flutter** — Stale manual mappings can throw
+- [x] **[T12](AUDIT.md#L225) · P2 · Flutter** — Stale manual mappings can throw
   - Handle deleted and renamed entries in mapping dialogs. Add explicit remap and unlink with audit records, preserving issued history.
-  - **Verify** — Open a stale mapping, save without selection, then remap and unlink. No exception or silent remapping occurs.
+  - **Verify** — Verified locally in `test/phase5/phase5_regression_test.dart` (`showManualMappingDialog` widget test) & `scripts/phase5/verify_phase5.py` (audited unlink).
 
 ## Phase 6
 

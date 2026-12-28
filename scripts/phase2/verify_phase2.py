@@ -491,7 +491,10 @@ def main():
                 commit=True,
             )
             assert sql(f"SELECT is_unlimited_credit::TEXT FROM customers WHERE id = '{zero_cust_id}';") == 'false'
-            sql("UPDATE app_settings SET enforce_credit_limit = TRUE;")
+            sql(f"""
+              UPDATE app_settings SET enforce_credit_limit = TRUE, seller_state_code = '27', seller_gstin = '27ABCDE1234F1Z5';
+              UPDATE customers SET state_code = '27', gst_registration_type = 'REGISTERED' WHERE id = '{zero_cust_id}';
+            """)
             zero_order_err = as_user_err(
                 '10000000-0000-0000-0000-000000000001', 'admin',
                 f"SELECT submit_order_atomic('{zero_cust_id}', '[{{\"variant_id\":\"40000000-0000-0000-0000-000000000003\",\"qty\":1}}]'::jsonb, 'draft-zero-1');"

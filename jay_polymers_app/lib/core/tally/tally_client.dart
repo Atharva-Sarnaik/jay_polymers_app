@@ -3,15 +3,18 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:xml/xml.dart';
 import '../config/app_config.dart';
+import '../pricing/money_engine.dart';
 import '../../shared/models/models.dart';
 
 class TallyConnectionResult {
   final bool connected;
+  final bool reachable;
   final String? activeCompany;
   final String message;
 
   const TallyConnectionResult({
     required this.connected,
+    this.reachable = false,
     this.activeCompany,
     required this.message,
   });
@@ -100,14 +103,48 @@ class TallyPendingBill {
 
 class TallyStockBalance {
   final String name;
+  final String? guid;
   final double closingQty;
   final String? unit;
+  final String? baseUnits;
+  final String rawBalance;
 
   const TallyStockBalance({
     required this.name,
+    this.guid,
     required this.closingQty,
     this.unit,
+    this.baseUnits,
+    this.rawBalance = '',
   });
+}
+
+class TallyStockBatchQuarantine {
+  final String name;
+  final String? guid;
+  final String? baseUnits;
+  final String rawBalance;
+  final String reason;
+
+  const TallyStockBatchQuarantine({
+    required this.name,
+    this.guid,
+    this.baseUnits,
+    required this.rawBalance,
+    required this.reason,
+  });
+}
+
+class TallyStockBatchResult {
+  final List<TallyStockBalance> validItems;
+  final List<TallyStockBatchQuarantine> quarantinedItems;
+
+  const TallyStockBatchResult({
+    required this.validItems,
+    required this.quarantinedItems,
+  });
+
+  int get totalCount => validItems.length + quarantinedItems.length;
 }
 
 class TallyClient {
@@ -116,23 +153,77 @@ class TallyClient {
   static const Duration _timeout = Duration(seconds: 25);
   static final Map<String, Future<TallyVoucherResult>> _inFlightPosts = {};
 
-  /// Parses Tally stock balance strings like "120.00 Nos" or "-5.00 Pcs" into a double.
-  /// Throws [TallyValidationException] if empty or non-numeric.
-  static double parseStockClosingQty(String raw) {
+  static String normalizeStockUnit(String? u) {
+    final s = (u ?? '').trim().toLowerCase();
+    if (s == 'pcs' || s == 'pc' || s == 'nos' || s == 'no' || s == 'num') return 'nos';
+    if (s == 'mtr' || s == 'mtrs' || s == 'm' || s == 'meter' || s == 'meters') return 'mtr';
+    if (s == 'box' || s == 'boxes' || s == 'bx') return 'box';
+    if (s == 'kg' || s == 'kgs' || s == 'kilogram' || s == 'kilograms') return 'kg';
+    return s;
+  }
+
+  /// Strict full-string parser for Tally closing stock balances (e.g. "37.25 Nos", "-5.00 Pcs").
+  /// Rejects multiple decimal points ("12.3.4 Nos"), invalid comma grouping ("1,2,3 Nos"),
+  /// compound balances ("3 Box 2 Nos"), non-finite numbers, and unit mismatches against [baseUnits]
+  /// (e.g. "3 Box" when BASEUNITS is "Nos"). Never coerces invalid inputs to zero (`F07`–`F09`, `T08`).
+  static ({double qty, String? unit}) parseStockClosingBalance(
+    String raw, {
+    String? baseUnits,
+  }) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
       throw const TallyValidationException('Missing stock closing balance.');
     }
-    final match = RegExp(r'^-?[\d,]+(?:\.\d+)?').firstMatch(trimmed);
-    if (match == null) {
-      throw TallyValidationException('Invalid stock closing balance: "$trimmed"');
+
+    // Split strictly into single numeric token and optional unit token (reject compound balances)
+    final parts = trimmed.split(RegExp(r'\s+'));
+    if (parts.length > 2) {
+      throw TallyValidationException(
+        'Unsupported or compound stock closing balance: "$trimmed"',
+      );
     }
-    final parsed = double.tryParse(match.group(0)!.replaceAll(',', ''));
+
+    final numToken = parts[0];
+    final balUnit = parts.length == 2 ? parts[1].trim() : null;
+
+    // Reject multiple decimal points or stray characters
+    final plainNum = RegExp(r'^-?\d+(?:\.\d+)?$');
+    final westernGrouped = RegExp(r'^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$');
+    final indianGrouped = RegExp(r'^-?\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d+)?$');
+    if (!plainNum.hasMatch(numToken) &&
+        !westernGrouped.hasMatch(numToken) &&
+        !indianGrouped.hasMatch(numToken)) {
+      throw TallyValidationException('Invalid stock closing quantity format: "$trimmed"');
+    }
+
+    final parsed = double.tryParse(numToken.replaceAll(',', ''));
     if (parsed == null || !parsed.isFinite) {
       throw TallyValidationException('Invalid numeric stock balance: "$trimmed"');
     }
-    return parsed;
+
+    // Reject unitless stock quantities: neither CLOSINGBALANCE nor BASEUNITS supplied a unit (N07)
+    final normBase = normalizeStockUnit(baseUnits);
+    final normBal = normalizeStockUnit(balUnit);
+    if (normBase.isEmpty && normBal.isEmpty) {
+      throw TallyValidationException(
+        'Missing stock unit for closing balance "$trimmed" (BASEUNITS is also missing).',
+      );
+    }
+
+    // Reject unit mismatch between CLOSINGBALANCE unit and BASEUNITS without explicit conversion
+    if (normBase.isNotEmpty && normBal.isNotEmpty && normBase != normBal) {
+      throw TallyValidationException(
+        'Stock balance unit "$balUnit" conflicts with BASEUNITS "$baseUnits" (explicit conversion required).',
+      );
+    }
+
+    return (qty: parsed, unit: balUnit?.isNotEmpty == true ? balUnit : baseUnits?.trim());
   }
+
+  /// Parses Tally stock balance strings like "120.00 Nos" or "-5.00 Pcs" into a double.
+  /// Throws [TallyValidationException] if empty, malformed, grouped improperly, or unit-conflicting.
+  static double parseStockClosingQty(String raw, {String? baseUnits}) =>
+      parseStockClosingBalance(raw, baseUnits: baseUnits).qty;
 
   static double _parseStrictMoney(String raw) {
     final trimmed = raw.trim();
@@ -375,21 +466,47 @@ class TallyClient {
       if (companies.isEmpty) {
         return const TallyConnectionResult(
           connected: false,
-          message: 'Connected to Tally, but no company is currently open.',
+          reachable: true,
+          message: 'Reachable, but no Tally company is currently open.',
         );
       }
 
-      final matched = expectedCompany.trim().isEmpty ||
-          companies.any(
-            (c) => c.toLowerCase() == expectedCompany.trim().toLowerCase(),
-          );
+      final wanted = expectedCompany.trim();
+      if (wanted.isEmpty) {
+        return TallyConnectionResult(
+          connected: false,
+          reachable: true,
+          activeCompany: companies.first,
+          message: 'Expected company name is required; open companies: ${companies.join(", ")}.',
+        );
+      }
+
+      final matches = companies
+          .where((c) => c.toLowerCase() == wanted.toLowerCase())
+          .toList();
+
+      if (matches.isEmpty) {
+        return TallyConnectionResult(
+          connected: false,
+          reachable: true,
+          activeCompany: companies.first,
+          message: 'Wrong Tally company open (${companies.join(", ")}); expected "$wanted".',
+        );
+      }
+
+      if (matches.length > 1) {
+        return TallyConnectionResult(
+          connected: false,
+          reachable: true,
+          message: 'Ambiguous Tally company identity: ${matches.length} open companies match "$wanted".',
+        );
+      }
 
       return TallyConnectionResult(
-        connected: matched,
-        activeCompany: companies.first,
-        message: matched
-            ? 'Connected! Company "${companies.first}" is open and matched.'
-            : 'Wrong Tally company open (${companies.join(", ")}); expected "${expectedCompany.trim()}".',
+        connected: true,
+        reachable: true,
+        activeCompany: matches.single,
+        message: 'Connected! Company "${matches.single}" is open and verified.',
       );
     } on TimeoutException {
       return const TallyConnectionResult(
@@ -827,6 +944,52 @@ class TallyClient {
     return created;
   }
 
+  /// Validates exact integer-paise balance and required ledger names before sending XML (`T05`).
+  /// Returns an error string when unbalanced or missing a required ledger, or null when valid.
+  static String? validateBalancedVoucherEntries({
+    required TallyConfig config,
+    required bool isInterState,
+    required int partyPaise,
+    required int taxablePaise,
+    required int cgstPaise,
+    required int sgstPaise,
+    required int igstPaise,
+    required int roundOffPaise,
+  }) {
+    if (partyPaise <= 0) {
+      return 'Invalid party payable total ($partyPaise paise).';
+    }
+    if (config.salesLedgerName.trim().isEmpty) {
+      return 'Sales ledger name is required before posting to Tally.';
+    }
+    if (isInterState) {
+      if (igstPaise > 0 && config.igstLedgerName.trim().isEmpty) {
+        return 'IGST amount is non-zero but IGST ledger name is blank.';
+      }
+      if (cgstPaise != 0 || sgstPaise != 0) {
+        return 'Interstate voucher cannot include CGST/SGST entries.';
+      }
+    } else {
+      if (cgstPaise > 0 && config.cgstLedgerName.trim().isEmpty) {
+        return 'CGST amount is non-zero but CGST ledger name is blank.';
+      }
+      if (sgstPaise > 0 && config.sgstLedgerName.trim().isEmpty) {
+        return 'SGST amount is non-zero but SGST ledger name is blank.';
+      }
+      if (igstPaise != 0) {
+        return 'Intrastate voucher cannot include IGST entries.';
+      }
+    }
+    if (roundOffPaise != 0 && config.roundOffLedgerName.trim().isEmpty) {
+      return 'Round-off amount ($roundOffPaise paise) is non-zero but Round Off ledger is not configured.';
+    }
+    final netPaise = -partyPaise + taxablePaise + cgstPaise + sgstPaise + igstPaise + roundOffPaise;
+    if (netPaise != 0) {
+      return 'Unbalanced Tally voucher: signed entries sum to $netPaise paise (must be 0).';
+    }
+    return null;
+  }
+
   /// Posts a Sales Voucher to Tally and returns Tally's official VoucherNumber & GUID.
   /// Idempotent by `ORD-<shortId>` reference and guarded against concurrent sends.
   static Future<TallyVoucherResult> postSalesVoucher({
@@ -890,33 +1053,69 @@ class TallyClient {
       final refNo = 'ORD-${order.id.substring(0, 8).toUpperCase()}';
       final orderDiscPct = order.orderDiscountPct ?? 0.0;
 
-      // Determine CGST+SGST vs IGST
+      if (order.taxRegime == 'AMBIGUOUS') {
+        return const TallyVoucherResult(
+          success: false,
+          error: 'Supply state / tax regime is AMBIGUOUS. Resolve buyer/seller GST state before posting to Tally.',
+        );
+      }
+
+      // Determine CGST+SGST vs IGST (prefer immutable order.taxRegime when present)
       final sellerState = RegExp(r'^\d{2}').hasMatch(sellerGstin)
           ? sellerGstin.substring(0, 2)
           : null;
       final buyerGstin = customer.gstin ?? '';
       final buyerState = RegExp(r'^\d{2}').hasMatch(buyerGstin)
           ? buyerGstin.substring(0, 2)
-          : null;
-      final isInterState =
-          sellerState != null && buyerState != null && sellerState != buyerState;
+          : (customer.stateCode != null && RegExp(r'^\d{2}$').hasMatch(customer.stateCode!)
+              ? customer.stateCode
+              : null);
+      final isInterState = order.taxRegime != null
+          ? order.taxRegime == 'INTERSTATE'
+          : (sellerState != null && buyerState != null && sellerState != buyerState);
 
-      double taxableTotal = 0;
-      double totalTax = 0;
+      final hasAuthoritativeOrder = order.payablePaise != null &&
+          order.taxablePaise != null &&
+          order.totalTaxPaise != null;
+
+      final quote = MoneyEngine.computeQuote(
+        orderDiscountPct: orderDiscPct,
+        isInterState: isInterState,
+        roundOffEnabled: hasAuthoritativeOrder
+            ? (order.roundOffPaise ?? 0) != 0 ||
+                ((order.payablePaise! - (order.taxablePaise! + order.totalTaxPaise!)) != 0)
+            : config.roundOffLedgerName.trim().isNotEmpty,
+        lines: lineItems.map((item) {
+          final variant = variantsById[item.variantId];
+          // Prefer immutable line snapshot GST rate; never override saved rate with mutable catalog
+          final gstRate = item.lineTaxablePaise != null
+              ? item.gstRatePct
+              : (item.gstRatePct != 18.0 ? item.gstRatePct : (variant?.gstRatePct ?? item.gstRatePct));
+          return MoneyLineInput(
+            variantId: item.variantId,
+            qty: item.qty,
+            mrp: item.mrpSnapshot,
+            stdDiscountPct: item.stdDiscountRateSnapshot,
+            additionalDiscountPct: item.additionalDiscountRate,
+            gstRatePct: gstRate,
+          );
+        }).toList(),
+      );
+
       final inventoryXml = StringBuffer();
+      int sumLineTaxablePaise = 0;
 
-      for (final item in lineItems) {
+      for (int i = 0; i < lineItems.length; i++) {
+        final item = lineItems[i];
         final variant = variantsById[item.variantId];
         final stockItemName =
             escapeXml(variant?.tallyStockItemName ?? item.variantName ?? 'Item');
-        final unit = escapeXml(variant?.tallyUnit ?? 'Nos');
-        final gstRate = variant?.gstRatePct ?? 18.0;
+        final unit = escapeXml(item.unitSnapshot ?? variant?.tallyUnit ?? 'Nos');
 
-        // Effective unit rate after std, additional, and order-level discounts
-        final effectiveRate = item.computedUnitPrice * (1 - orderDiscPct / 100);
-        final lineAmount = double.parse((effectiveRate * item.qty).toStringAsFixed(2));
-        taxableTotal += lineAmount;
-        totalTax += lineAmount * (gstRate / 100);
+        final lineTaxableP = item.lineTaxablePaise ?? quote.lines[i].taxablePaise;
+        sumLineTaxablePaise += lineTaxableP;
+        final lineAmount = lineTaxableP / 100.0;
+        final effectiveRate = item.qty > 0 ? (lineAmount / item.qty) : 0.0;
 
         inventoryXml.writeln('''
             <ALLINVENTORYENTRIES.LIST>
@@ -934,46 +1133,79 @@ class TallyClient {
             </ALLINVENTORYENTRIES.LIST>''');
       }
 
-      taxableTotal = double.parse(taxableTotal.toStringAsFixed(2));
-      totalTax = double.parse(totalTax.toStringAsFixed(2));
+      final int taxablePaise = order.taxablePaise ?? sumLineTaxablePaise;
+      final int cgstPaise = isInterState ? 0 : (order.cgstPaise ?? quote.cgstPaise);
+      final int sgstPaise = isInterState ? 0 : (order.sgstPaise ?? quote.sgstPaise);
+      final int igstPaise = isInterState ? (order.igstPaise ?? quote.igstPaise) : 0;
+      final int roundOffPaise = order.roundOffPaise ?? quote.roundOffPaise;
+      final int partyPaise = order.payablePaise ?? quote.payablePaise;
+
+      if (taxablePaise != sumLineTaxablePaise) {
+        return TallyVoucherResult(
+          success: false,
+          error: 'Order line taxable sum ($sumLineTaxablePaise p) disagrees with header ($taxablePaise p).',
+        );
+      }
+      if (taxablePaise + cgstPaise + sgstPaise + igstPaise + roundOffPaise != partyPaise) {
+        return TallyVoucherResult(
+          success: false,
+          error: 'Unbalanced order snapshot: components do not equal payable ($partyPaise p).',
+        );
+      }
+
+      final balanceErr = validateBalancedVoucherEntries(
+        config: config,
+        isInterState: isInterState,
+        partyPaise: partyPaise,
+        taxablePaise: taxablePaise,
+        cgstPaise: cgstPaise,
+        sgstPaise: sgstPaise,
+        igstPaise: igstPaise,
+        roundOffPaise: roundOffPaise,
+      );
+      if (balanceErr != null) {
+        return TallyVoucherResult(success: false, error: balanceErr);
+      }
 
       final taxLedgerXml = StringBuffer();
-      double exactTaxSum = 0;
       if (isInterState) {
-        exactTaxSum = totalTax;
-        final igstLedger = escapeXml(config.igstLedgerName);
-        taxLedgerXml.writeln('''
+        if (igstPaise > 0) {
+          final igstLedger = escapeXml(config.igstLedgerName);
+          taxLedgerXml.writeln('''
             <LEDGERENTRIES.LIST>
               <LEDGERNAME>$igstLedger</LEDGERNAME>
               <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-              <AMOUNT>${totalTax.toStringAsFixed(2)}</AMOUNT>
+              <AMOUNT>${(igstPaise / 100.0).toStringAsFixed(2)}</AMOUNT>
             </LEDGERENTRIES.LIST>''');
+        }
       } else {
-        final cgst = double.parse((totalTax / 2).toStringAsFixed(2));
-        final sgst = double.parse((totalTax - cgst).toStringAsFixed(2));
-        exactTaxSum = cgst + sgst;
-        final cgstLedger = escapeXml(config.cgstLedgerName);
-        final sgstLedger = escapeXml(config.sgstLedgerName);
-        taxLedgerXml.writeln('''
+        if (cgstPaise > 0 || sgstPaise > 0) {
+          final cgstLedger = escapeXml(config.cgstLedgerName);
+          final sgstLedger = escapeXml(config.sgstLedgerName);
+          taxLedgerXml.writeln('''
             <LEDGERENTRIES.LIST>
               <LEDGERNAME>$cgstLedger</LEDGERNAME>
               <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-              <AMOUNT>${cgst.toStringAsFixed(2)}</AMOUNT>
+              <AMOUNT>${(cgstPaise / 100.0).toStringAsFixed(2)}</AMOUNT>
             </LEDGERENTRIES.LIST>
             <LEDGERENTRIES.LIST>
               <LEDGERNAME>$sgstLedger</LEDGERNAME>
               <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-              <AMOUNT>${sgst.toStringAsFixed(2)}</AMOUNT>
+              <AMOUNT>${(sgstPaise / 100.0).toStringAsFixed(2)}</AMOUNT>
             </LEDGERENTRIES.LIST>''');
+        }
       }
 
-      final rawGrand = double.parse((taxableTotal + exactTaxSum).toStringAsFixed(2));
       final hasRoundOffLedger = config.roundOffLedgerName.trim().isNotEmpty;
-      final partyTotal = hasRoundOffLedger ? rawGrand.roundToDouble() : rawGrand;
-      final roundOff = double.parse((partyTotal - rawGrand).toStringAsFixed(2));
-
-      if (roundOff != 0 && hasRoundOffLedger) {
+      if (roundOffPaise != 0) {
+        if (!hasRoundOffLedger) {
+          return const TallyVoucherResult(
+            success: false,
+            error: 'Round-off amount is non-zero but Round Off ledger is not configured.',
+          );
+        }
         final roLedger = escapeXml(config.roundOffLedgerName.trim());
+        final roundOff = roundOffPaise / 100.0;
         taxLedgerXml.writeln('''
             <LEDGERENTRIES.LIST>
               <LEDGERNAME>$roLedger</LEDGERNAME>
@@ -981,6 +1213,7 @@ class TallyClient {
               <AMOUNT>${roundOff.toStringAsFixed(2)}</AMOUNT>
             </LEDGERENTRIES.LIST>''');
       }
+      final partyTotal = partyPaise / 100.0;
 
       // 1. Duplicate-voucher guard: check if this order reference already exists in Tally
       final existingVch = await findVoucherByReference(
@@ -1017,8 +1250,26 @@ class TallyClient {
         );
       }
 
-      // 2. Ensure Sales, CGST, SGST, IGST, Round Off ledgers exist in Tally
-      await ensureSystemLedgers(config);
+      // 2. Verify required system ledgers are configured — do NOT implicitly create masters during invoicing (T10)
+      if (config.salesLedgerName.trim().isEmpty) {
+        return const TallyVoucherResult(
+          success: false,
+          error: 'Sales ledger name is not configured. Complete Tally Master Setup before issuing invoices.',
+        );
+      }
+      if (isInterState && igstPaise > 0 && config.igstLedgerName.trim().isEmpty) {
+        return const TallyVoucherResult(
+          success: false,
+          error: 'IGST ledger name is not configured. Complete Tally Master Setup before issuing invoices.',
+        );
+      }
+      if (!isInterState && (cgstPaise > 0 || sgstPaise > 0) &&
+          (config.cgstLedgerName.trim().isEmpty || config.sgstLedgerName.trim().isEmpty)) {
+        return const TallyVoucherResult(
+          success: false,
+          error: 'CGST/SGST ledger names are not configured. Complete Tally Master Setup before issuing invoices.',
+        );
+      }
 
       final xmlPayload = '''<ENVELOPE>
   <HEADER>
@@ -1206,8 +1457,11 @@ $inventoryXml
     return bills;
   }
 
-  /// Exports closing stock quantities for all Stock Items from Tally.
-  static Future<List<TallyStockBalance>> fetchStockSummary(
+  /// Exports closing stock quantities for all Stock Items from Tally with per-item
+  /// validation so one malformed or unitless item is quarantined instead of aborting
+  /// valid records in the same batch (`N07`, `N08`, `T08`).
+  /// Envelope/company errors still fail the entire batch.
+  static Future<TallyStockBatchResult> fetchStockSummaryBatch(
     String host,
     String companyName,
   ) async {
@@ -1229,7 +1483,7 @@ $inventoryXml
         <TDLMESSAGE>
           <COLLECTION NAME="StockSummaryCollection" ISMODIFY="No">
             <TYPE>StockItem</TYPE>
-            <FETCH>NAME, BASEUNITS, CLOSINGBALANCE</FETCH>
+            <FETCH>NAME, GUID, BASEUNITS, CLOSINGBALANCE</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
       </TDL>
@@ -1239,18 +1493,52 @@ $inventoryXml
 
     final doc = await _postXml(host, xmlPayload);
     _validateResponseEnvelope(doc, expectedCompany: companyName);
-    return doc.findAllElements('STOCKITEM').map((el) {
+    final validItems = <TallyStockBalance>[];
+    final quarantinedItems = <TallyStockBatchQuarantine>[];
+
+    for (final el in doc.findAllElements('STOCKITEM')) {
       final name = el.getAttribute('NAME')?.trim() ??
           el.findElements('NAME').firstOrNull?.innerText.trim() ??
           '';
-      final unit = el.findElements('BASEUNITS').firstOrNull?.innerText.trim();
+      if (name.isEmpty) continue;
+      final guid = el.findElements('GUID').firstOrNull?.innerText.trim();
+      final baseUnits = el.findElements('BASEUNITS').firstOrNull?.innerText.trim();
       final rawBal =
           el.findElements('CLOSINGBALANCE').firstOrNull?.innerText.trim() ?? '';
-      return TallyStockBalance(
-        name: name,
-        closingQty: parseStockClosingQty(rawBal),
-        unit: unit,
-      );
-    }).where((s) => s.name.isNotEmpty).toList();
+      try {
+        final parsed = parseStockClosingBalance(rawBal, baseUnits: baseUnits);
+        validItems.add(TallyStockBalance(
+          name: name,
+          guid: guid?.isNotEmpty == true ? guid : null,
+          closingQty: parsed.qty,
+          unit: parsed.unit,
+          baseUnits: baseUnits?.isNotEmpty == true ? baseUnits : null,
+          rawBalance: rawBal,
+        ));
+      } on TallyValidationException catch (e) {
+        quarantinedItems.add(TallyStockBatchQuarantine(
+          name: name,
+          guid: guid?.isNotEmpty == true ? guid : null,
+          baseUnits: baseUnits?.isNotEmpty == true ? baseUnits : null,
+          rawBalance: rawBal,
+          reason: e.message,
+        ));
+      }
+    }
+
+    return TallyStockBatchResult(
+      validItems: validItems,
+      quarantinedItems: quarantinedItems,
+    );
+  }
+
+  /// Exports validated closing stock quantities from Tally (quarantined rows excluded).
+  /// Call [fetchStockSummaryBatch] when reporting per-item quarantine reasons.
+  static Future<List<TallyStockBalance>> fetchStockSummary(
+    String host,
+    String companyName,
+  ) async {
+    final batch = await fetchStockSummaryBatch(host, companyName);
+    return batch.validItems;
   }
 }

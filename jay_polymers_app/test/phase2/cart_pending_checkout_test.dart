@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,8 +11,10 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import 'package:jay_polymers_app/core/auth/auth_provider.dart';
 import 'package:jay_polymers_app/core/config/app_settings_provider.dart';
+import 'package:jay_polymers_app/core/db/local_database.dart';
 import 'package:jay_polymers_app/core/providers/connectivity_provider.dart';
 import 'package:jay_polymers_app/core/config/app_config.dart';
+import 'package:jay_polymers_app/core/supabase/order_submission_service.dart';
 import 'package:jay_polymers_app/features/customer/providers/customer_provider.dart';
 import 'package:jay_polymers_app/features/customer/screens/customer_cart_screen.dart';
 import 'package:jay_polymers_app/features/rep/providers/cart_provider.dart';
@@ -48,6 +52,15 @@ class _PauseDelete extends InMemorySharedPreferencesStore {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory tempDir;
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('jay_p2_pending_');
+    LocalDatabase.instance.db = AppDatabase(NativeDatabase(File('${tempDir.path}/db.sqlite')));
+  });
+  tearDown(() async {
+    await LocalDatabase.instance.closeAndReset();
+    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+  });
   test('Adding an unrelated SKU during local checkout cleanup survives', () async {
     final key = 'flutter.${AppConfig.target.cartKey}_cust-user-1_dealer-A';
     final store = _PauseDelete(key, jsonEncode([
@@ -100,7 +113,10 @@ void main() {
           'std_pkg_qty': 1, 'box_pkg_qty': 1, 'qty': qty,
         }]);
         SharedPreferences.setMockInitialValues({key: seed(2), keyB: seed(7)});
-        final done = Completer<void>();
+        final onlineDone = Completer<OrderSubmissionResult>();
+        final offlineDone = Completer<void>();
+        final started = Completer<void>();
+        String? capturedDraftId;
         final calls = <int>[];
         final visible = StateProvider<bool>((ref) => true);
         await tester.pumpWidget(ProviderScope(
@@ -114,15 +130,18 @@ void main() {
             customerOnlineSubmitProvider.overrideWithValue(
                 ({required customerId, required localDraftId, required items}) {
               expect(online, isTrue);
+              capturedDraftId = localDraftId;
               calls.add(items.single.qty);
-              return done.future;
+              if (!started.isCompleted) started.complete();
+              return onlineDone.future;
             }),
             customerOfflineSaveProvider.overrideWithValue(
                 ({required localId, required customerId, required customerName,
                   required items, required ownerUserId}) {
               expect(online, isFalse);
               calls.add(items.single.qty);
-              return done.future;
+              if (!started.isCompleted) started.complete();
+              return offlineDone.future;
             }),
           ],
           child: Consumer(builder: (_, ref, _) => MaterialApp(
@@ -134,6 +153,7 @@ void main() {
         await tester.ensureVisible(submit);
         await tester.tap(submit);
         await tester.pump();
+        await tester.runAsync(() => started.future.timeout(const Duration(seconds: 5)));
         expect(calls, [2]);
         final c = ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
         final sub = c.listen(cartProvider, (_, _) {});
@@ -155,7 +175,19 @@ void main() {
         int saved(String k) => prefs.getString(k) == null
             ? 0 : jsonDecode(prefs.getString(k)!).single['qty'] as int;
         expect(saved(key), 6);
-        done.complete();
+        if (online) {
+          onlineDone.complete(OrderSubmissionResult.fromRpc({
+            'order_id': 'rem-p2-1',
+            'customer_id': 'dealer-A',
+            'submitted_by_user_id': 'cust-user-1',
+            'local_draft_id': capturedDraftId,
+            'deduplicated': false,
+            'items': [{'variant_id': 'pipe', 'qty': 2}],
+            'line_count': 1,
+          }));
+        } else {
+          offlineDone.complete();
+        }
         await tester.pumpAndSettle();
         await prefs.reload();
         expect(calls, [2]);

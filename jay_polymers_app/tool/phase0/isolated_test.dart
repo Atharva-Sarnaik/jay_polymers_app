@@ -109,7 +109,12 @@ void main() {
         }),
       );
       expect(result.success, isTrue, reason: result.error);
-      expect(requests, hasLength(4));
+      // T10: Voucher posting must NOT call ensureSystemLedgers (AllLedgerNames) or create masters implicitly.
+      expect(requests, hasLength(3));
+      expect(
+        requests.any((doc) => doc.findAllElements('ID').any((e) => e.innerText == 'AllLedgerNames')),
+        isFalse,
+      );
       for (final request in requests) {
         expect(
           request.findAllElements('SVCURRENTCOMPANY').single.innerText,

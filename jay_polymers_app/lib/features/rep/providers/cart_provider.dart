@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/auth/auth_provider.dart';
 import '../../../core/config/app_config.dart';
+import '../../../core/db/local_database.dart';
+import '../../../core/db/offline_repository.dart';
 import '../../../features/customer/providers/customer_provider.dart';
 import '../../../shared/models/models.dart';
 
@@ -28,12 +30,43 @@ class CartCheckoutSnapshot {
   });
 }
 
+/// Immutable checkout operation captured synchronously BEFORE the first `await`
+/// so edits, removals, re-additions, disposals, or scope switches during draft
+/// persistence or network calls can never mutate submitted items or corrupt cleanup.
+class CheckoutOperation {
+  final String localDraftId;
+  final String environment;
+  final String userId;
+  final String? scopeId;
+  final String basketRevision;
+  final String fingerprint;
+  final List<CartItem> items;
+  final CartCheckoutSnapshot snapshot;
+  final String? notes;
+  final DateTime createdAt;
+
+  const CheckoutOperation({
+    required this.localDraftId,
+    required this.environment,
+    required this.userId,
+    required this.scopeId,
+    required this.basketRevision,
+    required this.fingerprint,
+    required this.items,
+    required this.snapshot,
+    this.notes,
+    required this.createdAt,
+  });
+}
+
 class CartNotifier extends Notifier<List<CartItem>> {
   static const _uuid = Uuid();
   String? _activeUserId;
   String? _activeScopeId;
   String _activeRevision = 'legacy';
   bool _freshBasketAfterSubmit = false;
+  String? _pendingDraftId;
+  String? _pendingDraftFp;
   final Set<String> _appliedOpIds = <String>{};
 
   Future<void> _opQueue = Future<void>.value();
@@ -81,8 +114,12 @@ class CartNotifier extends Notifier<List<CartItem>> {
     final userId = auth.user?.id;
     final isCustomer = auth.role == AppRole.customer;
     final memberships = isCustomer ? ref.watch(activeDealerMembershipsProvider).valueOrNull : null;
-    final selectedDealerId = isCustomer ? ref.watch(currentCustomerProvider).valueOrNull?.id : null;
-    final scopeId = isCustomer ? (selectedDealerId ?? 'unselected') : null;
+    final selectedDealerId = isCustomer
+        ? ref.watch(currentCustomerProvider).valueOrNull?.id
+        : ref.watch(activeCustomerProvider)?.id;
+    final scopeId = isCustomer
+        ? (selectedDealerId ?? 'unselected')
+        : (selectedDealerId ?? 'rep_unselected');
     final canAutoMigrate = isCustomer &&
         selectedDealerId != null &&
         memberships != null &&
@@ -92,6 +129,8 @@ class CartNotifier extends Notifier<List<CartItem>> {
     _activeScopeId = scopeId;
     _activeRevision = 'legacy';
     _freshBasketAfterSubmit = false;
+    _pendingDraftId = null;
+    _pendingDraftFp = null;
     if (userId != null) {
       _restoreCart(userId, scopeId, canAutoMigrate);
     }
@@ -110,13 +149,15 @@ class CartNotifier extends Notifier<List<CartItem>> {
         stdPkgQty: m['std_pkg_qty'] as int? ?? 1,
         boxPkgQty: m['box_pkg_qty'] as int? ?? 1,
         hsnCode: m['hsn_code'] as String?,
+        gstRatePct: (m['gst_rate_pct'] as num?)?.toDouble() ?? 18.0,
+        tallyUnit: m['tally_unit'] as String? ?? 'Nos',
         currentDiscountRate: (m['current_discount_rate'] as num?)?.toDouble() ?? 0,
         createdAt: DateTime.tryParse(m['created_at'] as String? ?? '') ?? DateTime.now(),
       );
       return CartItem(
         variant: variant,
         qty: m['qty'] as int,
-        lineId: m['line_id'] as String?,
+        lineId: (m['line_id'] as String?) ?? 'legacy_${variant.id}',
       );
     }).toList();
   }
@@ -131,6 +172,8 @@ class CartNotifier extends Notifier<List<CartItem>> {
                   'std_pkg_qty': i.variant.stdPkgQty,
                   'box_pkg_qty': i.variant.boxPkgQty,
                   'hsn_code': i.variant.hsnCode,
+                  'gst_rate_pct': i.variant.gstRatePct,
+                  'tally_unit': i.variant.tallyUnit,
                   'current_discount_rate': i.variant.currentDiscountRate,
                   'created_at': i.variant.createdAt.toIso8601String(),
                   'qty': i.qty,
@@ -245,6 +288,88 @@ class CartNotifier extends Notifier<List<CartItem>> {
         await prefs.reload();
         final key = _storageKeyFor(expectedUserId, expectedScopeId);
         var raw = prefs.getString(key);
+        final isScoped = expectedScopeId != null &&
+            expectedScopeId != 'unselected' &&
+            expectedScopeId != 'rep_unselected';
+
+        // 1. Authoritative SQLite scoped cart lookup (N05, N06).
+        // When SQLite holds a verified deletion tombstone, never let stale SharedPreferences resurrect it.
+        Map<String, Object?>? dbRow;
+        if (isScoped && LocalDatabase.instance.isInitialized) {
+          dbRow = await OfflineRepository.readScopedCartFromDb(
+            ownerUserId: expectedUserId,
+            scopeId: expectedScopeId,
+          );
+          if (dbRow != null && _activeUserId == expectedUserId && _activeScopeId == expectedScopeId) {
+            final isDeleted = (dbRow['is_deleted'] as int? ?? 0) != 0;
+            final dbRev = (dbRow['revision'] as String?) ?? 'legacy';
+            final dbItemsJson = (dbRow['items_json'] as String?) ?? '[]';
+            final dbDraftId = dbRow['pending_draft_id'] as String?;
+
+            if (isDeleted) {
+              // Deletion tombstone wins over stale SP mirror; finish cleaning SP mirror best-effort.
+              _activeRevision = dbRev;
+              _pendingDraftId = null;
+              _pendingDraftFp = null;
+              if (raw != null && raw.isNotEmpty) {
+                try {
+                  final removed = await prefs.remove(key);
+                  await prefs.setString(_revisionKey(expectedUserId, expectedScopeId), dbRev);
+                  await prefs.remove(_submittedReconcileKey(expectedUserId, expectedScopeId));
+                  await prefs.reload();
+                  if (removed && !prefs.containsKey(key)) {
+                    await OfflineRepository.deleteScopedCartFromDb(
+                      ownerUserId: expectedUserId,
+                      scopeId: expectedScopeId,
+                    );
+                  }
+                } catch (_) {
+                  await prefs.reload();
+                }
+              } else {
+                // SP already clean; remove tombstone row so table stays tidy (reconciliation log remains).
+                try {
+                  await OfflineRepository.deleteScopedCartFromDb(
+                    ownerUserId: expectedUserId,
+                    scopeId: expectedScopeId,
+                  );
+                } catch (_) {}
+              }
+              return;
+            }
+
+            // Active SQLite cart exists. If SP is missing/empty (N05), restore strictly from SQLite!
+            if (raw == null || raw.isEmpty) {
+              final dbItems = _decodeCart(dbItemsJson);
+              if (dbItems.isNotEmpty) {
+                _activeRevision = dbRev;
+                final expectedFp = '${dbRev}_${_basketFingerprint(dbItems)}';
+                if (dbDraftId != null && dbDraftId.isNotEmpty) {
+                  _pendingDraftId = dbDraftId;
+                  _pendingDraftFp = expectedFp;
+                }
+                if (state.isEmpty) {
+                  state = dbItems
+                      .map((i) => CartItem(
+                            variant: i.variant,
+                            qty: i.qty,
+                            lineId: i.lineId ?? 'legacy_${i.variant.id}',
+                          ))
+                      .toList();
+                }
+                // Best-effort refresh of SP compatibility mirror
+                try {
+                  await prefs.setString(key, _encodeCart(dbItems));
+                  await prefs.setString(_revisionKey(expectedUserId, expectedScopeId), dbRev);
+                  await prefs.reload();
+                } catch (_) {
+                  await prefs.reload();
+                }
+                return;
+              }
+            }
+          }
+        }
 
         // Backward-compatible single-dealer legacy cart recovery (idempotent, never overwrites)
         if ((raw == null || raw.isEmpty) &&
@@ -258,6 +383,15 @@ class CartNotifier extends Notifier<List<CartItem>> {
             targetDealerId: expectedScopeId,
           );
           if (migrated != null && _activeUserId == expectedUserId && _activeScopeId == expectedScopeId) {
+            if (LocalDatabase.instance.isInitialized) {
+              await OfflineRepository.saveScopedCartToDb(
+                ownerUserId: expectedUserId,
+                scopeId: expectedScopeId,
+                revision: _activeRevision,
+                itemsJson: _encodeCart(migrated),
+                migratedFromPrefs: true,
+              );
+            }
             if (state.isEmpty) state = migrated;
             return;
           }
@@ -280,12 +414,30 @@ class CartNotifier extends Notifier<List<CartItem>> {
           try {
             final parsedRec = jsonDecode(reconcileRaw);
             if (parsedRec is Map<String, dynamic> && parsedRec.containsKey('revision')) {
+              final recOpId = parsedRec['op_id'] as String?;
               final recRev = parsedRec['revision'] as String?;
               final baseFp = parsedRec['base_fingerprint'] as String?;
               final expectedFp = parsedRec['expected_fingerprint'] as String?;
               final currentFp = _basketFingerprint(restored);
 
-              if (baseFp != null && expectedFp != null) {
+              final alreadyInDb = isScoped &&
+                  recOpId != null &&
+                  recOpId.isNotEmpty &&
+                  LocalDatabase.instance.isInitialized &&
+                  await OfflineRepository.hasCartReconciliation(
+                    ownerUserId: expectedUserId,
+                    scopeId: expectedScopeId,
+                    opId: recOpId,
+                  );
+
+              if (alreadyInDb) {
+                try {
+                  await prefs.remove(reconcileKey);
+                  await prefs.reload();
+                } catch (_) {
+                  await prefs.reload();
+                }
+              } else if (baseFp != null && expectedFp != null) {
                 if (currentFp == baseFp && recRev == currentRev) {
                   // Pre-checkout basket is still on disk: apply expected_items idempotently
                   final rawExpected = parsedRec['expected_items'];
@@ -293,6 +445,24 @@ class CartNotifier extends Notifier<List<CartItem>> {
                     restored = _decodeCart(jsonEncode(rawExpected));
                   } else {
                     restored = const <CartItem>[];
+                  }
+                  if (isScoped && LocalDatabase.instance.isInitialized) {
+                    if (restored.isEmpty) {
+                      await OfflineRepository.markScopedCartDeletedInDb(
+                        ownerUserId: expectedUserId,
+                        scopeId: expectedScopeId,
+                        revision: currentRev,
+                        opId: recOpId,
+                      );
+                    } else {
+                      await OfflineRepository.saveScopedCartToDb(
+                        ownerUserId: expectedUserId,
+                        scopeId: expectedScopeId,
+                        revision: currentRev,
+                        itemsJson: _encodeCart(restored),
+                        lastOpId: recOpId,
+                      );
+                    }
                   }
                   bool cleaned = false;
                   try {
@@ -311,6 +481,12 @@ class CartNotifier extends Notifier<List<CartItem>> {
                     await prefs.reload();
                   }
                   if (cleaned) {
+                    if (restored.isEmpty && isScoped && LocalDatabase.instance.isInitialized) {
+                      await OfflineRepository.deleteScopedCartFromDb(
+                        ownerUserId: expectedUserId,
+                        scopeId: expectedScopeId,
+                      );
+                    }
                     try {
                       await prefs.remove(reconcileKey);
                       await prefs.reload();
@@ -319,8 +495,6 @@ class CartNotifier extends Notifier<List<CartItem>> {
                     }
                   }
                 } else if (currentFp == expectedFp || recRev != currentRev) {
-                  // Already applied (e.g. previous marker removal failed) or superseded by a fresh edit:
-                  // do NOT subtract again; best-effort remove stale marker.
                   try {
                     await prefs.remove(reconcileKey);
                     await prefs.reload();
@@ -328,8 +502,6 @@ class CartNotifier extends Notifier<List<CartItem>> {
                     await prefs.reload();
                   }
                 } else {
-                  // Basket was replaced by a newer user edit even if revision write failed:
-                  // do NOT subtract from the fresh basket; best-effort remove stale marker.
                   try {
                     await prefs.remove(reconcileKey);
                     await prefs.reload();
@@ -371,7 +543,46 @@ class CartNotifier extends Notifier<List<CartItem>> {
                 } catch (_) {}
               }
             }
+          } catch (e) {
+            ref.read(lastCartRecoveryErrorProvider.notifier).state =
+                'Cart reconciliation error: $e';
+          }
+        }
+
+        // Restore pending draft request identity bound to environment, actor, scope, revision & contents
+        final draftKey = _pendingDraftKey(expectedUserId, expectedScopeId);
+        final draftRaw = prefs.getString(draftKey);
+        if (draftRaw != null && draftRaw.isNotEmpty) {
+          try {
+            final dm = jsonDecode(draftRaw) as Map<String, dynamic>;
+            final expectedFp = '${currentRev}_${_basketFingerprint(restored)}';
+            final envOk = dm['env'] == null || dm['env'] == AppConfig.target.environment;
+            final userOk = dm['user_id'] == null || dm['user_id'] == expectedUserId;
+            if (envOk && userOk && dm['fp'] == expectedFp && (dm['draft_id'] as String?)?.isNotEmpty == true) {
+              _pendingDraftId = dm['draft_id'] as String;
+              _pendingDraftFp = expectedFp;
+            }
           } catch (_) {}
+        }
+
+        // Migrate SharedPreferences-only scoped cart into SQLite on restore so SQLite stays authoritative
+        if (isScoped &&
+            restored.isNotEmpty &&
+            dbRow == null &&
+            LocalDatabase.instance.isInitialized) {
+          try {
+            await OfflineRepository.saveScopedCartToDb(
+              ownerUserId: expectedUserId,
+              scopeId: expectedScopeId,
+              revision: currentRev,
+              itemsJson: _encodeCart(restored),
+              pendingDraftId: _pendingDraftId,
+              migratedFromPrefs: true,
+            );
+          } catch (e) {
+            ref.read(lastCartRecoveryErrorProvider.notifier).state =
+                'Could not mirror restored cart into SQLite: $e';
+          }
         }
 
         if (state.isEmpty && restored.isNotEmpty) {
@@ -409,6 +620,183 @@ class CartNotifier extends Notifier<List<CartItem>> {
       ref.read(lastCartRecoveryErrorProvider.notifier).state = e.toString();
       return false;
     }
+  }
+
+  String _pendingDraftKey(String userId, String? scopeId) =>
+      '${AppConfig.target.cartKey}_draft_${userId}_${scopeId ?? 'rep'}';
+
+  /// Returns a synchronous, durable-per-basket [localDraftId] so repeated submit taps
+  /// or retries after timeout reuse the same server request identity instead of allocating
+  /// a fresh UUID per tap, without introducing an extra await before checkout calls.
+  String getOrCreatePendingDraftId() {
+    final userId = _activeUserId;
+    final scopeId = _activeScopeId;
+    if (userId == null) return _uuid.v4();
+    final fp = '${_activeRevision}_${_basketFingerprint(state)}';
+    if (_pendingDraftId != null && _pendingDraftFp == fp) {
+      return _pendingDraftId!;
+    }
+    final draftId = _uuid.v4();
+    _pendingDraftId = draftId;
+    _pendingDraftFp = fp;
+    final payload = jsonEncode({
+      'env': AppConfig.target.environment,
+      'user_id': userId,
+      'scope_id': scopeId ?? 'rep',
+      'revision': _activeRevision,
+      'fp': fp,
+      'draft_id': draftId,
+    });
+    _enqueue(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final ok = await prefs.setString(_pendingDraftKey(userId, scopeId), payload);
+        await prefs.reload();
+        final readBack = prefs.getString(_pendingDraftKey(userId, scopeId));
+        if (!ok || readBack == null || readBack.isEmpty) {
+          ref.read(lastCartRecoveryErrorProvider.notifier).state =
+              'Could not durably persist order request identity.';
+        }
+      } catch (e) {
+        ref.read(lastCartRecoveryErrorProvider.notifier).state =
+            'Could not durably persist order request identity: $e';
+      }
+    });
+    return draftId;
+  }
+
+  /// Synchronously captures an immutable [CheckoutOperation] before ANY async boundary
+  /// (draft persistence, credit check, network call, or offline save).
+  CheckoutOperation beginCheckoutOperation({String? notes}) {
+    final userId = _activeUserId;
+    if (userId == null) {
+      throw StateError('Cannot create checkout operation without an authenticated user.');
+    }
+    final scopeId = _activeScopeId;
+    final basketRevision = _activeRevision;
+    final frozenItems = List<CartItem>.unmodifiable(
+      state.map((i) => CartItem(
+            variant: i.variant,
+            qty: i.qty,
+            lineId: i.lineId ?? 'legacy_${i.variant.id}',
+          )),
+    );
+    final fp = '${basketRevision}_${_basketFingerprint(frozenItems)}';
+    final draftId = (_pendingDraftId != null && _pendingDraftFp == fp)
+        ? _pendingDraftId!
+        : _uuid.v4();
+    final qtyMap = <String, int>{};
+    final lineIdMap = <String, String>{};
+    for (final item in frozenItems) {
+      qtyMap[item.variant.id] = item.qty;
+      lineIdMap[item.variant.id] = item.lineId ?? 'legacy_${item.variant.id}';
+    }
+    final snapshot = CartCheckoutSnapshot(
+      operationId: draftId,
+      userId: userId,
+      scopeId: scopeId,
+      basketId: basketRevision,
+      submittedQtyByVariantId: Map<String, int>.unmodifiable(qtyMap),
+      submittedLineIdsByVariantId: Map<String, String>.unmodifiable(lineIdMap),
+    );
+    return CheckoutOperation(
+      localDraftId: draftId,
+      environment: AppConfig.target.environment,
+      userId: userId,
+      scopeId: scopeId,
+      basketRevision: basketRevision,
+      fingerprint: fp,
+      items: frozenItems,
+      snapshot: snapshot,
+      notes: notes,
+      createdAt: DateTime.now().toUtc(),
+    );
+  }
+
+  /// Durable async version that verifies the frozen request ID is written and read back
+  /// before allowing network submission. Throws if storage fails.
+  /// When [operation] is supplied, persists that immutable pre-captured operation and
+  /// never re-reads mutable active cart state after an await.
+  Future<String> ensurePendingDraftId({CheckoutOperation? operation}) async {
+    final userId = operation?.userId ?? _activeUserId;
+    final scopeId = operation != null ? operation.scopeId : _activeScopeId;
+    if (userId == null) {
+      throw StateError('Cannot create request identity without an authenticated user.');
+    }
+    final revision = operation?.basketRevision ?? _activeRevision;
+    final fp = operation?.fingerprint ?? '${revision}_${_basketFingerprint(state)}';
+    final draftId = operation?.localDraftId ??
+        ((_pendingDraftId != null && _pendingDraftFp == fp) ? _pendingDraftId! : _uuid.v4());
+    final env = operation?.environment ?? AppConfig.target.environment;
+
+    if (operation == null && _pendingDraftId != null && _pendingDraftFp == fp) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final existing = prefs.getString(_pendingDraftKey(userId, scopeId));
+      if (existing != null && existing.isNotEmpty) {
+        try {
+          final dm = jsonDecode(existing) as Map<String, dynamic>;
+          if (dm['draft_id'] == _pendingDraftId && dm['fp'] == fp) {
+            return _pendingDraftId!;
+          }
+        } catch (_) {}
+      }
+    }
+    final payload = jsonEncode({
+      'env': env,
+      'user_id': userId,
+      'scope_id': scopeId ?? 'rep',
+      'revision': revision,
+      'fp': fp,
+      'draft_id': draftId,
+    });
+    return _enqueue(() async {
+      final prefs = await SharedPreferences.getInstance();
+      final key = _pendingDraftKey(userId, scopeId);
+      final ok = await prefs.setString(key, payload);
+      if (!ok) {
+        await prefs.reload();
+        throw StateError('Failed to persist pending request ID before submission.');
+      }
+      await prefs.reload();
+      final readBack = prefs.getString(key);
+      if (readBack == null || readBack.isEmpty) {
+        throw StateError('Pending request ID failed durable readback verification.');
+      }
+      // Mirror draft identity onto authoritative SQLite scoped cart row when initialized
+      if (scopeId != null &&
+          scopeId != 'unselected' &&
+          scopeId != 'rep_unselected' &&
+          LocalDatabase.instance.isInitialized) {
+        try {
+          final existingDb = await OfflineRepository.readScopedCartFromDb(
+            ownerUserId: userId,
+            scopeId: scopeId,
+          );
+          if (existingDb != null && (existingDb['is_deleted'] as int? ?? 0) == 0) {
+            await OfflineRepository.saveScopedCartToDb(
+              ownerUserId: userId,
+              scopeId: scopeId,
+              revision: (existingDb['revision'] as String?) ?? revision,
+              itemsJson: (existingDb['items_json'] as String?) ?? '[]',
+              pendingDraftId: draftId,
+            );
+          }
+        } catch (e) {
+          ref.read(lastCartRecoveryErrorProvider.notifier).state =
+              'Could not mirror pending request identity into SQLite: $e';
+        }
+      }
+      // Only update in-memory cache if active basket still matches the persisted operation
+      if (_activeUserId == userId &&
+          _activeScopeId == scopeId &&
+          _activeRevision == revision &&
+          '${_activeRevision}_${_basketFingerprint(state)}' == fp) {
+        _pendingDraftId = draftId;
+        _pendingDraftFp = fp;
+      }
+      return draftId;
+    });
   }
 
   /// Captures an immutable checkout context (user, dealer scope, basket generation,
@@ -514,6 +902,8 @@ class CartNotifier extends Notifier<List<CartItem>> {
       final nextRevision = _uuid.v4();
       _activeRevision = nextRevision;
       _freshBasketAfterSubmit = true;
+      _pendingDraftId = null;
+      _pendingDraftFp = null;
 
       return _persistCleanupSnapshot(
         expectedUserId: expectedUserId,
@@ -557,6 +947,8 @@ class CartNotifier extends Notifier<List<CartItem>> {
         if (opKey != null) _appliedOpIds.add(opKey);
         await _writeCleanupOutcome(
           prefs: prefs,
+          expectedUserId: expectedUserId,
+          expectedScopeId: expectedScopeId,
           targetKey: targetKey,
           revKey: revKey,
           reconcileKey: reconcileKey,
@@ -593,6 +985,8 @@ class CartNotifier extends Notifier<List<CartItem>> {
         await prefs.reload();
         await _writeCleanupOutcome(
           prefs: prefs,
+          expectedUserId: expectedUserId,
+          expectedScopeId: expectedScopeId,
           targetKey: targetKey,
           revKey: revKey,
           reconcileKey: reconcileKey,
@@ -612,6 +1006,8 @@ class CartNotifier extends Notifier<List<CartItem>> {
 
   Future<void> _writeCleanupOutcome({
     required SharedPreferences prefs,
+    required String expectedUserId,
+    String? expectedScopeId,
     required String targetKey,
     required String revKey,
     required String reconcileKey,
@@ -624,7 +1020,48 @@ class CartNotifier extends Notifier<List<CartItem>> {
   }) async {
     final baseFingerprint = _basketFingerprint(baseItems);
     final expectedFingerprint = _basketFingerprint(remaining);
+    final isScoped = expectedScopeId != null &&
+        expectedScopeId != 'unselected' &&
+        expectedScopeId != 'rep_unselected';
 
+    // 1. Update AUTHORITATIVE SQLite scoped cart FIRST (N06).
+    bool dbCleanupOk = true;
+    if (isScoped && LocalDatabase.instance.isInitialized) {
+      try {
+        if (remaining.isEmpty) {
+          await OfflineRepository.markScopedCartDeletedInDb(
+            ownerUserId: expectedUserId,
+            scopeId: expectedScopeId,
+            revision: nextRevision,
+            opId: operationId,
+          );
+        } else {
+          await OfflineRepository.saveScopedCartToDb(
+            ownerUserId: expectedUserId,
+            scopeId: expectedScopeId,
+            revision: nextRevision,
+            itemsJson: _encodeCart(remaining),
+            pendingDraftId: null,
+            lastOpId: operationId,
+          );
+          if (operationId != null && operationId.isNotEmpty) {
+            await OfflineRepository.recordCartReconciliation(
+              ownerUserId: expectedUserId,
+              scopeId: expectedScopeId,
+              opId: operationId,
+              revision: nextRevision,
+              outcome: 'PARTIAL',
+            );
+          }
+        }
+      } catch (e) {
+        dbCleanupOk = false;
+        ref.read(lastCartRecoveryErrorProvider.notifier).state =
+            'Order submitted, but authoritative SQLite cart cleanup failed: $e';
+      }
+    }
+
+    // 2. Update SharedPreferences compatibility mirror.
     bool durableOk = false;
     try {
       if (remaining.isEmpty) {
@@ -658,7 +1095,22 @@ class CartNotifier extends Notifier<List<CartItem>> {
       await prefs.reload();
     }
 
-    if (!durableOk) {
+    // 3. When BOTH SQLite and SharedPreferences confirmed empty, delete the tombstone row cleanly
+    //    (local_cart_reconciliations retains op_id idempotency marker).
+    //    If SP failed, keep the is_deleted=1 tombstone in SQLite so restart finishes cleanup safely!
+    if (remaining.isEmpty && durableOk && dbCleanupOk && isScoped && LocalDatabase.instance.isInitialized) {
+      try {
+        await OfflineRepository.deleteScopedCartFromDb(
+          ownerUserId: expectedUserId,
+          scopeId: expectedScopeId,
+        );
+      } catch (e) {
+        ref.read(lastCartRecoveryErrorProvider.notifier).state =
+            'Cart cleared, but tombstone finalization failed: $e';
+      }
+    }
+
+    if (!durableOk || !dbCleanupOk) {
       final merged = <String, int>{};
       final existingRec = prefs.getString(reconcileKey);
       if (existingRec != null && existingRec.isNotEmpty) {
@@ -691,11 +1143,18 @@ class CartNotifier extends Notifier<List<CartItem>> {
       } catch (_) {
         await prefs.reload();
       }
-      ref.read(lastCartRecoveryErrorProvider.notifier).state =
-          'Order submitted, but local cart cleanup requires storage reconciliation.';
+      if (!durableOk) {
+        ref.read(lastCartRecoveryErrorProvider.notifier).state =
+            'Order submitted, but local cart cleanup requires storage reconciliation.';
+      }
     } else {
       try {
         await prefs.remove(reconcileKey);
+        final prefix = '${AppConfig.target.cartKey}_submitted_';
+        if (reconcileKey.startsWith(prefix)) {
+          final suffix = reconcileKey.substring(prefix.length);
+          await prefs.remove('${AppConfig.target.cartKey}_draft_$suffix');
+        }
         await prefs.reload();
       } catch (_) {
         await prefs.reload();
@@ -712,20 +1171,45 @@ class CartNotifier extends Notifier<List<CartItem>> {
   ) {
     return _enqueue(() async {
       try {
-        if (userId == null || scopeId == 'unselected') return;
+        if (userId == null || scopeId == null || scopeId == 'unselected' || scopeId == 'rep_unselected') return;
         final prefs = await SharedPreferences.getInstance();
         final key = _storageKeyFor(userId, scopeId);
         final revKey = _revisionKey(userId, scopeId);
         final reconcileKey = _submittedReconcileKey(userId, scopeId);
         if (items.isEmpty) {
+          bool dbOk = true;
+          if (LocalDatabase.instance.isInitialized) {
+            try {
+              await OfflineRepository.markScopedCartDeletedInDb(
+                ownerUserId: userId,
+                scopeId: scopeId,
+                revision: revision,
+              );
+            } catch (e) {
+              dbOk = false;
+              ref.read(lastCartRecoveryErrorProvider.notifier).state =
+                  'Could not clear cart in SQLite storage: $e';
+            }
+          }
+          bool spRemoved = false;
           try {
-            await prefs.remove(key);
+            spRemoved = await prefs.remove(key);
             await prefs.setString(revKey, revision);
             await prefs.reload();
+            if (prefs.containsKey(key)) spRemoved = false;
           } catch (_) {
+            spRemoved = false;
             await prefs.reload();
           }
-          if (isFreshAfterSubmit) {
+          if (dbOk && spRemoved && LocalDatabase.instance.isInitialized) {
+            try {
+              await OfflineRepository.deleteScopedCartFromDb(
+                ownerUserId: userId,
+                scopeId: scopeId,
+              );
+            } catch (_) {}
+          }
+          if (isFreshAfterSubmit && spRemoved) {
             try {
               await prefs.remove(reconcileKey);
               await prefs.reload();
@@ -734,16 +1218,35 @@ class CartNotifier extends Notifier<List<CartItem>> {
             }
           }
         } else {
+          final encoded = _encodeCart(items);
+          bool dbWrote = false;
+          if (LocalDatabase.instance.isInitialized) {
+            try {
+              await OfflineRepository.saveScopedCartToDb(
+                ownerUserId: userId,
+                scopeId: scopeId,
+                revision: revision,
+                itemsJson: encoded,
+                pendingDraftId: _pendingDraftId,
+              );
+              dbWrote = true;
+            } catch (e) {
+              ref.read(lastCartRecoveryErrorProvider.notifier).state =
+                  'Could not save cart changes to SQLite storage: $e';
+            }
+          }
           bool wroteCart = false;
           try {
-            wroteCart = await prefs.setString(key, _encodeCart(items));
+            wroteCart = await prefs.setString(key, encoded);
           } catch (_) {
             wroteCart = false;
           }
           if (!wroteCart) {
             await prefs.reload();
-            ref.read(lastCartRecoveryErrorProvider.notifier).state =
-                'Could not save cart changes to local storage.';
+            if (!dbWrote) {
+              ref.read(lastCartRecoveryErrorProvider.notifier).state =
+                  'Could not save cart changes to local storage.';
+            }
             return;
           }
           // Verify durable write before updating revision or clearing prior reconciliation marker
@@ -751,8 +1254,10 @@ class CartNotifier extends Notifier<List<CartItem>> {
           final checkRaw = prefs.getString(key);
           final verified = checkRaw != null && _sameCartContents(items, _decodeCart(checkRaw));
           if (!verified) {
-            ref.read(lastCartRecoveryErrorProvider.notifier).state =
-                'Saved cart failed durable readback verification.';
+            if (!dbWrote) {
+              ref.read(lastCartRecoveryErrorProvider.notifier).state =
+                  'Saved cart failed durable readback verification.';
+            }
             return;
           }
 
@@ -872,11 +1377,31 @@ class CartNotifier extends Notifier<List<CartItem>> {
     _persistCart(List<CartItem>.from(state), userId, scopeId, rev, isFresh);
   }
 
+  /// Atomically replaces the active dealer's cart (used by ReorderPlan merge/replace decisions).
+  void replaceCartItems(List<CartItem> items) {
+    final userId = _activeUserId;
+    final scopeId = _activeScopeId;
+    state = items
+        .map((i) => CartItem(
+              variant: i.variant,
+              qty: i.qty,
+              lineId: i.lineId ?? _uuid.v4(),
+            ))
+        .toList();
+    _activeRevision = _uuid.v4();
+    _pendingDraftId = null;
+    _pendingDraftFp = null;
+    _freshBasketAfterSubmit = true;
+    _persistCart(List<CartItem>.from(state), userId, scopeId, _activeRevision, true);
+  }
+
   void clear() {
     final userId = _activeUserId;
     final scopeId = _activeScopeId;
     state = [];
     _activeRevision = _uuid.v4();
+    _pendingDraftId = null;
+    _pendingDraftFp = null;
     _freshBasketAfterSubmit = true;
     _persistCart(const <CartItem>[], userId, scopeId, _activeRevision, true);
   }

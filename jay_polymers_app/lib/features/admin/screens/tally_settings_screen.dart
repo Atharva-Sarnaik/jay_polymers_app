@@ -6,6 +6,7 @@ import '../../../core/auth/auth_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/tally/tally_client.dart';
+import '../../../core/tally/tally_gateway.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_buttons.dart';
@@ -83,10 +84,30 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
       _testing = true;
       _testResult = null;
     });
-    final res = await TallyClient.testConnection(
-      _hostCtrl.text.trim(),
-      _companyCtrl.text.trim(),
+    final loadedCfg = ref.read(tallyConfigProvider).valueOrNull;
+    if (loadedCfg == null) {
+      if (mounted) {
+        setState(() {
+          _testing = false;
+          _testResult = const TallyConnectionResult(
+            connected: false,
+            message: 'Tally configuration is unavailable; reload before testing connection.',
+          );
+        });
+      }
+      return;
+    }
+    final effectiveCfg = loadedCfg.copyWith(
+      host: _hostCtrl.text.trim(),
+      companyName: _companyCtrl.text.trim(),
     );
+    final gateway = TallyGateway.forConfig(effectiveCfg);
+    TallyConnectionResult res;
+    try {
+      res = await gateway.testConnection(effectiveCfg.companyName);
+    } catch (e) {
+      res = TallyConnectionResult(connected: false, message: e.toString());
+    }
     if (mounted) {
       setState(() {
         _testing = false;
@@ -98,8 +119,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
   Future<void> _save(TallyConfig cfg) async {
     setState(() => _saving = true);
     try {
-      final updated = TallyConfig(
-        id: cfg.id,
+      final updated = cfg.copyWith(
         host: _hostCtrl.text.trim(),
         companyName: _companyCtrl.text.trim(),
         salesVoucherType: _voucherTypeCtrl.text.trim(),
@@ -298,8 +318,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
                                     icon: Icons.verified_outlined,
                                     onPressed: () async {
                                       try {
-                                        final currentCfg = TallyConfig(
-                                          id: cfg.id,
+                                        final currentCfg = cfg.copyWith(
                                           host: _hostCtrl.text.trim(),
                                           companyName: _companyCtrl.text.trim(),
                                           salesVoucherType: _voucherTypeCtrl.text.trim(),
@@ -310,7 +329,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
                                           roundOffLedgerName: _roundOffCtrl.text.trim(),
                                           isEnabled: _isEnabled,
                                         );
-                                        final created = await TallyClient.ensureSystemLedgers(currentCfg);
+                                        final created = await TallyGateway.forConfig(currentCfg).ensureSystemLedgers(currentCfg);
                                         if (context.mounted) {
                                           ScaffoldMessenger.of(context).showSnackBar(
                                             SnackBar(

@@ -1,6 +1,8 @@
 import '../../shared/models/models.dart';
+import '../pricing/money_engine.dart';
 import '../supabase/supabase_client.dart';
 import 'tally_client.dart';
+import 'tally_gateway.dart';
 
 class TallyPaymentProposal {
   final String orderId;
@@ -45,34 +47,32 @@ class TallyPaymentSyncResult {
 class TallyPaymentSyncService {
   TallyPaymentSyncService._();
 
-  /// Computes the rounded grand total for an order using each line item's
-  /// `variants.gst_rate_pct` (falling back to 18% if missing), matching
-  /// `TallyClient.postSalesVoucher` and `TallyInvoicePdf.build`.
+  /// Computes the rounded grand total for an order using `MoneyEngine`
+  /// (fixed-precision paise arithmetic matching PostgreSQL `compute_order_quote_internal`).
   static double computeOrderGrandTotal({
     required List<dynamic> lineItems,
     required double orderDiscountPct,
+    bool roundOffEnabled = true,
   }) {
-    double taxableTotal = 0;
-    double totalTax = 0;
-
-    for (final item in lineItems) {
-      final mrp = (item['mrp_snapshot'] as num).toDouble();
-      final stdDisc = (item['std_discount_rate_snapshot'] as num?)?.toDouble() ?? 0;
-      final addlDisc = (item['additional_discount_rate'] as num?)?.toDouble() ?? 0;
-      final qty = (item['qty'] as int?) ?? 0;
-      final variantMap = item['variants'] as Map<String, dynamic>?;
-      final gstRate = (variantMap?['gst_rate_pct'] as num?)?.toDouble() ?? 18.0;
-
-      final effectiveRate =
-          mrp * (1 - stdDisc / 100) * (1 - addlDisc / 100) * (1 - orderDiscountPct / 100);
-      final lineAmount = double.parse((effectiveRate * qty).toStringAsFixed(2));
-      taxableTotal += lineAmount;
-      totalTax += lineAmount * (gstRate / 100);
-    }
-
-    taxableTotal = double.parse(taxableTotal.toStringAsFixed(2));
-    totalTax = double.parse(totalTax.toStringAsFixed(2));
-    return (taxableTotal + totalTax).roundToDouble();
+    final quote = MoneyEngine.computeQuote(
+      orderDiscountPct: orderDiscountPct,
+      roundOffEnabled: roundOffEnabled,
+      lines: lineItems.map((item) {
+        final variantMap = item['variants'] as Map<String, dynamic>?;
+        final gstRate = (item['gst_rate_pct_snapshot'] as num?)?.toDouble() ??
+            (variantMap?['gst_rate_pct'] as num?)?.toDouble() ??
+            18.0;
+        return MoneyLineInput(
+          variantId: (item['variant_id'] as String?) ?? '',
+          qty: (item['qty'] as int?) ?? 0,
+          mrp: (item['mrp_snapshot'] as num).toDouble(),
+          stdDiscountPct: (item['std_discount_rate_snapshot'] as num?)?.toDouble() ?? 0,
+          additionalDiscountPct: (item['additional_discount_rate'] as num?)?.toDouble() ?? 0,
+          gstRatePct: gstRate,
+        );
+      }).toList(),
+    );
+    return quote.payableRupees;
   }
 
   /// Phase 1: Strictly PREVIEW-ONLY reconciliation against Tally's `Bills Receivable`.
@@ -86,7 +86,8 @@ class TallyPaymentSyncService {
     }
 
     try {
-      final pendingBills = await TallyClient.fetchPendingBills(cfg.host, cfg.companyName);
+      final gateway = TallyGateway.forConfig(cfg);
+      final pendingBills = await gateway.fetchPendingBills(cfg.companyName);
       final billsByRef = <String, TallyPendingBill>{
         for (final b in pendingBills) b.billRef.toLowerCase(): b,
       };
@@ -95,7 +96,8 @@ class TallyPaymentSyncService {
           .from('orders')
           .select(
             'id, invoice_number, payment_status, paid_amount, order_discount_pct, '
-            'order_line_items(qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate, variants(gst_rate_pct))',
+            'payable_paise, taxable_paise, total_tax_paise, round_off_paise, '
+            'order_line_items(variant_id, qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate, gst_rate_pct_snapshot, variants(gst_rate_pct))',
           )
           .eq('tally_sync_status', 'POSTED')
           .neq('payment_status', 'PAID');
@@ -112,12 +114,15 @@ class TallyPaymentSyncService {
 
         checked++;
 
+        final storedPayable = (row['payable_paise'] as num?)?.toInt();
         final items = (row['order_line_items'] as List? ?? []);
         final orderDisc = (row['order_discount_pct'] as num?)?.toDouble() ?? 0;
-        final grandTotal = computeOrderGrandTotal(
-          lineItems: items,
-          orderDiscountPct: orderDisc,
-        );
+        final grandTotal = storedPayable != null
+            ? storedPayable / 100.0
+            : computeOrderGrandTotal(
+                lineItems: items,
+                orderDiscountPct: orderDisc,
+              );
 
         final pending = billsByRef[invNum.toLowerCase()];
         final currentStatus = row['payment_status'] as String? ?? 'UNPAID';

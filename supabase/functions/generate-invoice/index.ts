@@ -134,9 +134,11 @@ serve(async (req: Request) => {
       .from('orders')
       .select(`
         id, status, tally_sync_status, created_at, order_discount_pct, invoice_number,
-        customers(name, phone, address, gstin),
+        payable_paise, taxable_paise, total_tax_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, tax_regime,
+        customers(name, phone, address, gstin, state_code),
         order_line_items(
           id, qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate,
+          gst_rate_pct_snapshot, hsn_code_snapshot, variant_name_snapshot, brand_name_snapshot, series_name_snapshot,
           variants(name, hsn_code, gst_rate_pct, series(name, brands(name)))
         )
       `)
@@ -217,7 +219,7 @@ serve(async (req: Request) => {
       const mrp = Number(item.mrp_snapshot ?? 0)
       const stdDisc = Number(item.std_discount_rate_snapshot ?? 0)
       const addlDisc = Number(item.additional_discount_rate ?? 0)
-      const gstRate = Number(variant.gst_rate_pct ?? DEFAULT_GST_RATE)
+      const gstRate = Number(item.gst_rate_pct_snapshot ?? variant.gst_rate_pct ?? DEFAULT_GST_RATE)
       const qty = Number(item.qty ?? 0)
       const unitPrice = mrp * (1 - stdDisc / 100) * (1 - addlDisc / 100)
       const lineTotal = unitPrice * qty
@@ -225,33 +227,60 @@ serve(async (req: Request) => {
 
       return {
         id: item.id as string,
-        variantName: variant.name as string,
-        brandName: brand.name,
-        seriesName: series.name as string,
-        hsnCode: (variant.hsn_code as string) ?? '',
+        variantName: (item.variant_name_snapshot as string | null) ?? (variant.name as string),
+        brandName: (item.brand_name_snapshot as string | null) ?? brand.name,
+        seriesName: (item.series_name_snapshot as string | null) ?? (series.name as string),
+        hsnCode: (item.hsn_code_snapshot as string | null) ?? (variant.hsn_code as string) ?? '',
         qty, mrp, gstRate, stdDisc, addlDisc, unitPrice, lineTotal
       }
     })
 
     const customer = order.customers as Record<string, string>
     const orderDiscPct = (order.order_discount_pct as number) ?? 0
-    const afterOrderDisc = subtotal * (1 - orderDiscPct / 100)
+    if (order.tax_regime === 'AMBIGUOUS') {
+      return new Response(
+        JSON.stringify({ error: 'Supply state / tax regime is AMBIGUOUS; resolve before invoicing.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+      )
+    }
 
-    // Determine intra-state (CGST+SGST) vs inter-state (IGST) from GSTIN 2-digit state codes
+    const hasStoredTotals =
+      order.payable_paise !== null && order.payable_paise !== undefined &&
+      order.taxable_paise !== null && order.taxable_paise !== undefined &&
+      order.total_tax_paise !== null && order.total_tax_paise !== undefined
+
+    // Determine intra-state (CGST+SGST) vs inter-state (IGST), preferring immutable order.tax_regime
     const sellerState = /^\d{2}/.test(SELLER_GSTIN) ? SELLER_GSTIN.substring(0, 2) : null
     const buyerGstin = customer.gstin ?? ''
-    const buyerState = /^\d{2}/.test(buyerGstin) ? buyerGstin.substring(0, 2) : null
-    const isInterState = Boolean(sellerState && buyerState && sellerState !== buyerState)
+    const buyerState = /^\d{2}/.test(buyerGstin)
+      ? buyerGstin.substring(0, 2)
+      : (customer.state_code && /^\d{2}$/.test(customer.state_code) ? customer.state_code : null)
+    const isInterState = order.tax_regime
+      ? order.tax_regime === 'INTERSTATE'
+      : Boolean(sellerState && buyerState && sellerState !== buyerState)
 
-    const totalTax = computed.reduce(
-      (sum, c) => sum + (c.lineTotal * (1 - orderDiscPct / 100)) * (c.gstRate / 100),
-      0
-    )
-    const cgst = isInterState ? 0 : totalTax / 2
-    const sgst = isInterState ? 0 : totalTax / 2
-    const igst = isInterState ? totalTax : 0
+    const afterOrderDisc = hasStoredTotals
+      ? Number(order.taxable_paise) / 100
+      : subtotal * (1 - orderDiscPct / 100)
+    const totalTax = hasStoredTotals
+      ? Number(order.total_tax_paise) / 100
+      : computed.reduce(
+          (sum, c) => sum + (c.lineTotal * (1 - orderDiscPct / 100)) * (c.gstRate / 100),
+          0
+        )
+    const cgst = hasStoredTotals
+      ? (isInterState ? 0 : Number(order.cgst_paise ?? 0) / 100)
+      : (isInterState ? 0 : totalTax / 2)
+    const sgst = hasStoredTotals
+      ? (isInterState ? 0 : Number(order.sgst_paise ?? 0) / 100)
+      : (isInterState ? 0 : totalTax / 2)
+    const igst = hasStoredTotals
+      ? (isInterState ? Number(order.igst_paise ?? 0) / 100 : 0)
+      : (isInterState ? totalTax : 0)
     const rawGrand = afterOrderDisc + totalTax
-    const grandTotal = ROUND_OFF_ENABLED ? Math.round(rawGrand) : rawGrand
+    const grandTotal = hasStoredTotals
+      ? Number(order.payable_paise) / 100
+      : (ROUND_OFF_ENABLED ? Math.round(rawGrand) : rawGrand)
     const effectiveGstLabel = computed.length > 0 && computed.every((c) => c.gstRate === computed[0].gstRate)
       ? `${computed[0].gstRate}%`
       : 'Slabs'
