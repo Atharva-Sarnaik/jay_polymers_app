@@ -9,9 +9,12 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts' / 'phase0'))
+from pg_tools import pg_ctl_start_options, resolve_pg_tool, verify_pg_tools
 
 STUBS = """
 CREATE ROLE supabase_auth_admin;
@@ -38,6 +41,7 @@ def main():
     parser.add_argument('--pg-bin', type=Path, required=True)
     args = parser.parse_args()
     bin_dir = args.pg_bin.resolve()
+    pg_bins = verify_pg_tools(bin_dir, ('initdb', 'pg_ctl', 'psql'))
 
     with tempfile.TemporaryDirectory(prefix='jay_p5_pg_') as tmp_dir:
         tmp = Path(tmp_dir)
@@ -55,9 +59,10 @@ def main():
             env['PGPORT'] = str(sock.getsockname()[1])
 
         def run(tool, *tool_args, stdin=''):
+            exe = pg_bins.get(tool) or resolve_pg_tool(bin_dir, tool)
             with tempfile.TemporaryFile(dir=tmp) as output:
                 res = subprocess.run(
-                    [str(bin_dir / tool), *tool_args],
+                    [str(exe), *tool_args],
                     env=env,
                     input=stdin,
                     stdout=output,
@@ -73,12 +78,12 @@ def main():
             return msg
 
         def sql(statement, db='test_p5'):
-            return run('psql.exe', '-d', db, '-Atq', '-v', 'ON_ERROR_STOP=1', stdin=statement)
+            return run('psql', '-d', db, '-Atq', '-v', 'ON_ERROR_STOP=1', stdin=statement)
 
         def assert_fails(statement, expected_substr, label):
             with tempfile.TemporaryFile(dir=tmp) as output:
                 res = subprocess.run(
-                    [str(bin_dir / 'psql.exe'), '-d', 'test_p5', '-Atq', '-v', 'ON_ERROR_STOP=1'],
+                    [str(pg_bins['psql']), '-d', 'test_p5', '-Atq', '-v', 'ON_ERROR_STOP=1'],
                     env=env,
                     input=statement,
                     stdout=output,
@@ -94,13 +99,13 @@ def main():
 
         pw = tmp / 'pw'
         pw.write_text(env['PGPASSWORD'], encoding='utf-8')
-        run('initdb.exe', '-D', str(data), '-U', env['PGUSER'], '-A', 'scram-sha-256', '--pwfile', str(pw), '-E', 'UTF8', '--no-locale')
-        run('pg_ctl.exe', '-D', str(data), '-o', f"-p {env['PGPORT']} -h 127.0.0.1", '-l', str(tmp / 'pg.log'), 'start')
+        run('initdb', '-D', str(data), '-U', env['PGUSER'], '-A', 'scram-sha-256', '--pwfile', str(pw), '-E', 'UTF8', '--no-locale')
+        run('pg_ctl', '-D', str(data), '-o', pg_ctl_start_options(env['PGPORT']), '-l', str(tmp / 'pg.log'), '-w', 'start')
         try:
             sql('CREATE DATABASE test_p5;', db='postgres')
             sql(STUBS)
             for mig in sorted((ROOT / 'supabase' / 'migrations').glob('*.sql')):
-                run('psql.exe', '-d', 'test_p5', '-q', '-v', 'ON_ERROR_STOP=1', '-f', str(mig))
+                run('psql', '-d', 'test_p5', '-q', '-v', 'ON_ERROR_STOP=1', '-f', str(mig))
 
             admin_id = '11111111-1111-1111-1111-111111111111'
             cust_id = '22222222-2222-2222-2222-222222222222'
@@ -277,7 +282,10 @@ def main():
 
             print('ALL PHASE 5 POSTGRESQL CHECKS PASSED')
         finally:
-            run('pg_ctl.exe', '-D', str(data), '-m', 'immediate', 'stop')
+            try:
+                run('pg_ctl', '-D', str(data), '-m', 'immediate', '-w', 'stop')
+            except Exception:
+                pass
 
 
 if __name__ == '__main__':

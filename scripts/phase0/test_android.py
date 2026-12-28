@@ -1,7 +1,15 @@
-import unittest
 from dataclasses import replace
+from pathlib import Path
+import tempfile
+import unittest
 
-from check_android import PACKAGE, check, parse_package
+from check_android import (
+    PACKAGE,
+    check,
+    parse_package,
+    resolve_android_tools,
+    select_build_tools,
+)
 
 
 class AndroidChecks(unittest.TestCase):
@@ -28,10 +36,94 @@ class AndroidChecks(unittest.TestCase):
             with self.subTest(candidate=invalid), self.assertRaises(ValueError):
                 check(invalid, installed)
 
-    def test_partial_evidence_is_rejected(self):
-        for badging, cert in [('', self.cert), (self.badging, '')]:
-            with self.assertRaises(ValueError):
-                parse_package(badging, cert)
+    def test_valid_production_upgrade_metadata(self):
+        installed = parse_package(
+            f"package: name='{PACKAGE}' versionCode='1' versionName='1.0.0'",
+            'Signer #1 certificate DN: CN=Jay Polymers\nSigner #1 certificate SHA-256 digest: ' + 'c' * 64,
+        )
+        candidate = parse_package(
+            f"package: name='{PACKAGE}' versionCode='2' versionName='1.0.1'",
+            'Signer #1 certificate DN: CN=Jay Polymers\nSigner #1 certificate SHA-256 digest: ' + 'c' * 64,
+        )
+        check(candidate, installed)
+
+    def test_windows_and_linux_badging_formatting_variants(self):
+        variants = [
+            f"package: name='{PACKAGE}' versionCode='3' versionName='1.0'\r\napplication-debuggable\r\n",
+            f'package: versionName="1.0" versionCode="3" name="{PACKAGE}"\n',
+            f"package: versionCode=3 name='{PACKAGE}' compileSdkVersion='36'\n",
+        ]
+        cert_variants = [
+            f'Signer #1 certificate SHA-256 digest: {"A" * 64}\r\n',
+            f'Signer #1 (minSdkVersion=24, maxSdkVersion=2147483647) certificate SHA-256 digest: {"a" * 64}\n',
+            f'Signer (v3) #1 certificate SHA256 digest: {":".join(["ab"] * 32)}\n',
+        ]
+        for b in variants:
+            for c in cert_variants:
+                with self.subTest(badging=b, cert=c):
+                    parsed = parse_package(b, c)
+                    self.assertEqual(parsed.package, PACKAGE)
+                    self.assertEqual(parsed.version, 3)
+                    self.assertEqual(len(parsed.signers), 1)
+
+    def test_multiple_signers_parsed_and_compared(self):
+        d1 = '1' * 64
+        d2 = '2' * 64
+        certs = (
+            f'Signer #1 certificate DN: CN=Primary\n'
+            f'Signer #1 certificate SHA-256 digest: {d1}\n'
+            f'Signer #2 certificate DN: CN=Rotated\n'
+            f'Signer #2 certificate SHA-256 digest: {d2}\n'
+        )
+        apk = parse_package(self.badging, certs)
+        self.assertEqual(apk.signers, frozenset({d1, d2}))
+        with self.assertRaises(ValueError):
+            check(apk, replace(self.apk, version=1, signers=frozenset({d1})))
+
+    def test_partial_or_malformed_evidence_is_rejected(self):
+        cases = [
+            ('', self.cert, 'package'),
+            (f"package: versionCode='2' versionName='1.0'", self.cert, 'package name'),
+            (f"package: name='{PACKAGE}' versionName='1.0'", self.cert, 'versionCode'),
+            (f"package: name='{PACKAGE}' versionCode='abc'", self.cert, 'versionCode'),
+            (f"package: name='{PACKAGE}' versionCode='0'", self.cert, 'positive'),
+            (self.badging, '', 'SHA-256'),
+            (self.badging, 'Signer #1 certificate SHA-256 digest: not-hex', 'Malformed'),
+            (self.badging, 'Signer #1 certificate SHA-256 digest: ' + 'a' * 63, 'Malformed'),
+            (self.badging, 'Signer #1 certificate SHA-256 digest: ab:cd:ef', 'Malformed'),
+        ]
+        for badging, cert, expected in cases:
+            with self.subTest(badging=badging, cert=cert):
+                with self.assertRaises(ValueError) as ctx:
+                    parse_package(badging, cert)
+                self.assertIn(expected.lower(), str(ctx.exception).lower())
+
+    def test_select_build_tools_skips_incomplete_versions(self):
+        with tempfile.TemporaryDirectory(prefix='bt_test_') as tmp_str:
+            root = Path(tmp_str)
+            bad = root / '37.0.0'
+            (bad / 'lib').mkdir(parents=True)
+            # Missing aapt/aapt2 and apksigner.jar
+
+            good = root / '36.0.0'
+            (good / 'lib').mkdir(parents=True)
+            (good / 'lib' / 'apksigner.jar').write_bytes(b'')
+            (good / 'aapt2').write_bytes(b'')
+
+            older = root / '35.0.0'
+            (older / 'lib').mkdir(parents=True)
+            (older / 'lib' / 'apksigner.jar').write_bytes(b'')
+            (older / 'aapt').write_bytes(b'')
+
+            selected = select_build_tools(root, platform='linux')
+            self.assertEqual(selected.name, '36.0.0')
+            tool_bin, kind, jar = resolve_android_tools(selected, platform='linux')
+            self.assertEqual(kind, 'aapt2')
+            self.assertEqual(tool_bin.name, 'aapt2')
+            self.assertEqual(jar.name, 'apksigner.jar')
+
+            with self.assertRaises(FileNotFoundError):
+                select_build_tools(root, platform='win32')
 
 
 if __name__ == '__main__':

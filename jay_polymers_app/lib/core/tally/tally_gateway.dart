@@ -50,6 +50,7 @@ abstract class TallyGateway {
     return DirectTallyGateway(
       host: config.host,
       directDisabled: false,
+      expectedCompanyGuid: config.companyGuid,
     );
   }
 }
@@ -291,15 +292,55 @@ class WorkerTallyGateway implements TallyGateway {
     String companyName,
     String reference,
   ) async {
-    final res = await _runReadOnlyJob('FIND_VOUCHER', companyName, payload: {'reference': reference});
-    if (res['found'] != true) return null;
+    final cleanRef = reference.trim();
+    if (cleanRef.isEmpty) {
+      throw const TallyValidationException('Voucher reference is required for lookup.');
+    }
+    final res = await _runReadOnlyJob('FIND_VOUCHER', companyName, payload: {'reference': cleanRef});
+    final status = (res['status'] as String?)?.trim().toUpperCase() ?? '';
+    final respCompany = (res['company_name'] as String?)?.trim();
+    if (respCompany != null &&
+        respCompany.isNotEmpty &&
+        respCompany.toLowerCase() != companyName.trim().toLowerCase()) {
+      throw TallyValidationException(
+        'Voucher lookup company mismatch: expected "$companyName", got "$respCompany".',
+      );
+    }
+    if (status == 'AMBIGUOUS' ||
+        status == 'IDENTITY_MISMATCH' ||
+        status == 'INCOMPLETE_IDENTITY' ||
+        status == 'COMPANY_MISMATCH') {
+      throw TallyValidationException(
+        (res['error'] as String?) ?? 'Unresolved voucher lookup ($status) for reference "$cleanRef".',
+      );
+    }
+    if (res['found'] != true) {
+      if (status.isNotEmpty && status != 'ABSENT') {
+        throw TallyValidationException(
+          'Unexpected voucher lookup status "$status" for reference "$cleanRef".',
+        );
+      }
+      return null;
+    }
+    final returnedRef = (res['reference'] as String?)?.trim() ?? '';
+    final vchNum = (res['voucher_number'] as String?)?.trim() ?? '';
+    if (returnedRef.isEmpty || returnedRef.toLowerCase() != cleanRef.toLowerCase()) {
+      throw TallyValidationException(
+        'Worker returned mismatched voucher reference "$returnedRef" for requested "$cleanRef".',
+      );
+    }
+    if (vchNum.isEmpty) {
+      throw TallyValidationException(
+        'Worker returned voucher for "$cleanRef" without a valid VOUCHERNUMBER.',
+      );
+    }
     return (
-      voucherNumber: res['voucher_number'] as String?,
+      voucherNumber: vchNum,
       masterId: res['master_id'] as String?,
       guid: res['guid'] as String?,
       partyName: res['party_name'] as String?,
       amount: (res['amount'] as num?)?.toDouble(),
-      reference: res['reference'] as String?,
+      reference: returnedRef,
       date: res['date'] as String?,
     );
   }
@@ -345,10 +386,12 @@ class WorkerTallyGateway implements TallyGateway {
 class DirectTallyGateway implements TallyGateway {
   final String host;
   final bool directDisabled;
+  final String? expectedCompanyGuid;
 
   const DirectTallyGateway({
     required this.host,
     this.directDisabled = false,
+    this.expectedCompanyGuid,
   });
 
   void _requireAllowed() {
@@ -368,31 +411,51 @@ class DirectTallyGateway implements TallyGateway {
   @override
   Future<List<TallyLedger>> fetchLedgers(String companyName) {
     _requireAllowed();
-    return TallyClient.fetchLedgers(host, companyName);
+    return TallyClient.fetchLedgers(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
   Future<List<TallyStockItem>> fetchStockItems(String companyName) {
     _requireAllowed();
-    return TallyClient.fetchStockItems(host, companyName);
+    return TallyClient.fetchStockItems(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
   Future<List<TallyStockBalance>> fetchStockSummary(String companyName) {
     _requireAllowed();
-    return TallyClient.fetchStockSummary(host, companyName);
+    return TallyClient.fetchStockSummary(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
   Future<TallyStockBatchResult> fetchStockSummaryBatch(String companyName) {
     _requireAllowed();
-    return TallyClient.fetchStockSummaryBatch(host, companyName);
+    return TallyClient.fetchStockSummaryBatch(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
   Future<List<TallyPendingBill>> fetchPendingBills(String companyName) {
     _requireAllowed();
-    return TallyClient.fetchPendingBills(host, companyName);
+    return TallyClient.fetchPendingBills(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
@@ -401,7 +464,12 @@ class DirectTallyGateway implements TallyGateway {
     String reference,
   ) {
     _requireAllowed();
-    return TallyClient.findVoucherByReference(host, companyName, reference);
+    return TallyClient.findVoucherByReference(
+      host,
+      companyName,
+      reference,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override

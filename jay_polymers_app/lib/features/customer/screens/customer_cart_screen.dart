@@ -34,6 +34,15 @@ final customerOnlineSubmitProvider = Provider<TypedOnlineSubmitFn>((ref) {
       );
 });
 
+/// Injectable receipt-lookup function for uncertain customer foreground retries (`R03`, `R04`).
+final customerLookupReceiptProvider = Provider<TypedLookupReceiptFn>((ref) {
+  return ({required customerId, required localDraftId}) =>
+      OrderSubmissionService.lookupReceipt(
+        customerId: customerId,
+        localDraftId: localDraftId,
+      );
+});
+
 /// Injectable offline order save function (allows controlled Completer tests).
 final customerOfflineSaveProvider = Provider<
     Future<void> Function({
@@ -125,6 +134,7 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
     final checkoutOp = cartNotifier.beginCheckoutOperation();
     final cartTotal = cartNotifier.totalAfterDiscount;
     final onlineSubmit = ref.read(customerOnlineSubmitProvider);
+    final lookupReceipt = ref.read(customerLookupReceiptProvider);
     final offlineSave = ref.read(customerOfflineSaveProvider);
     final isOnline = ref.read(isOnlineProvider);
     final container = ProviderScope.containerOf(context, listen: false);
@@ -145,6 +155,7 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
           cartPayablePaise: quote.payablePaise,
         ),
         onlineSubmit: onlineSubmit,
+        lookupReceipt: lookupReceipt,
         offlineSave: offlineSave,
         isSessionStillValid: () =>
             container.read(authProvider).user?.id == submittedUserId &&

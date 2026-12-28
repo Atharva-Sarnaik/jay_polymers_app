@@ -224,6 +224,27 @@ class OfflineOrderBundle {
   const OfflineOrderBundle({required this.order, required this.items});
 }
 
+/// Atomic claim result capturing the pre-claim state so foreground checkout and
+/// background `SyncService` apply identical lookup-first recovery rules (`R03`, `R04`).
+class ClaimedOrderContext {
+  final OfflineOrderBundle bundle;
+  final String previousSyncState;
+  final String leaseOwner;
+  final int claimGeneration;
+
+  const ClaimedOrderContext({
+    required this.bundle,
+    required this.previousSyncState,
+    required this.leaseOwner,
+    required this.claimGeneration,
+  });
+
+  /// True whenever a prior send attempt may have already reached the server.
+  bool get requiresLookupFirst =>
+      previousSyncState == OfflineSyncStates.awaitingConfirmation ||
+      previousSyncState == OfflineSyncStates.sending;
+}
+
 class OfflineSyncStates {
   OfflineSyncStates._();
   static const queued = 'QUEUED';
@@ -899,6 +920,26 @@ class OfflineRepository {
     Duration leaseDuration = const Duration(minutes: 2),
     bool ignoreRetryDelay = false,
   }) async {
+    final ctx = await claimOrderForSyncContext(
+      localId: localId,
+      ownerUserId: ownerUserId,
+      leaseOwner: leaseOwner,
+      leaseDuration: leaseDuration,
+      ignoreRetryDelay: ignoreRetryDelay,
+    );
+    return ctx?.claimGeneration;
+  }
+
+  /// Atomically claims an eligible draft and captures the exact pre-claim state
+  /// (`previousSyncState`, `claimGeneration`, and immutable `bundle`) inside ONE
+  /// SQLite transaction so callers never rely on stale pre-transaction reads (`R03`, `R04`).
+  static Future<ClaimedOrderContext?> claimOrderForSyncContext({
+    required String localId,
+    required String ownerUserId,
+    required String leaseOwner,
+    Duration leaseDuration = const Duration(minutes: 2),
+    bool ignoreRetryDelay = false,
+  }) async {
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
     final leaseExpMs = nowMs + leaseDuration.inMilliseconds;
     final env = AppConfig.target.environment;
@@ -925,6 +966,7 @@ class OfflineRepository {
           rec.nextRetryAt!.millisecondsSinceEpoch > nowMs) {
         return null;
       }
+      final prevState = rec.syncState;
       final nextGen = rec.claimGeneration + 1;
       await _db.customStatement(
         'UPDATE local_orders SET sync_state = ?, lease_owner = ?, lease_expires_at = ?, '
@@ -943,16 +985,29 @@ class OfflineRepository {
         ],
       );
       final verify = await _db.customSelect(
-        'SELECT sync_state, lease_owner, claim_generation FROM local_orders WHERE id = ?',
+        'SELECT * FROM local_orders WHERE id = ?',
         variables: [Variable.withString(localId)],
       ).getSingleOrNull();
-      if (verify == null ||
-          verify.readNullable<String>('sync_state') != OfflineSyncStates.sending ||
-          verify.readNullable<String>('lease_owner') != leaseOwner ||
-          (verify.readNullable<int>('claim_generation') ?? 0) != nextGen) {
+      if (verify == null) return null;
+      final updatedRec = OfflineOrderRecord.fromRow(verify);
+      if (updatedRec.syncState != OfflineSyncStates.sending ||
+          updatedRec.leaseOwner != leaseOwner ||
+          updatedRec.claimGeneration != nextGen) {
         return null;
       }
-      return nextGen;
+      final lineRows = await _db.customSelect(
+        'SELECT * FROM local_order_line_items WHERE order_id = ?',
+        variables: [Variable.withString(localId)],
+      ).get();
+      return ClaimedOrderContext(
+        bundle: OfflineOrderBundle(
+          order: updatedRec,
+          items: lineRows.map(OfflineOrderLineRecord.fromRow).toList(),
+        ),
+        previousSyncState: prevState,
+        leaseOwner: leaseOwner,
+        claimGeneration: nextGen,
+      );
     });
   }
 
@@ -1084,13 +1139,14 @@ class OfflineRepository {
         .asyncMap((_) => getPendingOrders(ownerUserId: ownerUserId));
   }
 
-  /// Writes/reads a scoped cart inside Drift's `local_scoped_carts` table (`O03`).
+  /// Writes/reads a scoped cart inside Drift's `local_scoped_carts` table (`O03`, `R01`, `R02`).
   static Future<void> saveScopedCartToDb({
     required String ownerUserId,
     required String scopeId,
     required String revision,
     required String itemsJson,
     String? pendingDraftId,
+    String? pendingDraftFp,
     String? lastOpId,
     bool migratedFromPrefs = false,
   }) async {
@@ -1101,18 +1157,31 @@ class OfflineRepository {
       '''
       INSERT INTO local_scoped_carts (
         scope_key, environment, owner_user_id, scope_id, revision, pending_draft_id,
-        items_json, updated_at, is_deleted, last_op_id, migrated_from_prefs
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+        pending_draft_fp, items_json, updated_at, is_deleted, last_op_id, migrated_from_prefs
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
       ON CONFLICT(scope_key) DO UPDATE SET
         revision=excluded.revision,
         pending_draft_id=excluded.pending_draft_id,
+        pending_draft_fp=excluded.pending_draft_fp,
         items_json=excluded.items_json,
         updated_at=excluded.updated_at,
         is_deleted=0,
         last_op_id=COALESCE(excluded.last_op_id, local_scoped_carts.last_op_id),
         migrated_from_prefs=excluded.migrated_from_prefs
       ''',
-      [key, env, ownerUserId, scopeId, revision, pendingDraftId, itemsJson, nowMs, lastOpId, migratedFromPrefs ? 1 : 0],
+      [
+        key,
+        env,
+        ownerUserId,
+        scopeId,
+        revision,
+        pendingDraftId,
+        pendingDraftFp,
+        itemsJson,
+        nowMs,
+        lastOpId,
+        migratedFromPrefs ? 1 : 0,
+      ],
     );
   }
 
@@ -1177,11 +1246,12 @@ class OfflineRepository {
         '''
         INSERT INTO local_scoped_carts (
           scope_key, environment, owner_user_id, scope_id, revision, pending_draft_id,
-          items_json, updated_at, is_deleted, last_op_id, reconciled_at
-        ) VALUES (?, ?, ?, ?, ?, NULL, '[]', ?, 1, ?, ?)
+          pending_draft_fp, items_json, updated_at, is_deleted, last_op_id, reconciled_at
+        ) VALUES (?, ?, ?, ?, ?, NULL, NULL, '[]', ?, 1, ?, ?)
         ON CONFLICT(scope_key) DO UPDATE SET
           revision=excluded.revision,
           pending_draft_id=NULL,
+          pending_draft_fp=NULL,
           items_json='[]',
           updated_at=excluded.updated_at,
           is_deleted=1,

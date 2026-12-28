@@ -43,6 +43,11 @@ typedef TypedOnlineSubmitFn = Future<OrderSubmissionResult> Function({
   required List<OrderLinePayload> items,
 });
 
+typedef TypedLookupReceiptFn = Future<OrderReceiptLookupResult> Function({
+  required String customerId,
+  required String localDraftId,
+});
+
 typedef OfflineOrderSaveFn = Future<void> Function({
   required String localId,
   required String customerId,
@@ -51,11 +56,12 @@ typedef OfflineOrderSaveFn = Future<void> Function({
   required String ownerUserId,
 });
 
-/// Single shared durable checkout coordinator for both Customer and Rep ordering (`N01`).
+/// Single shared durable checkout coordinator for both Customer and Rep ordering (`N01`, `R03`, `R04`).
 /// Persists the complete immutable order & all lines into Drift BEFORE any network call,
-/// claims the draft atomically with `lease_owner` + `claim_generation` to prevent double
-/// submission alongside background `SyncService`, validates the complete server receipt
-/// strictly (`N02`–`N04`), and transitions state safely on every failure boundary.
+/// claims the draft atomically capturing exact pre-claim state + `claim_generation`,
+/// performs lookup-first recovery on `AWAITING_CONFIRMATION` and expired `SENDING` orders
+/// (identical to background `SyncService`), validates complete server receipts strictly (`N02`–`N04`),
+/// and transitions state safely on every failure boundary.
 class CheckoutCoordinator {
   CheckoutCoordinator._();
   static const _uuid = Uuid();
@@ -68,6 +74,7 @@ class CheckoutCoordinator {
     required CartNotifier cartNotifier,
     required Future<String?> Function(MoneyQuote quote) creditCheck,
     required TypedOnlineSubmitFn onlineSubmit,
+    TypedLookupReceiptFn? lookupReceipt,
     required OfflineOrderSaveFn offlineSave,
     bool Function()? isSessionStillValid,
     String? notes,
@@ -76,8 +83,9 @@ class CheckoutCoordinator {
     final submittedDealerId = customer.id;
     final localDraftId = operation.localDraftId;
     final submittedItems = operation.items;
+    final effectiveLookup = lookupReceipt ?? OrderSubmissionService.lookupReceipt;
 
-    // 1. Durably persist and verify request identity BEFORE any network mutation (O06)
+    // 1. Durably persist and verify request identity BEFORE any network mutation (O06, R02)
     await cartNotifier.ensurePendingDraftId(operation: operation);
 
     if (isSessionStillValid != null && !isSessionStillValid()) {
@@ -124,34 +132,54 @@ class CheckoutCoordinator {
     }
 
     // 3. Persist the FULL immutable order + all lines in SQLite BEFORE initiating network mutation (N01)
-    OfflineOrderBundle? persistedBundle;
-    String? leaseOwner;
-    int? claimGen;
-    final dbReady = LocalDatabase.instance.isInitialized;
-    if (!dbReady) {
+    if (!LocalDatabase.instance.isInitialized) {
       throw StateError('Local offline database is unavailable; order was not sent.');
     }
 
-    persistedBundle = await OfflineRepository.persistOrderIdempotent(
+    await OfflineRepository.persistOrderIdempotent(
       localId: localDraftId,
       customerId: submittedDealerId,
       customerName: customer.name,
       items: submittedItems,
       ownerUserId: submittedUserId,
       notes: notes ?? operation.notes,
-      expectedPayablePaise: null, // Online authoritative quote is derived by server (provisional local estimate differs by tax regime)
+      expectedPayablePaise: null,
       clientCreatedAt: operation.createdAt,
     );
 
-    // 4. Atomically claim lease so background SyncService cannot double-send concurrently
-    leaseOwner = 'fg_${_uuid.v4()}';
-    claimGen = await OfflineRepository.claimOrderForSyncWithGeneration(
+    // 4. Atomically claim lease AND capture exact pre-claim sync_state (`R03`, `R04`)
+    final leaseOwner = 'fg_${_uuid.v4()}';
+    final claim = await OfflineRepository.claimOrderForSyncContext(
       localId: localDraftId,
       ownerUserId: submittedUserId,
       leaseOwner: leaseOwner,
       ignoreRetryDelay: true,
     );
-    if (claimGen == null) {
+    if (claim == null) {
+      final current = await OfflineRepository.getOrderBundle(localDraftId);
+      final curState = current?.order.syncState;
+      if (curState == OfflineSyncStates.confirmed) {
+        await cartNotifier.clearSubmittedBasketFromSnapshot(operation.snapshot);
+        return CheckoutOutcome(
+          status: CheckoutOutcomeStatus.confirmed,
+          localDraftId: localDraftId,
+          message: 'Order is already confirmed.',
+        );
+      }
+      if (curState == OfflineSyncStates.needsReview) {
+        return CheckoutOutcome(
+          status: CheckoutOutcomeStatus.needsReview,
+          localDraftId: localDraftId,
+          message: 'Order requires review before retrying. Your draft is safely preserved.',
+        );
+      }
+      if (curState == OfflineSyncStates.retryable) {
+        return CheckoutOutcome(
+          status: CheckoutOutcomeStatus.retryable,
+          localDraftId: localDraftId,
+          message: 'Order is safely queued and waiting for retry.',
+        );
+      }
       return CheckoutOutcome(
         status: CheckoutOutcomeStatus.awaitingConfirmation,
         localDraftId: localDraftId,
@@ -159,19 +187,137 @@ class CheckoutCoordinator {
       );
     }
 
-    // 5. Perform the network mutation using the frozen immutable operation
+    final claimedBundle = claim.bundle;
+    final claimGen = claim.claimGeneration;
+
+    // 5. Lookup-first recovery when prior delivery may have already occurred (AWAITING_CONFIRMATION / expired SENDING)
+    if (claim.requiresLookupFirst) {
+      if (isSessionStillValid != null && !isSessionStillValid()) {
+        await OfflineRepository.markOrderAwaitingConfirmation(
+          localDraftId,
+          StateError('Session changed before receipt lookup.'),
+          expectedLeaseOwner: leaseOwner,
+          expectedClaimGeneration: claimGen,
+        );
+        throw StateError('Active session changed before receipt lookup.');
+      }
+
+      try {
+        final lookup = await effectiveLookup(
+          customerId: claimedBundle.order.customerId,
+          localDraftId: localDraftId,
+        );
+        // G01 & G02: Missing, null, or non-boolean `found` MUST hold as uncertain — NEVER resubmit.
+        if (lookup.foundInvalid || (!lookup.found && !lookup.isAuthoritativelyAbsent)) {
+          await OfflineRepository.markOrderAwaitingConfirmation(
+            localDraftId,
+            StateError(
+              lookup.validationErrors.isNotEmpty
+                  ? 'Invalid receipt lookup response: ${lookup.validationErrors.join(' ')}'
+                  : 'Receipt lookup response did not establish confirmation or authoritative absence.',
+            ),
+            expectedLeaseOwner: leaseOwner,
+            expectedClaimGeneration: claimGen,
+          );
+          return CheckoutOutcome(
+            status: CheckoutOutcomeStatus.awaitingConfirmation,
+            localDraftId: localDraftId,
+            message: 'Could not verify prior order status (invalid lookup response). Your draft is safely held awaiting confirmation.',
+          );
+        }
+        if (lookup.found) {
+          final matches = OfflineRepository.receiptMatchesBundle(
+            bundle: claimedBundle,
+            expectedOwnerUserId: submittedUserId,
+            remoteOrderId: lookup.orderId,
+            receiptLocalDraftId: lookup.localDraftId,
+            receiptCustomerId: lookup.customerId,
+            receiptSubmittedByUserId: lookup.submittedByUserId,
+            receiptNotes: lookup.notes,
+            receiptItems: lookup.items,
+            receiptItemsInvalid: lookup.itemsInvalid,
+            receiptLineCount: lookup.lineCount,
+            receiptLineCountInvalid: lookup.lineCountInvalid,
+            receiptPayablePaise: lookup.payablePaise,
+            receiptPayablePaiseInvalid: lookup.payablePaiseInvalid,
+            receiptHasFinancialErrors: lookup.hasFinancialErrors,
+          );
+          if (matches && lookup.orderId != null && lookup.orderId!.isNotEmpty) {
+            final confirmed = await OfflineRepository.markOrderConfirmed(
+              localDraftId,
+              lookup.orderId!,
+              expectedLeaseOwner: leaseOwner,
+              expectedClaimGeneration: claimGen,
+            );
+            if (confirmed) {
+              await cartNotifier.clearSubmittedBasketFromSnapshot(operation.snapshot);
+              return CheckoutOutcome(
+                status: CheckoutOutcomeStatus.confirmed,
+                localDraftId: localDraftId,
+                message: 'Order confirmed via receipt verification!',
+              );
+            }
+            return CheckoutOutcome(
+              status: CheckoutOutcomeStatus.awaitingConfirmation,
+              localDraftId: localDraftId,
+              message: 'Order accepted by server, awaiting local confirmation sync.',
+            );
+          }
+          await OfflineRepository.markOrderNeedsReview(
+            localDraftId,
+            lookup.validationErrors.isNotEmpty
+                ? 'Receipt rejected: ${lookup.validationErrors.join(' ')}'
+                : 'Server receipt mismatch or incomplete fields; draft preserved for review.',
+            expectedLeaseOwner: leaseOwner,
+            expectedClaimGeneration: claimGen,
+          );
+          return CheckoutOutcome(
+            status: CheckoutOutcomeStatus.needsReview,
+            localDraftId: localDraftId,
+            message: 'Order response could not be verified. Your draft is safely preserved for review — do not place a duplicate order.',
+          );
+        }
+      } catch (e) {
+        // Lookup failed or uncertain: preserve original request in AWAITING_CONFIRMATION — NEVER blindly resend!
+        await OfflineRepository.markOrderAwaitingConfirmation(
+          localDraftId,
+          e,
+          expectedLeaseOwner: leaseOwner,
+          expectedClaimGeneration: claimGen,
+        );
+        return CheckoutOutcome(
+          status: CheckoutOutcomeStatus.awaitingConfirmation,
+          localDraftId: localDraftId,
+          message: 'Could not verify prior order attempt yet. Your draft is safely held awaiting confirmation.',
+        );
+      }
+    }
+
+    // Revalidate session immediately before network submission
+    if (isSessionStillValid != null && !isSessionStillValid()) {
+      await OfflineRepository.markOrderRetryable(
+        localDraftId,
+        StateError('Session changed before network submission.'),
+        claimedBundle.order.attemptCount,
+        expectedLeaseOwner: leaseOwner,
+        expectedClaimGeneration: claimGen,
+      );
+      throw StateError('Active session changed before order submission.');
+    }
+
+    // 6. Perform the network mutation using the immutable claimed bundle
     try {
       final result = await onlineSubmit(
-        customerId: submittedDealerId,
+        customerId: claimedBundle.order.customerId,
         localDraftId: localDraftId,
-        items: submittedItems
-            .map((ci) => OrderLinePayload(variantId: ci.variant.id, qty: ci.qty))
+        items: claimedBundle.items
+            .map((li) => OrderLinePayload(variantId: li.variantId, qty: li.qty))
             .toList(),
       );
 
-      // 6. Strictly verify the complete receipt BEFORE acknowledging confirmation (N02-N04)
+      // 7. Strictly verify the complete receipt BEFORE acknowledging confirmation (N02-N04)
       final verified = OfflineRepository.submissionResultMatchesBundle(
-        bundle: persistedBundle,
+        bundle: claimedBundle,
         expectedOwnerUserId: submittedUserId,
         result: result,
       );
@@ -192,7 +338,7 @@ class CheckoutCoordinator {
         );
       }
 
-      // 7. Mark confirmed ONLY after verified receipt match + lease/generation fencing check
+      // 8. Mark confirmed ONLY after verified receipt match + lease/generation fencing check
       final confirmed = await OfflineRepository.markOrderConfirmed(
         localDraftId,
         result.orderId,
@@ -208,7 +354,7 @@ class CheckoutCoordinator {
         );
       }
 
-      // 8. Reconcile ONLY the original submitted basket snapshot
+      // 9. Reconcile ONLY the original submitted basket snapshot
       await cartNotifier.clearSubmittedBasketFromSnapshot(operation.snapshot);
 
       return CheckoutOutcome(
@@ -237,7 +383,7 @@ class CheckoutCoordinator {
           await OfflineRepository.markOrderRetryable(
             localDraftId,
             e,
-            persistedBundle.order.attemptCount + 1,
+            claimedBundle.order.attemptCount,
             expectedLeaseOwner: leaseOwner,
             expectedClaimGeneration: claimGen,
           );

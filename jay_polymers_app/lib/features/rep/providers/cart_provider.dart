@@ -292,19 +292,28 @@ class CartNotifier extends Notifier<List<CartItem>> {
             expectedScopeId != 'unselected' &&
             expectedScopeId != 'rep_unselected';
 
-        // 1. Authoritative SQLite scoped cart lookup (N05, N06).
-        // When SQLite holds a verified deletion tombstone, never let stale SharedPreferences resurrect it.
+        // 1. Authoritative SQLite scoped cart lookup (N05, N06, R01, R02).
+        // Committed SQLite rows ALWAYS take precedence over stale, missing, or corrupt
+        // SharedPreferences compatibility mirrors. A SQLite read error MUST NOT be treated
+        // as "no cart exists" and MUST NOT silently overwrite data from an older mirror.
         Map<String, Object?>? dbRow;
         if (isScoped && LocalDatabase.instance.isInitialized) {
-          dbRow = await OfflineRepository.readScopedCartFromDb(
-            ownerUserId: expectedUserId,
-            scopeId: expectedScopeId,
-          );
+          try {
+            dbRow = await OfflineRepository.readScopedCartFromDb(
+              ownerUserId: expectedUserId,
+              scopeId: expectedScopeId,
+            );
+          } catch (e) {
+            ref.read(lastCartRecoveryErrorProvider.notifier).state =
+                'Could not read authoritative SQLite cart: $e';
+            return;
+          }
           if (dbRow != null && _activeUserId == expectedUserId && _activeScopeId == expectedScopeId) {
             final isDeleted = (dbRow['is_deleted'] as int? ?? 0) != 0;
             final dbRev = (dbRow['revision'] as String?) ?? 'legacy';
             final dbItemsJson = (dbRow['items_json'] as String?) ?? '[]';
             final dbDraftId = dbRow['pending_draft_id'] as String?;
+            final dbDraftFp = dbRow['pending_draft_fp'] as String?;
 
             if (isDeleted) {
               // Deletion tombstone wins over stale SP mirror; finish cleaning SP mirror best-effort.
@@ -316,6 +325,7 @@ class CartNotifier extends Notifier<List<CartItem>> {
                   final removed = await prefs.remove(key);
                   await prefs.setString(_revisionKey(expectedUserId, expectedScopeId), dbRev);
                   await prefs.remove(_submittedReconcileKey(expectedUserId, expectedScopeId));
+                  await prefs.remove(_pendingDraftKey(expectedUserId, expectedScopeId));
                   await prefs.reload();
                   if (removed && !prefs.containsKey(key)) {
                     await OfflineRepository.deleteScopedCartFromDb(
@@ -338,26 +348,70 @@ class CartNotifier extends Notifier<List<CartItem>> {
               return;
             }
 
-            // Active SQLite cart exists. If SP is missing/empty (N05), restore strictly from SQLite!
-            if (raw == null || raw.isEmpty) {
-              final dbItems = _decodeCart(dbItemsJson);
-              if (dbItems.isNotEmpty) {
-                _activeRevision = dbRev;
-                final expectedFp = '${dbRev}_${_basketFingerprint(dbItems)}';
-                if (dbDraftId != null && dbDraftId.isNotEmpty) {
-                  _pendingDraftId = dbDraftId;
-                  _pendingDraftFp = expectedFp;
+            // Authoritative active SQLite cart exists: restore strictly from SQLite even when
+            // SharedPreferences holds stale, missing, or corrupt mirror contents (R01).
+            List<CartItem> dbItems;
+            try {
+              dbItems = _decodeCart(dbItemsJson);
+            } catch (e) {
+              ref.read(lastCartRecoveryErrorProvider.notifier).state =
+                  'Stored SQLite cart data is invalid: $e';
+              return;
+            }
+            if (dbItems.isNotEmpty) {
+              _activeRevision = dbRev;
+              final expectedFp = '${dbRev}_${_basketFingerprint(dbItems)}';
+
+              // R02: Bind pending draft ID ONLY when stored fingerprint EXACTLY matches this basket.
+              if (dbDraftId != null &&
+                  dbDraftId.isNotEmpty &&
+                  dbDraftFp != null &&
+                  dbDraftFp == expectedFp) {
+                _pendingDraftId = dbDraftId;
+                _pendingDraftFp = dbDraftFp;
+              } else {
+                _pendingDraftId = null;
+                _pendingDraftFp = null;
+                final draftKey = _pendingDraftKey(expectedUserId, expectedScopeId);
+                final draftRaw = prefs.getString(draftKey);
+                if (draftRaw != null && draftRaw.isNotEmpty) {
+                  try {
+                    final dm = jsonDecode(draftRaw) as Map<String, dynamic>;
+                    final envOk = dm['env'] == AppConfig.target.environment;
+                    final userOk = dm['user_id'] == expectedUserId;
+                    final scopeOk = dm['scope_id'] == null || dm['scope_id'] == expectedScopeId;
+                    final fpOk = dm['fp'] == expectedFp;
+                    final idOk = dm['draft_id'] is String && (dm['draft_id'] as String).trim().isNotEmpty;
+                    if (envOk && userOk && scopeOk && fpOk && idOk) {
+                      _pendingDraftId = (dm['draft_id'] as String).trim();
+                      _pendingDraftFp = expectedFp;
+                    }
+                  } catch (_) {}
                 }
-                if (state.isEmpty) {
-                  state = dbItems
-                      .map((i) => CartItem(
-                            variant: i.variant,
-                            qty: i.qty,
-                            lineId: i.lineId ?? 'legacy_${i.variant.id}',
-                          ))
-                      .toList();
+              }
+
+              if (state.isEmpty) {
+                state = dbItems
+                    .map((i) => CartItem(
+                          variant: i.variant,
+                          qty: i.qty,
+                          lineId: i.lineId ?? 'legacy_${i.variant.id}',
+                        ))
+                    .toList();
+              }
+
+              // Repair SP compatibility mirror if missing, corrupt, or stale relative to SQLite
+              bool mirrorMatches = false;
+              if (raw != null && raw.isNotEmpty) {
+                try {
+                  final spItems = _decodeCart(raw);
+                  final spRev = prefs.getString(_revisionKey(expectedUserId, expectedScopeId));
+                  mirrorMatches = _sameCartContents(dbItems, spItems) && spRev == dbRev;
+                } catch (_) {
+                  mirrorMatches = false;
                 }
-                // Best-effort refresh of SP compatibility mirror
+              }
+              if (!mirrorMatches) {
                 try {
                   await prefs.setString(key, _encodeCart(dbItems));
                   await prefs.setString(_revisionKey(expectedUserId, expectedScopeId), dbRev);
@@ -365,8 +419,8 @@ class CartNotifier extends Notifier<List<CartItem>> {
                 } catch (_) {
                   await prefs.reload();
                 }
-                return;
               }
+              return;
             }
           }
         }
@@ -763,7 +817,20 @@ class CartNotifier extends Notifier<List<CartItem>> {
       if (readBack == null || readBack.isEmpty) {
         throw StateError('Pending request ID failed durable readback verification.');
       }
-      // Mirror draft identity onto authoritative SQLite scoped cart row when initialized
+      // Verify exact identity and fingerprint readback (not just non-empty) (R02)
+      try {
+        final decoded = jsonDecode(readBack) as Map<String, dynamic>;
+        if (decoded['draft_id'] != draftId ||
+            decoded['fp'] != fp ||
+            decoded['user_id'] != userId ||
+            decoded['env'] != env) {
+          throw StateError('Pending request ID readback did not match immutable operation.');
+        }
+      } catch (e) {
+        throw StateError('Pending request ID readback verification failed: $e');
+      }
+      // Mirror draft identity + fingerprint onto authoritative SQLite scoped cart row ONLY IF
+      // the stored basket contents still match this immutable operation's fingerprint (R02).
       if (scopeId != null &&
           scopeId != 'unselected' &&
           scopeId != 'rep_unselected' &&
@@ -774,13 +841,20 @@ class CartNotifier extends Notifier<List<CartItem>> {
             scopeId: scopeId,
           );
           if (existingDb != null && (existingDb['is_deleted'] as int? ?? 0) == 0) {
-            await OfflineRepository.saveScopedCartToDb(
-              ownerUserId: userId,
-              scopeId: scopeId,
-              revision: (existingDb['revision'] as String?) ?? revision,
-              itemsJson: (existingDb['items_json'] as String?) ?? '[]',
-              pendingDraftId: draftId,
-            );
+            final dbRev = (existingDb['revision'] as String?) ?? revision;
+            final dbItemsJson = (existingDb['items_json'] as String?) ?? '[]';
+            final dbItems = _decodeCart(dbItemsJson);
+            final dbFp = '${dbRev}_${_basketFingerprint(dbItems)}';
+            if (dbFp == fp) {
+              await OfflineRepository.saveScopedCartToDb(
+                ownerUserId: userId,
+                scopeId: scopeId,
+                revision: dbRev,
+                itemsJson: dbItemsJson,
+                pendingDraftId: draftId,
+                pendingDraftFp: fp,
+              );
+            }
           }
         } catch (e) {
           ref.read(lastCartRecoveryErrorProvider.notifier).state =
@@ -1219,6 +1293,9 @@ class CartNotifier extends Notifier<List<CartItem>> {
           }
         } else {
           final encoded = _encodeCart(items);
+          final currentFp = '${revision}_${_basketFingerprint(items)}';
+          final boundDraftId = (_pendingDraftFp == currentFp) ? _pendingDraftId : null;
+          final boundDraftFp = (_pendingDraftFp == currentFp) ? _pendingDraftFp : null;
           bool dbWrote = false;
           if (LocalDatabase.instance.isInitialized) {
             try {
@@ -1227,13 +1304,19 @@ class CartNotifier extends Notifier<List<CartItem>> {
                 scopeId: scopeId,
                 revision: revision,
                 itemsJson: encoded,
-                pendingDraftId: _pendingDraftId,
+                pendingDraftId: boundDraftId,
+                pendingDraftFp: boundDraftFp,
               );
               dbWrote = true;
             } catch (e) {
               ref.read(lastCartRecoveryErrorProvider.notifier).state =
                   'Could not save cart changes to SQLite storage: $e';
             }
+          }
+          if (boundDraftId == null) {
+            try {
+              await prefs.remove(_pendingDraftKey(userId, scopeId));
+            } catch (_) {}
           }
           bool wroteCart = false;
           try {
@@ -1283,6 +1366,14 @@ class CartNotifier extends Notifier<List<CartItem>> {
     });
   }
 
+  void _detachDraftIfChanged(String revision) {
+    final fp = '${revision}_${_basketFingerprint(state)}';
+    if (_pendingDraftId != null && _pendingDraftFp != fp) {
+      _pendingDraftId = null;
+      _pendingDraftFp = null;
+    }
+  }
+
   void addItem(Variant variant) {
     final userId = _activeUserId;
     final scopeId = _activeScopeId;
@@ -1307,6 +1398,7 @@ class CartNotifier extends Notifier<List<CartItem>> {
         CartItem(variant: variant, qty: 1, lineId: _uuid.v4()),
       ];
     }
+    _detachDraftIfChanged(rev);
     _persistCart(List<CartItem>.from(state), userId, scopeId, rev, isFresh);
   }
 
@@ -1338,6 +1430,7 @@ class CartNotifier extends Notifier<List<CartItem>> {
         CartItem(variant: variant, qty: qty, lineId: _uuid.v4()),
       ];
     }
+    _detachDraftIfChanged(rev);
     _persistCart(List<CartItem>.from(state), userId, scopeId, rev, isFresh);
   }
 
@@ -1360,6 +1453,7 @@ class CartNotifier extends Notifier<List<CartItem>> {
               )
             : i)
         .toList();
+    _detachDraftIfChanged(rev);
     _persistCart(List<CartItem>.from(state), userId, scopeId, rev, isFresh);
   }
 
@@ -1374,6 +1468,7 @@ class CartNotifier extends Notifier<List<CartItem>> {
     final rev = _activeRevision;
     final isFresh = _freshBasketAfterSubmit;
     if (state.isNotEmpty) _freshBasketAfterSubmit = false;
+    _detachDraftIfChanged(rev);
     _persistCart(List<CartItem>.from(state), userId, scopeId, rev, isFresh);
   }
 
