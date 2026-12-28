@@ -12,6 +12,7 @@ plugins {
 // Keep test installs away from the client's package and pending device data.
 val appEnvironment = providers.gradleProperty("dart-defines").orNull.orEmpty()
     .split(",")
+    .filter { it.isNotBlank() }
     .map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
     .filter { it.startsWith("APP_ENV=") }
     .singleOrNull()
@@ -21,6 +22,64 @@ val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+val storeFilePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+val storePasswordProp = keystoreProperties.getProperty("storePassword")?.trim().orEmpty()
+val keyAliasProp = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
+val keyPasswordProp = keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
+val resolvedStoreFile = if (storeFilePath.isNotEmpty()) file(storeFilePath) else null
+val hasCompleteReleaseSigning = keystorePropertiesFile.exists() &&
+    storeFilePath.isNotEmpty() &&
+    storePasswordProp.isNotEmpty() &&
+    keyAliasProp.isNotEmpty() &&
+    keyPasswordProp.isNotEmpty() &&
+    resolvedStoreFile != null &&
+    resolvedStoreFile.isFile
+
+gradle.taskGraph.whenReady {
+    val runsRelease = allTasks.any { task ->
+        task.project == project && (
+            task.name.contains("Release", ignoreCase = true) ||
+                task.name.startsWith("bundle", ignoreCase = true) && task.name.contains("Release", ignoreCase = true)
+            )
+    }
+    if (runsRelease) {
+        if (keystorePropertiesFile.exists() && !hasCompleteReleaseSigning) {
+            throw GradleException(
+                "android/key.properties exists but is incomplete or storeFile does not exist. " +
+                    "Refusing to fall back to debug signing."
+            )
+        }
+        if (appEnvironment == "production" && !hasCompleteReleaseSigning) {
+            throw GradleException(
+                "Production Android release build requires complete android/key.properties " +
+                    "(storeFile, storePassword, keyAlias, keyPassword) and an existing keystore file. " +
+                    "Silent debug signing fallback is disabled for production."
+            )
+        }
+        if (appEnvironment != "production" && !hasCompleteReleaseSigning) {
+            logger.warn(
+                "Non-production (${appEnvironment ?: "local"}) release build is using debug signing " +
+                    "for isolated R8 verification only. Never distribute this APK."
+            )
+        }
+    }
+}
+
+// Shorebird uploads as part of its command. Gate the produced APK inside
+// Gradle, including the actual publishing rebuild after the dry run.
+if (System.getenv("JP_VERIFY_RELEASE_APK") == "1") {
+    val verifyApk = tasks.register<Exec>("verifyProductionApk") {
+        commandLine(
+            "python3",
+            rootProject.file("../../scripts/phase0/verify_release.py").absolutePath,
+            layout.buildDirectory.file("outputs/apk/release/app-release.apk").get().asFile.absolutePath,
+        )
+    }
+    tasks.matching { it.name == "assembleRelease" }.configureEach {
+        require(appEnvironment == "production") { "Expected production dart-defines" }
+        finalizedBy(verifyApk)
+    }
 }
 
 android {
@@ -49,34 +108,26 @@ android {
 
     signingConfigs {
         create("release") {
-            val storeFilePath = keystoreProperties.getProperty("storeFile")
-            if (storeFilePath != null) {
-                storeFile = file(storeFilePath)
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+            if (hasCompleteReleaseSigning) {
+                storeFile = resolvedStoreFile
+                storePassword = storePasswordProp
+                keyAlias = keyAliasProp
+                keyPassword = keyPasswordProp
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
-        }
-    }
-}
-
-// Defer checks until a release is actually requested so debug builds remain keyless.
-tasks.matching { it.name == "preReleaseBuild" || it.name == "validateSigningRelease" }.configureEach {
-    doFirst {
-        check(listOf("storeFile", "keyAlias", "keyPassword", "storePassword").all {
-            !keystoreProperties.getProperty(it).isNullOrBlank()
-        }) { "Release signing requires android/key.properties and a managed keystore." }
-        val alias = keystoreProperties.getProperty("keyAlias")
-        val store = file(keystoreProperties.getProperty("storeFile"))
-        check(store.isFile && !store.name.equals("debug.keystore", ignoreCase = true) &&
-            !alias.equals("androiddebugkey", ignoreCase = true)) {
-            "Missing release keystore or debug signing identity configured."
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            signingConfig = if (hasCompleteReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

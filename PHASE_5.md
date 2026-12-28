@@ -1,6 +1,6 @@
 # Phase 5 — Tally Connection, Company-Side Worker & Master Data
 
-**Status:** Phase 5 Remediation & Hardening Complete Locally (PostgreSQL 18 `001`–`036`, `verify_phase5.py`, **18/18** `test/phase5` including real `worker_main.dart` executable test against synthetic relay + loopback Tally, **12/12** `test/review` including N07–N08, **3/3** `isolated_test.dart`, **179/179** full Flutter suite, and Android/Windows debug builds). Live worker pairing, activation, real master mutations, and voucher posting remain disabled pending isolated Tally test-company acceptance and accountant sign-off.
+**Status:** Phase 5 Complete Locally After Post-`036` Response-Guard Review (PostgreSQL 18 `001`–`036`, cross-platform `scripts/phase5/verify_phase5.py`, **6/6** `phase5_direct_identity_matrix_test.dart`, **28/28** `test/review` incl. `N07`–`N08`, `R05`–`R07`, and `G03`, **3/3** `isolated_test.dart`, **215/215** full Flutter suite, Android/Windows debug builds, and R8 minification passed). Live worker pairing, activation, real master mutations, voucher posting, and hosted Ubuntu CI confirmation remain disabled/pending isolated Tally test-company acceptance and accountant sign-off.
 
 ---
 

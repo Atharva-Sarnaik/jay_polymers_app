@@ -8,9 +8,12 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts' / 'phase0'))
+from pg_tools import pg_ctl_start_options, resolve_pg_tool, verify_pg_tools
 
 STUBS = """
 CREATE ROLE supabase_auth_admin;
@@ -37,6 +40,7 @@ def main():
     parser.add_argument('--pg-bin', type=Path, required=True)
     args = parser.parse_args()
     bin_dir = args.pg_bin.resolve()
+    pg_bins = verify_pg_tools(bin_dir, ('initdb', 'pg_ctl', 'psql'))
 
     with tempfile.TemporaryDirectory(prefix='jay_p6_pg_') as tmp_dir:
         tmp = Path(tmp_dir)
@@ -54,9 +58,10 @@ def main():
             env['PGPORT'] = str(sock.getsockname()[1])
 
         def run(tool, *tool_args, stdin=''):
+            exe = pg_bins.get(tool) or resolve_pg_tool(bin_dir, tool)
             with tempfile.TemporaryFile(dir=tmp) as output:
                 res = subprocess.run(
-                    [str(bin_dir / tool), *tool_args],
+                    [str(exe), *tool_args],
                     env=env,
                     input=stdin,
                     stdout=output,
@@ -77,7 +82,7 @@ def main():
         def assert_fails(statement, expected_substr, label):
             with tempfile.TemporaryFile(dir=tmp) as output:
                 res = subprocess.run(
-                    [str(bin_dir / 'psql'), '-d', 'test_p6', '-Atq', '-v', 'ON_ERROR_STOP=1'],
+                    [str(pg_bins['psql']), '-d', 'test_p6', '-Atq', '-v', 'ON_ERROR_STOP=1'],
                     env=env,
                     input=statement,
                     stdout=output,
@@ -94,7 +99,7 @@ def main():
         pw = tmp / 'pw'
         pw.write_text(env['PGPASSWORD'], encoding='utf-8')
         run('initdb', '-D', str(data), '-U', env['PGUSER'], '-A', 'scram-sha-256', '--pwfile', str(pw), '-E', 'UTF8', '--no-locale')
-        run('pg_ctl', '-D', str(data), '-o', f"-p {env['PGPORT']} -h 127.0.0.1", '-l', str(tmp / 'pg.log'), 'start')
+        run('pg_ctl', '-D', str(data), '-o', pg_ctl_start_options(env['PGPORT']), '-l', str(tmp / 'pg.log'), '-w', 'start')
         try:
             sql('CREATE DATABASE test_p6;', db='postgres')
             sql(STUBS)
@@ -165,12 +170,26 @@ def main():
                 with ThreadPoolExecutor(max_workers=4) as pool:
                     return list(pool.map(lambda uid: json.loads(sql(rpc(expr).replace(admin_id,uid))),
                                          [admin_id,accountant]*2))
+            sql(f"update customers set tally_guid=null where id='{cust_id}'")
+            assert_fails(rpc(issue),'ledger GUID','missing buyer mapping')
+            assert sql('select count(*) from invoice_jobs')=='0'
+            sql(f"update customers set tally_guid='guid-c1' where id='{cust_id}'")
             claims = race(issue)
             assert len({j['id'] for j in claims})==1
             job, = [j for j in claims if j['token']]
             sql("update invoice_jobs set expires_at=now()-interval '1 second'")
             previous = job['token']
+            original_id = job['id']
+            sql("update tally_config set company_name='Changed Co'")
+            changed = sql('select config_version from tally_config')
+            assert_fails(rpc(f"issue_invoice('{order}',1,'TALLY',{changed})"),'Issuer changed','wrong route')
+            sql("update tally_config set company_name='Sandbox Co'")
+            sql("update tally_config set company_name=company_name")
+            version = sql('select config_version from tally_config')
+            issue = f"issue_invoice('{order}',1,'TALLY',{version})"
             job = json.loads(sql(rpc(issue)))
+            assert job['id']==original_id and str(job['config_version'])==version
+            assert sql('select issuance_config_version from orders')==version
             assert_fails(rpc(f"invoice_event('{order}','SEND','{previous}')"),'lease','expired')
             assert job['token'] and json.loads(sql(rpc(issue)))['token'] is None
             token = job['token']
@@ -237,7 +256,10 @@ def main():
             catalog['verify'](sql, rpc, assert_fails, admin_id, cust_id, var_id, order)
             print("Invoice tests passed")
         finally:
-            run('pg_ctl', '-D', str(data), '-m', 'immediate', 'stop')
+            try:
+                run('pg_ctl', '-D', str(data), '-m', 'immediate', '-w', 'stop')
+            except Exception:
+                pass
 
 
 if __name__ == '__main__':

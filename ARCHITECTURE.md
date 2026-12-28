@@ -340,7 +340,7 @@ c:\Users\Atharva Sarnaik\Desktop\POLYMERS APP\
 │   ├── split_by_brands.py           # Catalog splitting and fuzzy brand normalizer
 │   └── upload_catalog.js            # Retired direct upload entry point
 ├── supabase/                        # Backend assets
-│   ├── migrations/                  # Ordered migrations 001 through 040
+│   ├── migrations/                  # Ordered migrations 001 through 041
 │   └── functions/                   # Deno Edge Functions (generate-invoice, generate-chit)
 └── jay_polymers_app/                # Flutter frontend project
     ├── pubspec.yaml                 # Dependencies & Flutter configurations

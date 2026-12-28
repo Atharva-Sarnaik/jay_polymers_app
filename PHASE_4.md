@@ -1,6 +1,6 @@
 # Phase 4 — Offline Orders, Scoped Outbox & Cart Durability
 
-**Status:** Phase 4 Remediation & Hardening Complete Locally (migrations `001`–`036`, **12/12** `test/review` including N01–N06, **10/10** `phase4_offline_integrity_test.dart`, **31/31** `test/phase4`, **179/179** full Flutter suite, and Android/Windows debug builds). Live Supabase deployment, real mobile reconnect field testing, and existing-client upgrade verification remain pending external rollout.
+**Status:** Phase 4 Complete Locally After Post-`036` Response-Guard Review (`001`–`036`, **28/28** `test/review` incl. `N01`–`N06`, `R01`–`R04`, and `G01`–`G02`, **4/4** `phase4_response_guards_matrix_test.dart`, **215/215** full Flutter suite, **5/5** PG 18 verification suites, Android debug APK verified via `check_android.py`, Windows debug build, and R8 minification passed). Live Supabase deployment, real mobile reconnect field testing, hosted Ubuntu CI confirmation, and existing-client upgrade verification remain pending external rollout.
 
 ---
 

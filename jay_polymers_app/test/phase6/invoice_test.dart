@@ -129,14 +129,14 @@ void main() {
             seenXml.add(req.body);
             if (req.body.contains('VoucherByRef')) {
               return http.Response(
-                '<ENVELOPE><BODY><DATA/></BODY></ENVELOPE>',
+                '<ENVELOPE><SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY><BODY><DATA/></BODY></ENVELOPE>',
                 200,
               );
             }
             if (req.body.contains('SundryDebtorsCollection')) {
               events.add('ledger');
               return http.Response(
-                '<ENVELOPE><LEDGER NAME="Dealer A"><ISBILLWISEON>${scenario == "no bill" ? "No" : "Yes"}</ISBILLWISEON></LEDGER></ENVELOPE>',
+                '<ENVELOPE><SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY><LEDGER NAME="Dealer A"><ISBILLWISEON>${scenario == "no bill" ? "No" : "Yes"}</ISBILLWISEON></LEDGER></ENVELOPE>',
                 200,
               );
             }

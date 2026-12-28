@@ -3,7 +3,7 @@
 A cross-platform (Windows Desktop & Android Mobile) B2B Order Management and Catalog Application built for **Jay Polymers** (distributor of agricultural and industrial pipes, valves, fittings, and polymers brands like Kisan, Vectus, Finolex, Ashirvad, Kothari, and more).
 
 > **Staging handoff**
-> Follow the [installation and rollout runbook](PHASE_10.md) through migration 040. The [staging checklist](PHASE_6_8_RELEASE_CHECKLIST.md) remains required before publication.
+> Follow the [installation and rollout runbook](PHASE_10.md) through migration 041. The [staging checklist](PHASE_6_8_RELEASE_CHECKLIST.md) remains required before publication.
 
 ---
 

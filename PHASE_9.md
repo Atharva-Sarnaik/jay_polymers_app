@@ -1,6 +1,6 @@
 # Phase 9 operations and scale
 
-Implementation on top of cfe246c, migration 040. See [acceptance criteria](REMEDIATION_TRACKER.md#phase-9). Local engineering evidence is separate from production acceptance.
+Implementation on top of 05a8d25, migration 041. See [acceptance criteria](REMEDIATION_TRACKER.md#phase-9). Local engineering evidence is separate from production acceptance.
 
 ## Operator guide
 
@@ -16,7 +16,7 @@ Open Operations Overview and select Review operations. A case shows a support ID
 | ID | Local implementation | Further acceptance |
 | --- | --- | --- |
 | R01 | History and queue use creation time and UUID. Customer caching pages by UUID before sorting. Credit checks stop if authoritative exposure is unavailable. | Compare scoped aggregates and representative lookup results under a low PostgREST cap in staging. |
-| R02 | Migration 040 adds order publication where available. Queue subscriptions and resume trigger a fresh read. History and KPIs support resume and explicit refresh. | Disconnect two real clients and verify recovery after status changes. |
+| R02 | Migration 041 adds order publication where available. Queue subscriptions and resume trigger a fresh read. History and KPIs support resume and explicit refresh. | Disconnect two real clients and verify recovery after status changes. |
 | R03 | accounting_queue_page joins representative and customer names in one authorized request per page. Server-side credit and transactional discounts. Removed duplicate image propagation already performed by migration 015. | Measure production-shaped latency and request counts. Set budgets after observing staging. |
 | R04 | Append-only client permissions for order_activity. Restricted operation_cases and order_timeline combine records from migrations 037 and 038. | Trace a real test-company recovery through reprint and reversal. External and older records can lack an actor. Offline issues and authorization denials still need separate review. |
 | R05 | BillingCommands owns issuance, publication, chit creation and discounts. AdminCommands owns direct table writes. The boundary test checks feature files for direct table mutations and billing calls. | Review other RPCs invoked by widgets and confirm parity on the signed build. |
@@ -27,8 +27,8 @@ Open Operations Overview and select Review operations. A case shows a support ID
 
 Run the asset report on a restored database with complete visibility. It considers only brand, series and product images. Treat each returned object ID as a review candidate. Verify encoded URLs, catalog history, pending uploads and offline replicas. Retain issued invoices, chits, receipts, unresolved attempts and business records. Run the local report on a read-only copy of the device database. PROTECT excludes the entry from cleanup. VERIFY_RECEIPT requires matching owner, remote order, line data and receipt before any later decision. Preserve all originals until backup and restoration are verified.
 
-[Database checks](scripts/sql/phase9_checks.sql) are synthetic and belong only in the disposable test cluster. PGlite applied 001 through 040 both cleanly and with the pre-037 legacy fixture. SAFE-1 and sold.pdf survived. The tests checked 1,051 tied orders in seven-row pages, exposure of 12,974,595 paise, unauthorized access, event history, redaction and client write restrictions. The SQLite fixture protected five records and selected one for receipt review. The linked database was inspected read-only. A separate in-memory copy upgraded from 015 through 040 preserved the checked order, invoice, payment and line fields. The admin invoice access check succeeded for existing orders. request_invoice_document records authorization, which does not prove download or printing.
+[Database checks](scripts/sql/phase9_checks.sql) are synthetic and belong only in the disposable test cluster. PGlite applied 001 through 041 both cleanly and with the pre-037 legacy fixture. SAFE-1 and sold.pdf survived. The tests checked 1,051 tied orders in seven-row pages, exposure of 12,974,595 paise, unauthorized access, event history, redaction and client write restrictions. The SQLite fixture protected five records and selected one for receipt review. The linked database was inspected read-only. A separate in-memory copy upgraded from 015 through 041 preserved the checked order, invoice, payment and line fields. The admin invoice access check succeeded for existing orders. request_invoice_document records authorization, which does not prove download or printing.
 
 ## Pricing imported items
 
-An administrator opens the series, edits the item, enters a positive MRP and selects Save. Migration 039 keeps unpriced rows inactive. Migration 040 activates a nonarchived zero-price item on that save. A missing SKU can remain empty for an existing imported item. New products still require verified SKUs. Never enter a free-item reason as a placeholder for missing prices. The isolated test priced all unpriced items and rolled back the transaction.
+An administrator opens the series, edits the item, enters a positive MRP and selects Save. Migration 039 keeps unpriced rows inactive. Migration 041 activates a nonarchived zero-price item on that save. A missing SKU can remain empty for an existing imported item. New products still require verified SKUs. Never enter a free-item reason as a placeholder for missing prices. The isolated test priced all unpriced items and rolled back the transaction.

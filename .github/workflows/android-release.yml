@@ -4,24 +4,41 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'auto = release if new version else Shorebird patch'
-        required: false
+        description: 'auto = release if absent else patch; release = require new; patch = require existing'
+        required: true
         default: 'auto'
         type: choice
         options:
           - auto
           - release
           - patch
+      expected_version:
+        description: 'Optional safety check: must match pubspec.yaml version (e.g. 1.0.3+3)'
+        required: false
+        default: ''
+        type: string
+      flutter_version:
+        description: 'Optional Flutter version for patching an older release (leave empty to use .flutter-version)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ota-release
+  cancel-in-progress: false
 
 jobs:
-  verify:
+  regression:
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
   build-and-publish:
-    needs: verify
+    needs: regression
     if: github.ref == 'refs/heads/main'
-    environment: production
-    concurrency: production-android
     runs-on: ubuntu-latest
+    environment: production
     defaults:
       run:
         working-directory: jay_polymers_app
@@ -29,105 +46,167 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify signing and Shorebird secrets exist
+      - name: Verify required signing, Shorebird, and production config secrets
         env:
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SB_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          PROD_SUPABASE_URL: ${{ secrets.PROD_SUPABASE_URL }}
+          PROD_SUPABASE_ANON_KEY: ${{ secrets.PROD_SUPABASE_ANON_KEY }}
         run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PW" ] || [ -z "$KEY_PW" ] || [ -z "$KEY_ALIAS" ] || [ -z "$SB_TOKEN" ]; then
-            echo "::error::Missing required secrets (ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS, SHOREBIRD_TOKEN)."
-            exit 1
-          fi
+          set -euo pipefail
+          for name in ANDROID_CERT_SHA256 KEYSTORE_B64 STORE_PW KEY_PW KEY_ALIAS SB_TOKEN PROD_SUPABASE_URL PROD_SUPABASE_ANON_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required production release secret for ${name}."
+              exit 1
+            fi
+          done
+          python3 - <<'PY'
+          import os, sys, re
+          if not re.fullmatch(r'[0-9a-fA-F]{64}', os.environ['ANDROID_CERT_SHA256'].strip().replace(':','')):
+              sys.exit('Invalid production certificate SHA-256.')
+          from urllib.parse import urlparse
+          url = os.environ["PROD_SUPABASE_URL"].strip()
+          parsed = urlparse(url)
+          if parsed.scheme != "https" or not parsed.hostname or parsed.hostname in ("127.0.0.1", "localhost", "example.com"):
+              sys.exit("PROD_SUPABASE_URL must be a valid non-local HTTPS URL.")
+          PY
 
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
+
+      - name: Resolve Flutter version input
+        id: sdk
+        env:
+          REQUESTED_FLUTTER: ${{ inputs.flutter_version }}
+        run: |
+          set -euo pipefail
+          PINNED=$(tr -d '\r\n ' < .flutter-version)
+          TARGET="${REQUESTED_FLUTTER:-$PINNED}"
+          echo "pinned=${PINNED}" >> "$GITHUB_OUTPUT"
+          echo "target=${TARGET}" >> "$GITHUB_OUTPUT"
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.50.4'
+          flutter-version: ${{ steps.sdk.outputs.target }}
           channel: stable
 
       - uses: shorebirdtech/setup-shorebird@v1
         with:
           cache: true
 
-      - name: Decode Android release keystore
+      - name: Install locked dependencies
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+
+      - name: Plan Shorebird release vs patch (fail-closed)
+        id: plan
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          MODE_INPUT: ${{ inputs.mode }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          REQUESTED_FLUTTER: ${{ inputs.flutter_version }}
+        run: |
+          set -uo pipefail
+          RELEASES_FILE="$RUNNER_TEMP/shorebird-releases.json"
+          shorebird releases list --json > "$RELEASES_FILE" 2>&1
+          RC=$?
+          set -e
+          python3 ../scripts/phase0/shorebird_plan.py \
+            --mode "$MODE_INPUT" \
+            --pubspec pubspec.yaml \
+            --flutter-version-file .flutter-version \
+            --shorebird-yaml shorebird.yaml \
+            --releases-json "$RELEASES_FILE" \
+            --releases-exit-code "$RC" \
+            --requested-flutter-version "$REQUESTED_FLUTTER" \
+            --expected-version "$EXPECTED_VERSION" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Materialize production dart-defines and Android keystore in temp/local paths
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PROD_SUPABASE_URL: ${{ secrets.PROD_SUPABASE_URL }}
+          PROD_SUPABASE_ANON_KEY: ${{ secrets.PROD_SUPABASE_ANON_KEY }}
+          PROD_RELEASE_MANIFEST_URL: ${{ secrets.PROD_RELEASE_MANIFEST_URL }}
         run: |
+          set -euo pipefail
+          umask 077
           echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
-          cat <<EOF > android/key.properties
-          storePassword=$STORE_PW
-          keyPassword=$KEY_PW
-          keyAlias=$KEY_ALIAS
-          storeFile=upload-keystore.jks
-          EOF
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n' \
+            "$STORE_PW" "$KEY_PW" "$KEY_ALIAS" > android/key.properties
+          python3 - <<'PY'
+          import json, os, pathlib
+          data = {
+              "APP_ENV": "production",
+              "SUPABASE_URL": os.environ["PROD_SUPABASE_URL"].strip(),
+              "SUPABASE_ANON_KEY": os.environ["PROD_SUPABASE_ANON_KEY"].strip(),
+          }
+          manifest = os.environ.get("PROD_RELEASE_MANIFEST_URL", "").strip()
+          if manifest:
+              data["RELEASE_MANIFEST_URL"] = manifest
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "prod-dart-defines.json"
+          out.write_text(json.dumps(data), encoding="utf-8")
+          PY
 
-      - name: Install dependencies
-        run: flutter pub get --enforce-lockfile
+          dart ../scripts/phase0/check_release_config.dart "$RUNNER_TEMP/prod-dart-defines.json"
 
-      - name: Validate production client configuration
-        env:
-          CLIENT_URL: ${{ vars.PRODUCTION_SUPABASE_URL }}
-          CLIENT_KEY: ${{ secrets.PRODUCTION_SUPABASE_ANON_KEY }}
-        run: dart tool/phase10_client_config.dart "$RUNNER_TEMP/client.json"
-
-      - name: Determine release vs Shorebird patch
-        id: plan
-        env:
-          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-          MODE_INPUT: ${{ github.event.inputs.mode || 'auto' }}
-        run: |
-          APP_VERSION=$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
-          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
-
-          if [ "$MODE_INPUT" = "release" ] || [ "$MODE_INPUT" = "patch" ]; then
-            echo "action=${MODE_INPUT}" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          shorebird releases list --json > "$RUNNER_TEMP/releases.json"
-          jq -e '.data.releases | type == "array"' "$RUNNER_TEMP/releases.json" >/dev/null
-          if jq -e --arg version "$APP_VERSION" 'any(.data.releases[]; .version == $version)' "$RUNNER_TEMP/releases.json" >/dev/null; then
-            echo "action=patch" >> "$GITHUB_OUTPUT"
-          else
-            echo "action=release" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Verify signed release candidate before publishing
-        if: steps.plan.outputs.action == 'release'
-        env:
-          EXPECTED_CERT: ${{ vars.ANDROID_SIGNER_SHA256 }}
-          INSTALLED_VERSION: ${{ vars.ANDROID_INSTALLED_VERSION_CODE }}
-        run: |
-          flutter build apk --release --no-pub --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/client.json"
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          python ../scripts/phase0/check_android.py --build-tools "$tools" --candidate build/app/outputs/flutter-apk/app-release.apk --signer "$EXPECTED_CERT" --previous-version "$INSTALLED_VERSION"
-
-      - name: Build & publish Shorebird Android release APK
+      - name: Verify signed APK before production publication
         if: steps.plan.outputs.action == 'release'
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-        run: shorebird release android --artifact apk --flutter-version=3.50.4 -- --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/client.json"
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+          APP_VERSION: ${{ steps.plan.outputs.app_version }}
+          INSTALLED_CODE: ${{ vars.ANDROID_INSTALLED_VERSION_CODE }}
+          JP_VERIFY_RELEASE_APK: '1'
+        run: |
+          set -euo pipefail
+          python3 -c "import os,sys; v=int(os.environ['INSTALLED_CODE']); sys.exit(0 if 0 < v < int(os.environ['APP_VERSION'].split('+')[-1]) else 'Version code must increase')"
+          build_release() {
+            shorebird release android --artifact apk "$@" \
+              --flutter-version="${{ steps.plan.outputs.flutter_version }}" \
+              -- --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/prod-dart-defines.json"
+          }
+          check_apk() {
+            git diff --exit-code -- pubspec.lock
+            python3 ../scripts/phase0/verify_release.py build/app/outputs/flutter-apk/app-release.apk
+          }
+          build_release --dry-run
+          check_apk
+          build_release
+          check_apk
 
       - name: Upload Shorebird release APK artifact
         if: steps.plan.outputs.action == 'release'
         uses: actions/upload-artifact@v4
         with:
           name: jay-polymers-oms-android-apk
-          path: jay_polymers_app/build/app/outputs/flutter-apk/*.apk
+          path: jay_polymers_app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
-      - name: Publish Shorebird OTA patch (~1-2 MB)
+      - name: Publish Shorebird OTA patch
         if: steps.plan.outputs.action == 'patch'
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-        run: shorebird patch android --release-version="${{ steps.plan.outputs.app_version }}" --track=stable -- --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/client.json"
+        run: |
+          set -euo pipefail
+          shorebird patch android \
+            --release-version="${{ steps.plan.outputs.app_version }}" \
+            --track=stable \
+            -- --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/prod-dart-defines.json"
+
+      - name: Clean up signing material and temporary files
+        if: always()
+        run: |
+          rm -f android/app/upload-keystore.jks android/key.properties
+          rm -f "$RUNNER_TEMP/prod-dart-defines.json" "$RUNNER_TEMP/shorebird-releases.json"

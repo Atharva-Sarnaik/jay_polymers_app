@@ -51,7 +51,9 @@ abstract class TallyGateway {
     }
     return DirectTallyGateway(
       host: config.host,
+      boundCompany: config.companyName,
       directDisabled: false,
+      expectedCompanyGuid: config.companyGuid,
     );
   }
 }
@@ -295,15 +297,55 @@ class WorkerTallyGateway implements TallyGateway {
     String companyName,
     String reference,
   ) async {
-    final res = await _runReadOnlyJob('FIND_VOUCHER', companyName, payload: {'reference': reference});
-    if (res['found'] != true) return null;
+    final cleanRef = reference.trim();
+    if (cleanRef.isEmpty) {
+      throw const TallyValidationException('Voucher reference is required for lookup.');
+    }
+    final res = await _runReadOnlyJob('FIND_VOUCHER', companyName, payload: {'reference': cleanRef});
+    final status = (res['status'] as String?)?.trim().toUpperCase() ?? '';
+    final respCompany = (res['company_name'] as String?)?.trim();
+    if (respCompany != null &&
+        respCompany.isNotEmpty &&
+        respCompany.toLowerCase() != companyName.trim().toLowerCase()) {
+      throw TallyValidationException(
+        'Voucher lookup company mismatch: expected "$companyName", got "$respCompany".',
+      );
+    }
+    if (status == 'AMBIGUOUS' ||
+        status == 'IDENTITY_MISMATCH' ||
+        status == 'INCOMPLETE_IDENTITY' ||
+        status == 'COMPANY_MISMATCH') {
+      throw TallyValidationException(
+        (res['error'] as String?) ?? 'Unresolved voucher lookup ($status) for reference "$cleanRef".',
+      );
+    }
+    if (res['found'] != true) {
+      if (status.isNotEmpty && status != 'ABSENT') {
+        throw TallyValidationException(
+          'Unexpected voucher lookup status "$status" for reference "$cleanRef".',
+        );
+      }
+      return null;
+    }
+    final returnedRef = (res['reference'] as String?)?.trim() ?? '';
+    final vchNum = (res['voucher_number'] as String?)?.trim() ?? '';
+    if (returnedRef.isEmpty || returnedRef.toLowerCase() != cleanRef.toLowerCase()) {
+      throw TallyValidationException(
+        'Worker returned mismatched voucher reference "$returnedRef" for requested "$cleanRef".',
+      );
+    }
+    if (vchNum.isEmpty) {
+      throw TallyValidationException(
+        'Worker returned voucher for "$cleanRef" without a valid VOUCHERNUMBER.',
+      );
+    }
     return (
-      voucherNumber: res['voucher_number'] as String?,
+      voucherNumber: vchNum,
       masterId: res['master_id'] as String?,
       guid: res['guid'] as String?,
       partyName: res['party_name'] as String?,
       amount: (res['amount'] as num?)?.toDouble(),
-      reference: res['reference'] as String?,
+      reference: returnedRef,
       date: res['date'] as String?,
     );
   }
@@ -349,25 +391,41 @@ class WorkerTallyGateway implements TallyGateway {
 /// Gated by server-controlled `direct_client_tally_disabled` switch.
 class DirectTallyGateway implements TallyGateway {
   final String host;
+  final String? boundCompany;
   final bool directDisabled;
+  final String? expectedCompanyGuid;
 
   const DirectTallyGateway({
     required this.host,
+    this.boundCompany,
     this.directDisabled = false,
+    this.expectedCompanyGuid,
   });
 
   Future<Map<String, dynamic>> readInvoice(String company, Order order) async {
-    _requireAllowed();
+    _requireAllowed(company);
     Map<String, dynamic>? result;
     await TallyClient.findVoucherByReference(
       host, company, 'ORD-${order.id.toUpperCase()}',
+      expectedCompanyGuid: expectedCompanyGuid,
       date: order.invoicedAt,
       inspect: (doc) { result = invoiceEvidence(doc); },
     );
     return result!;
   }
 
-  void _requireAllowed() {
+  void _requireConfig(TallyConfig config) {
+    _requireAllowed(config.companyName);
+    if (config.host != host || (expectedCompanyGuid != null && expectedCompanyGuid != config.companyGuid)) {
+      throw const TallyValidationException('Tally configuration changed. Reload before continuing.');
+    }
+  }
+
+  void _requireAllowed(String company) {
+    if (company.trim().isEmpty || (boundCompany != null &&
+        company.trim().toLowerCase() != boundCompany!.trim().toLowerCase())) {
+      throw const TallyValidationException('Expected the configured Tally company.');
+    }
     if (directDisabled) {
       throw StateError(
         'Direct Tally HTTP access is disabled by administrator. Use the company-side Windows worker.',
@@ -377,38 +435,58 @@ class DirectTallyGateway implements TallyGateway {
 
   @override
   Future<TallyConnectionResult> testConnection(String expectedCompany) {
-    _requireAllowed();
-    return TallyClient.testConnection(host, expectedCompany);
+    _requireAllowed(expectedCompany);
+    return TallyClient.testConnection(host, expectedCompany, expectedCompanyGuid: expectedCompanyGuid);
   }
 
   @override
   Future<List<TallyLedger>> fetchLedgers(String companyName) {
-    _requireAllowed();
-    return TallyClient.fetchLedgers(host, companyName);
+    _requireAllowed(companyName);
+    return TallyClient.fetchLedgers(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
   Future<List<TallyStockItem>> fetchStockItems(String companyName) {
-    _requireAllowed();
-    return TallyClient.fetchStockItems(host, companyName);
+    _requireAllowed(companyName);
+    return TallyClient.fetchStockItems(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
   Future<List<TallyStockBalance>> fetchStockSummary(String companyName) {
-    _requireAllowed();
-    return TallyClient.fetchStockSummary(host, companyName);
+    _requireAllowed(companyName);
+    return TallyClient.fetchStockSummary(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
   Future<TallyStockBatchResult> fetchStockSummaryBatch(String companyName) {
-    _requireAllowed();
-    return TallyClient.fetchStockSummaryBatch(host, companyName);
+    _requireAllowed(companyName);
+    return TallyClient.fetchStockSummaryBatch(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
   Future<List<TallyPendingBill>> fetchPendingBills(String companyName) {
-    _requireAllowed();
-    return TallyClient.fetchPendingBills(host, companyName);
+    _requireAllowed(companyName);
+    return TallyClient.fetchPendingBills(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
@@ -416,25 +494,30 @@ class DirectTallyGateway implements TallyGateway {
     String companyName,
     String reference,
   ) {
-    _requireAllowed();
-    return TallyClient.findVoucherByReference(host, companyName, reference);
+    _requireAllowed(companyName);
+    return TallyClient.findVoucherByReference(
+      host,
+      companyName,
+      reference,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
   }
 
   @override
   Future<TallyImportResult> upsertCustomerLedger(String companyName, Customer customer) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.upsertCustomerLedger(host, companyName, customer);
   }
 
   @override
   Future<TallyImportResult> upsertStockItem(String companyName, Variant variant) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.upsertStockItem(host, companyName, variant);
   }
 
   @override
   Future<List<String>> ensureSystemLedgers(TallyConfig config) {
-    _requireAllowed();
+    _requireConfig(config);
     return TallyClient.ensureSystemLedgers(config);
   }
 
@@ -448,7 +531,7 @@ class DirectTallyGateway implements TallyGateway {
     required String sellerGstin,
     Future<void> Function()? authorizeSend,
   }) {
-    _requireAllowed();
+    _requireConfig(config);
     return TallyClient.postSalesVoucher(
       config: config,
       order: order,

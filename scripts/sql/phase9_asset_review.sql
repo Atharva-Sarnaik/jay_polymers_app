@@ -19,7 +19,6 @@ where o.bucket_id in ('brand-logos','series-images','product-images')
     where p.path = o.name or p.path = o.bucket_id || '/' || o.name
       or right(p.path, length(o.name) + 1) = '/' || o.name
   )
-  
+
 order by o.bucket_id, o.id;
 rollback;
-

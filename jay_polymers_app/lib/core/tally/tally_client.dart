@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'export_context.dart';
 import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -294,6 +296,8 @@ class TallyClient {
   static void _validateResponseEnvelope(
     XmlDocument doc, {
     String? expectedCompany,
+    String? expectedCompanyGuid,
+    bool requireCompanyEvidence = false,
   }) {
     final hasEnvelope = doc.findAllElements('ENVELOPE').isNotEmpty;
     final hasResponse = doc.findAllElements('RESPONSE').isNotEmpty;
@@ -338,6 +342,9 @@ class TallyClient {
       throw TallyValidationException('Tally reported $errCount error(s).');
     }
 
+    if (requireCompanyEvidence && (expectedCompany == null || expectedCompany.trim().isEmpty)) {
+      throw const TallyValidationException('Tally company name is required.');
+    }
     if (expectedCompany != null && expectedCompany.trim().isNotEmpty) {
       final respCompanies = [
         ...doc.findAllElements('SVCURRENTCOMPANY'),
@@ -345,6 +352,12 @@ class TallyClient {
       ].map((e) => e.innerText.trim()).where((s) => s.isNotEmpty).toList();
 
       final distinct = respCompanies.map((c) => c.toLowerCase()).toSet();
+      if (distinct.isEmpty && requireCompanyEvidence) {
+        throw TallyValidationException(
+          'Missing Tally company identity in response; refusing to accept unverified data for "$expectedCompany".',
+        );
+      }
+
       if (distinct.length > 1) {
         throw TallyValidationException(
           'Ambiguous Tally company identity in response: ${respCompanies.join(", ")}.',
@@ -357,6 +370,24 @@ class TallyClient {
           )) {
         throw TallyValidationException(
           'Wrong Tally company: expected "$expectedCompany", got "${respCompanies.first}".',
+        );
+      }
+
+      final respGuids = [
+        ...doc.findAllElements('SVCURRENTCOMPANYGUID'),
+        ...doc.findAllElements('COMPANYGUID'),
+      ].map((e) => e.innerText.trim()).where((s) => s.isNotEmpty).toList();
+      final distinctGuids = respGuids.map((g) => g.toLowerCase()).toSet();
+      if (distinctGuids.length > 1) {
+        throw TallyValidationException(
+          'Ambiguous Tally company GUID in response: ${respGuids.join(", ")}.',
+        );
+      }
+      if (expectedCompanyGuid != null &&
+          expectedCompanyGuid.trim().isNotEmpty &&
+          (distinctGuids.isEmpty || distinctGuids.single != expectedCompanyGuid.trim().toLowerCase())) {
+        throw TallyValidationException(
+          'Tally company GUID mismatch: expected "$expectedCompanyGuid", got "${respGuids.firstOrNull}".',
         );
       }
     }
@@ -390,7 +421,15 @@ class TallyClient {
     if (response.statusCode != 200) {
       throw Exception('Tally returned HTTP ${response.statusCode}');
     }
-    return XmlDocument.parse(response.body);
+    try {
+      final doc = parseTallyExport(utf8.decode(response.bodyBytes));
+      if (xmlPayload.contains('<TALLYREQUEST>Export') && xmlPayload.contains('<SVCURRENTCOMPANY>')) {
+        await bindNativeExport(doc, () => _postXml(host, openCompaniesXml));
+      }
+      return doc;
+    } on FormatException catch (e) {
+      throw TallyValidationException(e.message);
+    }
   }
 
   static TallyImportResult parseImportResponse(XmlDocument doc) {
@@ -447,32 +486,19 @@ class TallyClient {
   /// Verifies TallyPrime / Tally.ERP 9 XML server is reachable and checks open companies.
   static Future<TallyConnectionResult> testConnection(
     String host,
-    String expectedCompany,
-  ) async {
-    const xmlPayload = '''<ENVELOPE>
-  <HEADER>
-    <TALLYREQUEST>Export Data</TALLYREQUEST>
-  </HEADER>
-  <BODY>
-    <EXPORTDATA>
-      <REQUESTDESC>
-        <REPORTNAME>List of Companies</REPORTNAME>
-        <STATICVARIABLES>
-          <SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT>
-        </STATICVARIABLES>
-      </REQUESTDESC>
-    </EXPORTDATA>
-  </BODY>
-</ENVELOPE>''';
-
+    String expectedCompany, {
+    String? expectedCompanyGuid,
+  }) async {
     try {
-      final doc = await _postXml(host, xmlPayload);
+      final doc = await _postXml(host, openCompaniesXml);
       _validateResponseEnvelope(doc);
-      final companies = doc
-          .findAllElements('COMPANYNAME')
-          .map((e) => e.innerText.trim())
-          .where((name) => name.isNotEmpty)
-          .toList();
+      final identities = openCompanies(doc);
+      final companies = identities.map((e) => e.name).toList();
+      if (expectedCompanyGuid != null && expectedCompanyGuid.trim().isNotEmpty &&
+          !identities.any((e) => e.name.toLowerCase() == expectedCompany.trim().toLowerCase() &&
+            e.guid.toLowerCase() == expectedCompanyGuid.trim().toLowerCase())) {
+        throw const TallyValidationException('Tally company GUID could not be verified.');
+      }
 
       if (companies.isEmpty) {
         return const TallyConnectionResult(
@@ -535,8 +561,9 @@ class TallyClient {
   /// Exports all Sundry Debtors ledgers from Tally.
   static Future<List<TallyLedger>> fetchLedgers(
     String host,
-    String companyName,
-  ) async {
+    String companyName, {
+    String? expectedCompanyGuid,
+  }) async {
     final safeCompany = escapeXml(companyName);
     final xmlPayload = '''<ENVELOPE>
   <HEADER>
@@ -566,7 +593,12 @@ class TallyClient {
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
-    _validateResponseEnvelope(doc, expectedCompany: companyName);
+    _validateResponseEnvelope(
+      doc,
+      expectedCompany: companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+      requireCompanyEvidence: true,
+    );
     return doc.findAllElements('LEDGER').map((el) {
       final name = el.getAttribute('NAME')?.trim() ??
           el.findElements('NAME').firstOrNull?.innerText.trim() ??
@@ -584,8 +616,9 @@ class TallyClient {
   /// Exports all Stock Items from Tally.
   static Future<List<TallyStockItem>> fetchStockItems(
     String host,
-    String companyName,
-  ) async {
+    String companyName, {
+    String? expectedCompanyGuid,
+  }) async {
     final safeCompany = escapeXml(companyName);
     final xmlPayload = '''<ENVELOPE>
   <HEADER>
@@ -613,7 +646,12 @@ class TallyClient {
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
-    _validateResponseEnvelope(doc, expectedCompany: companyName);
+    _validateResponseEnvelope(
+      doc,
+      expectedCompany: companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+      requireCompanyEvidence: true,
+    );
     return doc.findAllElements('STOCKITEM').map((el) {
       final name = el.getAttribute('NAME')?.trim() ??
           el.findElements('NAME').firstOrNull?.innerText.trim() ??
@@ -729,8 +767,9 @@ class TallyClient {
   })> fetchVoucherByMasterId(
     String host,
     String companyName,
-    String masterId,
-  ) async {
+    String masterId, {
+    String? expectedCompanyGuid,
+  }) async {
     final safeCompany = escapeXml(companyName);
     final safeId = escapeXml(masterId);
     final xmlPayload = '''<ENVELOPE>
@@ -761,7 +800,12 @@ class TallyClient {
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
-    _validateResponseEnvelope(doc, expectedCompany: companyName);
+    _validateResponseEnvelope(
+      doc,
+      expectedCompany: companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+      requireCompanyEvidence: true,
+    );
     final vouchers = doc.findAllElements('VOUCHER').toList();
     if (vouchers.isEmpty) {
       return (
@@ -809,11 +853,14 @@ class TallyClient {
     String host,
     String companyName,
     String reference, {
+    String? expectedCompanyGuid,
     void Function(XmlDocument)? inspect,
     Future<void> Function()? onAmbiguous,
     DateTime? date,
   }) async {
     final safeCompany = escapeXml(companyName);
+    // ALLLEDGERENTRIES repeats the buyer and taxes and includes sales already
+    // returned in inventory allocations. Fetch the invoice ledger view only.
     final safeRef = escapeXml(reference);
     final xmlPayload = '''<ENVELOPE>
   <HEADER>
@@ -833,7 +880,7 @@ class TallyClient {
         <TDLMESSAGE>
           <COLLECTION NAME="VoucherByRef" ISMODIFY="No">
             <TYPE>Voucher</TYPE>
-            <FETCH>VOUCHERNUMBER, GUID, MASTERID, REFERENCE, PARTYLEDGERNAME, AMOUNT, DATE, VOUCHERTYPENAME, ISCANCELLED, ALLINVENTORYENTRIES.*, LEDGERENTRIES.*, ALLLEDGERENTRIES.*</FETCH>
+            <FETCH>VOUCHERNUMBER, GUID, MASTERID, REFERENCE, PARTYLEDGERNAME, AMOUNT, DATE, VOUCHERTYPENAME, ISCANCELLED, ALLINVENTORYENTRIES.*, LEDGERENTRIES.*</FETCH>
             <FILTER>RefFilter</FILTER>
           </COLLECTION>
           <SYSTEM TYPE="Formulae" NAME="RefFilter">\$Reference = "$safeRef"</SYSTEM>
@@ -844,7 +891,12 @@ class TallyClient {
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
-    _validateResponseEnvelope(doc, expectedCompany: companyName);
+    _validateResponseEnvelope(
+      doc,
+      expectedCompany: companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+      requireCompanyEvidence: true,
+    );
     inspect?.call(doc);
     final vouchers = doc.findAllElements('VOUCHER').toList();
     if (vouchers.isEmpty) return null;
@@ -856,12 +908,27 @@ class TallyClient {
     }
 
     final voucher = vouchers.first;
-    final vchNum = voucher.findElements('VOUCHERNUMBER').firstOrNull?.innerText.trim();
+    final vchNum = voucher.findElements('VOUCHERNUMBER').firstOrNull?.innerText.trim() ?? '';
     final masterId = voucher.findElements('MASTERID').firstOrNull?.innerText.trim();
     final guid = voucher.findElements('GUID').firstOrNull?.innerText.trim();
     final partyName = voucher.findElements('PARTYLEDGERNAME').firstOrNull?.innerText.trim();
-    final vchRef = voucher.findElements('REFERENCE').firstOrNull?.innerText.trim();
+    final vchRef = voucher.findElements('REFERENCE').firstOrNull?.innerText.trim() ?? '';
     final vchDate = voucher.findElements('DATE').firstOrNull?.innerText.trim();
+    if (vchRef.isEmpty) {
+      throw TallyValidationException(
+        'Voucher returned for reference "$reference" is missing REFERENCE.',
+      );
+    }
+    if (vchRef.toLowerCase() != reference.trim().toLowerCase()) {
+      throw TallyValidationException(
+        'Voucher reference mismatch: requested "$reference", returned "$vchRef".',
+      );
+    }
+    if (vchNum.isEmpty) {
+      throw TallyValidationException(
+        'Voucher returned for reference "$reference" is missing VOUCHERNUMBER.',
+      );
+    }
     final rawAmt = voucher.findElements('AMOUNT').firstOrNull?.innerText.trim() ?? '';
     final amount = _parseStrictMoney(rawAmt);
     return (
@@ -905,6 +972,12 @@ class TallyClient {
 </ENVELOPE>''';
 
     final doc = await _postXml(cfg.host, listXml);
+    _validateResponseEnvelope(
+      doc,
+      expectedCompany: cfg.companyName,
+      expectedCompanyGuid: cfg.companyGuid,
+      requireCompanyEvidence: true,
+    );
     final existing = <String>{};
     for (final el in doc.findAllElements('LEDGER')) {
       final n = el.getAttribute('NAME')?.trim() ??
@@ -1240,19 +1313,31 @@ class TallyClient {
       final partyTotal = partyPaise / 100.0;
 
       // 1. Duplicate-voucher guard: check if this order reference already exists in Tally
-      final existingVch = await findVoucherByReference(
-        config.host,
-        config.companyName,
-        refNo,
-        date: issuanceDate,
-        onAmbiguous: authorizeSend,
-        inspect: authorizeSend == null ? null : (doc) {
-          if (doc.findAllElements('VOUCHER').isEmpty &&
-              doc.findAllElements('BODY').isEmpty) {
-            throw const TallyValidationException('Incomplete voucher search response.');
-          }
-        },
-      );
+      final ({String? voucherNumber, String? masterId, String? guid, String? partyName, double? amount, String? reference, String? date})? existingVch;
+      try {
+        existingVch = await findVoucherByReference(
+          config.host,
+          config.companyName,
+          refNo,
+          expectedCompanyGuid: config.companyGuid,
+          date: issuanceDate,
+          onAmbiguous: authorizeSend,
+          inspect: authorizeSend == null
+              ? null
+              : (doc) {
+                  if (doc.findAllElements('VOUCHER').isEmpty &&
+                      !verifiedEmptyVoucherSearch(doc)) {
+                    throw const TallyValidationException('Incomplete voucher search response.');
+                  }
+                },
+        );
+      } on TallyValidationException catch (e) {
+        return TallyVoucherResult(
+          success: false,
+          uncertain: true,
+          error: 'Check Tally before retrying: duplicate-voucher lookup failed verification ($e).',
+        );
+      }
       if (existingVch != null) {
         if (authorizeSend != null) {
           // Consume the lease without a Create. Only full readback may confirm.
@@ -1349,7 +1434,7 @@ $inventoryXml
 </ENVELOPE>''';
 
       if (authorizeSend != null) {
-        final parties = (await fetchLedgers(config.host, config.companyName))
+        final parties = (await fetchLedgers(config.host, config.companyName, expectedCompanyGuid: config.companyGuid))
             .where((entry) => entry.name == rawPartyName);
         if (parties.length != 1 || !parties.single.billWise ||
             (customer.tallyGuid != null && parties.single.guid != customer.tallyGuid)) {
@@ -1395,6 +1480,7 @@ $inventoryXml
         config.host,
         config.companyName,
         importRes.masterId!,
+        expectedCompanyGuid: config.companyGuid,
       );
       final vchNum = details.voucherNumber;
       final guid = details.guid;
@@ -1449,8 +1535,9 @@ $inventoryXml
   /// Exports outstanding Bills Receivable from Tally to reconcile order payments.
   static Future<List<TallyPendingBill>> fetchPendingBills(
     String host,
-    String companyName,
-  ) async {
+    String companyName, {
+    String? expectedCompanyGuid,
+  }) async {
     final safeCompany = escapeXml(companyName);
     final xmlPayload = '''<ENVELOPE>
   <HEADER>
@@ -1470,7 +1557,12 @@ $inventoryXml
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
-    _validateResponseEnvelope(doc, expectedCompany: companyName);
+    _validateResponseEnvelope(
+      doc,
+      expectedCompany: companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+      requireCompanyEvidence: true,
+    );
     final bills = <TallyPendingBill>[];
     final seenRefs = <String>{};
 
@@ -1519,8 +1611,9 @@ $inventoryXml
   /// Envelope/company errors still fail the entire batch.
   static Future<TallyStockBatchResult> fetchStockSummaryBatch(
     String host,
-    String companyName,
-  ) async {
+    String companyName, {
+    String? expectedCompanyGuid,
+  }) async {
     final safeCompany = escapeXml(companyName);
     final xmlPayload = '''<ENVELOPE>
   <HEADER>
@@ -1548,7 +1641,12 @@ $inventoryXml
 </ENVELOPE>''';
 
     final doc = await _postXml(host, xmlPayload);
-    _validateResponseEnvelope(doc, expectedCompany: companyName);
+    _validateResponseEnvelope(
+      doc,
+      expectedCompany: companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+      requireCompanyEvidence: true,
+    );
     final validItems = <TallyStockBalance>[];
     final quarantinedItems = <TallyStockBatchQuarantine>[];
 
@@ -1595,9 +1693,14 @@ $inventoryXml
   /// Call [fetchStockSummaryBatch] when reporting per-item quarantine reasons.
   static Future<List<TallyStockBalance>> fetchStockSummary(
     String host,
-    String companyName,
-  ) async {
-    final batch = await fetchStockSummaryBatch(host, companyName);
+    String companyName, {
+    String? expectedCompanyGuid,
+  }) async {
+    final batch = await fetchStockSummaryBatch(
+      host,
+      companyName,
+      expectedCompanyGuid: expectedCompanyGuid,
+    );
     return batch.validItems;
   }
 }

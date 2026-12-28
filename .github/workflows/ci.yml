@@ -3,23 +3,14 @@ name: Flutter CI
 on:
   workflow_call:
   push:
-    branches: [ main ]
+    branches: [ main, develop, remediation/operations-rollout ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, develop ]
+
+permissions:
+  contents: read
 
 jobs:
-  edge-functions:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-      - name: Check deployed handlers and retry the original PDF against a fake service
-        run: |
-          deno check supabase/functions/{generate-invoice,generate-chit,tally-worker-relay}/index.ts
-          deno test --allow-env=SUPABASE_URL,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY scripts/phase6/publish_test.ts
-
   analyze-and-test:
     runs-on: ubuntu-latest
     defaults:
@@ -36,40 +27,60 @@ jobs:
 
       - name: Verify SDK pair and locked resolution
         run: |
-          flutter --version --machine | python -c "import json,sys,pathlib; v=json.load(sys.stdin); assert v['frameworkVersion']==pathlib.Path('.flutter-version').read_text().strip() and v['dartSdkVersion'].split()[0]=='3.14.4',v"
+          flutter --version --machine | python3 -c "import json,sys,pathlib; v=json.load(sys.stdin); assert v['frameworkVersion']==pathlib.Path('.flutter-version').read_text().strip() and v['dartSdkVersion'].split()[0]=='3.14.4',v"
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
 
       - name: Analyze code
         run: flutter analyze --no-pub --no-fatal-infos
 
-      - name: Baseline, Phase 1-8 regression, and isolated Tally controls
+      - name: Baseline, Phase 1-10 regression, and isolated Tally controls
         run: |
           flutter test --no-pub test/phase0_config_test.dart
           flutter test --no-pub --dart-define-from-file=config/test.example.json --file-reporter json:regression.json
           flutter test --no-pub --dart-define-from-file=config/test.example.json tool/phase0/isolated_test.dart
           dart ../scripts/phase0/check_targets.dart
-          python ../scripts/phase0/test_image_target.py
-          python ../scripts/phase0/test_retention.py
+          python3 ../scripts/phase0/test_image_target.py
+          python3 ../scripts/phase0/test_retention.py
 
-      - name: Rehearse isolated database restore and Phase 1-9 PostgreSQL checks
-        run: |
-          python ../scripts/phase0/rehearse.py --pg-bin "$(pg_config --bindir)"
-          python ../scripts/phase1/verify_db_rls.py --pg-bin "$(pg_config --bindir)"
-          python ../scripts/phase2/verify_phase2.py --pg-bin "$(pg_config --bindir)"
-          python ../scripts/phase3/verify_phase3.py --pg-bin "$(pg_config --bindir)"
-          python ../scripts/phase5/verify_phase5.py --pg-bin "$(pg_config --bindir)"
-          python ../scripts/phase6/verify_phase6.py --pg-bin "$(pg_config --bindir)"
-      - name: Exercise upgrade checks with synthetic APK metadata
-        run: python ../scripts/phase0/test_android.py
-
-      - name: Retain revision-specific test evidence
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: flutter-tests-${{ github.sha }}
+          name: flutter-regression
           path: jay_polymers_app/regression.json
-          if-no-files-found: error
+
+      - name: Verify PostgreSQL server utilities and rehearse Phase 0-9 database checks
+        run: |
+          set -euo pipefail
+          PG_BIN="$(pg_config --bindir)"
+          python3 - "$PG_BIN" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('../scripts/phase0').resolve()))
+          from pg_tools import verify_pg_tools
+          tools = verify_pg_tools(Path(sys.argv[1]), ('initdb', 'pg_ctl', 'psql', 'pg_dump', 'pg_restore'))
+          print('Verified PostgreSQL tools:', ', '.join(sorted(tools)))
+          PY
+          python3 ../scripts/phase0/rehearse.py --pg-bin "$PG_BIN"
+          python3 ../scripts/phase1/verify_db_rls.py --pg-bin "$PG_BIN"
+          python3 ../scripts/phase2/verify_phase2.py --pg-bin "$PG_BIN"
+          python3 ../scripts/phase3/verify_phase3.py --pg-bin "$PG_BIN"
+          python3 ../scripts/phase5/verify_phase5.py --pg-bin "$PG_BIN"
+          python3 ../scripts/phase6/verify_phase6.py --pg-bin "$PG_BIN"
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check --no-lock ../supabase/functions/{generate-invoice,generate-chit,tally-worker-relay}/index.ts
+      - name: Verify invoice publication and retry with synthetic data
+        run: deno test --no-lock --allow-env=SUPABASE_URL,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY ../scripts/phase6/publish_test.ts
+
+      - name: Run Python tooling verification tests
+        run: |
+          set -euo pipefail
+          python3 ../scripts/phase0/test_android.py
+          python3 ../scripts/phase0/test_pg_tools.py
+          python3 ../scripts/phase0/test_shorebird_plan.py
 
   build-debug:
     strategy:
@@ -90,7 +101,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -99,9 +110,14 @@ jobs:
       - run: flutter build ${{ matrix.target }} --debug --no-pub --dart-define-from-file=config/test.example.json
       - name: Check the Android test package and APK signature
         if: matrix.target == 'apk'
+        run: python3 ../scripts/phase0/check_android.py --build-tools "$ANDROID_HOME/build-tools" --candidate build/app/outputs/flutter-apk/app-debug.apk
+      - name: Verify isolated non-production Android release R8 build
+        if: matrix.target == 'apk'
         run: |
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          python ../scripts/phase0/check_android.py --build-tools "$tools" --candidate build/app/outputs/flutter-apk/app-debug.apk
+          set -euo pipefail
+          flutter build apk --release --dart-define-from-file=config/test.example.json
+          git diff --exit-code -- pubspec.lock
+          python3 ../scripts/phase0/check_android.py --build-tools "$ANDROID_HOME/build-tools" --candidate build/app/outputs/flutter-apk/app-release.apk
       - name: Verify signed-out Windows startup
         if: matrix.target == 'windows'
         run: flutter test --no-pub -d windows --dart-define-from-file=config/test.example.json integration_test/phase0_startup_test.dart

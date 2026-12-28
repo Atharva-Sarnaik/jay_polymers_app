@@ -188,31 +188,44 @@ class SyncService {
             continue;
           }
 
-          final claimGen = await OfflineRepository.claimOrderForSyncWithGeneration(
+          final claim = await OfflineRepository.claimOrderForSyncContext(
             localId: localOrder.id,
             ownerUserId: preUser.id,
             leaseOwner: leaseOwner,
             ignoreRetryDelay: ignoreRetryDelay,
           );
-          if (claimGen == null) continue;
+          if (claim == null) continue;
+          final claimGen = claim.claimGeneration;
+          final claimedBundle = claim.bundle;
 
+          var verifyingPriorSend = claim.requiresLookupFirst;
           try {
             // If prior attempt was uncertain or crashed mid-send, look up exact receipt FIRST
-            final needsLookupFirst =
-                localOrder.syncState == OfflineSyncStates.awaitingConfirmation ||
-                    localOrder.syncState == OfflineSyncStates.sending;
-
-            if (needsLookupFirst) {
+            if (claim.requiresLookupFirst) {
               final lookup = await lookupFn(
-                customerId: localOrder.customerId,
+                customerId: claimedBundle.order.customerId,
                 localDraftId: localOrder.id,
               );
               final midUser = _ref.read(authProvider).user;
               if (midUser == null || midUser.id != preUser.id) break;
 
+              if (lookup.foundInvalid || (!lookup.found && !lookup.isAuthoritativelyAbsent)) {
+                // G01 & G02: Missing/null/invalid `found` MUST stay awaiting confirmation — never blindly resubmit.
+                await OfflineRepository.markOrderAwaitingConfirmation(
+                  localOrder.id,
+                  StateError(
+                    lookup.validationErrors.isNotEmpty
+                        ? 'Invalid receipt lookup response: ${lookup.validationErrors.join(' ')}'
+                        : 'Receipt lookup response did not establish confirmation or authoritative absence.',
+                  ),
+                  expectedLeaseOwner: leaseOwner,
+                  expectedClaimGeneration: claimGen,
+                );
+                continue;
+              }
               if (lookup.found) {
                 final matches = OfflineRepository.receiptMatchesBundle(
-                  bundle: bundle,
+                  bundle: claimedBundle,
                   expectedOwnerUserId: preUser.id,
                   remoteOrderId: lookup.orderId,
                   receiptLocalDraftId: lookup.localDraftId,
@@ -250,13 +263,14 @@ class SyncService {
               }
             }
 
+            verifyingPriorSend = false;
             final result = await submitFn(
-              customerId: localOrder.customerId,
+              customerId: claimedBundle.order.customerId,
               localDraftId: localOrder.id,
-              notes: localOrder.notes,
-              clientCreatedAt: localOrder.clientCreatedAt ?? localOrder.createdAt,
-              expectedPayablePaise: localOrder.expectedPayablePaise,
-              items: bundle.items
+              notes: claimedBundle.order.notes,
+              clientCreatedAt: claimedBundle.order.clientCreatedAt ?? claimedBundle.order.createdAt,
+              expectedPayablePaise: claimedBundle.order.expectedPayablePaise,
+              items: claimedBundle.items
                   .map((item) => OrderLinePayload(variantId: item.variantId, qty: item.qty))
                   .toList(),
             );
@@ -267,7 +281,7 @@ class SyncService {
 
             // Require complete matching server receipt before marking confirmed (B09, N02-N04)
             final verified = OfflineRepository.submissionResultMatchesBundle(
-              bundle: bundle,
+              bundle: claimedBundle,
               expectedOwnerUserId: preUser.id,
               result: result,
             );
@@ -291,7 +305,8 @@ class SyncService {
             );
             if (confirmed) syncedCount++;
           } catch (e) {
-            final kind = classifySyncError(e);
+            // A failed lookup cannot authorize a resend on the next wakeup.
+            final kind = verifyingPriorSend ? SyncErrorKind.uncertain : classifySyncError(e);
             switch (kind) {
               case SyncErrorKind.uncertain:
                 await OfflineRepository.markOrderAwaitingConfirmation(

@@ -245,7 +245,10 @@ void main() {
       () => MockClient((req) async {
         seenXml.add(req.body);
         if (req.body.contains('VoucherByRef')) {
-          return http.Response('<ENVELOPE><BODY><DATA/></BODY></ENVELOPE>', 200);
+          return http.Response(
+            '<ENVELOPE><SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY><BODY><DATA/></BODY></ENVELOPE>',
+            200,
+          );
         }
         if (req.body.contains('<REPORTNAME>Vouchers</REPORTNAME>')) {
           return http.Response('<RESPONSE><CREATED>1</CREATED><LASTVCHID>99</LASTVCHID></RESPONSE>', 200);
@@ -288,7 +291,7 @@ void main() {
       req.response.statusCode = 200;
       req.response.write(
         '<ENVELOPE><SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY>'
-        '<LEDGER NAME="Dealer One"><GUID>g-1</GUID><PARTYGSTIN>27ABCDE1234F1Z5</PARTYGSTIN></LEDGER>'
+        '<COMPANYGUID>co-guid-1</COMPANYGUID><LEDGER NAME="Dealer One"><GUID>g-1</GUID><PARTYGSTIN>27ABCDE1234F1Z5</PARTYGSTIN></LEDGER>'
         '</ENVELOPE>',
       );
       await req.response.close();

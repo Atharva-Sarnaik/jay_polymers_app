@@ -2,14 +2,23 @@
 
 Use an isolated Tally company, a staging Supabase project and spare client devices. Record the app build, applied migration versions, Tally company, business date and the person who verified each item. Attach redacted screenshots, XML or tally counts to the handoff.
 
-## Local checks already completed
+## Merge verification on 28 December 2026
+
+Flutter 3.50.4 and Dart 3.14.4 were used for the merge review. Run migration 040 after 039 and before resuming issuance. An expired unsent job can renew on an equivalent configuration. A materially changed route, missing history or a changed buyer still requires investigation. Do not clear a sent job or create a replacement invoice as a workaround.
+
+- A local XML adapter sent two concurrent calls with the same draft to a designated Tally test company. One Create request succeeded. Its reply was deliberately dropped. Readback returned one original voucher with one bill. The generated test PDF and Tally agreed on the number, date, ₹100 taxable amount, ₹9 each of CGST and SGST, and ₹118 total.
+- A ₹1 partial receipt left ₹117. Final settlement removed the open bill. A ₹1 refund reopened the balance and a ₹1 credit note cleared it. The four read-back allocations were replayed against disposable PostgreSQL, with duplicate review returning zero additional changes. Keep automatic settlement off.
+- Native stock fell from −10 to −11 Nos. The export supplied no source observation time. Keep availability unknown until reliable source time and movement evidence are available. For native reports without company fields, keep only the intended company open during the operation.
+- The active test export contained no placeholder invoice numbers. Client history, accountant review, a physical print, dispatch with verified stock timestamps, catalog decisions, account deactivation checks, staging deployment and device upgrade remain separate checks. No live backend was used.
+
+## Earlier local baseline
 
 Flutter 3.50.4 with Dart 3.14.4 passed the locked dependency install, 197 app tests, three isolated smoke tests and analysis with zero errors or warnings. PostgreSQL passed the restore and Phase 6–8 checks through migration 039. The Deno type checks and PDF publication retry test passed. The restored fixture retained invoice SAFE-1 and its original total. Both invoice layouts passed a three-page sample check with 40 lines and embedded Devanagari text. The dry run reproduced the report for all 21 CSVs. The Android debug APK built with JDK 17 and passed package and signature verification as the isolated `com.jaypolymers.jay_polymers_app.local` app, version code 3. The local Windows build requires a Visual Studio C++ toolchain, which this machine lacks.
 
 ## Your mate — prepare the release environment
 
-- [ ] Keep the verified Flutter and Dart pins in CI. Run the release builds and retain the exact build identifiers. Use JDK 17 for the Android build, as CI does. Use a Windows runner with the Visual Studio C++ toolchain for the native Windows build.
-- [ ] Restore a recent backup into staging. Apply migrations 037, 038 and 039, deploy both invoice and chit functions, and install the matching client build. Keep older posting clients out of the issuance trial. Confirm existing orders, original PDFs and authorized access survive the upgrade.
+- [ ] Keep the verified Flutter and Dart pins in CI. Run the release builds and retain the exact build identifiers. Run Gradle on JDK 21 with JVM 17 bytecode. Use a Windows runner with the Visual Studio C++ toolchain for the native Windows build.
+- [ ] Restore a recent backup into staging. Apply migrations 037 through 040, deploy both invoice and chit functions, and install the matching client build. Keep older posting clients out of the issuance trial. Confirm existing orders, original PDFs and authorized access survive the upgrade.
 - [ ] Smoke-test the installed Windows and Android clients with accountant, admin and buyer sessions. Use a spare device to verify the upgrade from the client build in use. Verify that the local debug APK and test-company settings cannot route to the live environment.
 - [ ] Confirm the target Tally build returns full reference, voucher and ledger GUIDs, actual number and date, cancellation status, line amounts and bill allocations in the configured XML exports. Verify the bill-wise buyer setup and that the configured posting route targets the isolated company.
 - [ ] Check the authorized account directory for obsolete sample logins and confirm they are disabled or removed. Keep any credentials out of the handoff.

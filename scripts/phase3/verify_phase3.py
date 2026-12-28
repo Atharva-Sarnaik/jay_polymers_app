@@ -10,10 +10,13 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts' / 'phase0'))
+from pg_tools import pg_ctl_start_options, verify_pg_tools
 
 STUBS = """
 CREATE ROLE supabase_auth_admin;
@@ -40,6 +43,7 @@ def main():
     parser.add_argument('--pg-bin', type=Path, required=True)
     args = parser.parse_args()
     bin_dir = args.pg_bin.resolve()
+    pg_bins = verify_pg_tools(bin_dir, ('initdb', 'pg_ctl', 'psql'))
 
     with tempfile.TemporaryDirectory(prefix='jay_p3_pg_') as tmp_dir:
         tmp = Path(tmp_dir)
@@ -53,7 +57,7 @@ def main():
 
         def run(tool, *tool_args, stdin=''):
             with tempfile.TemporaryFile(dir=tmp) as output:
-                res = subprocess.run([str(bin_dir / tool), *tool_args], env=env,
+                res = subprocess.run([str(pg_bins.get(tool, bin_dir / tool)), *tool_args], env=env,
                                      input=stdin, stdout=output, stderr=output,
                                      timeout=90, encoding='utf-8', errors='replace')
                 output.seek(0)
@@ -70,7 +74,7 @@ def main():
         run('initdb', '-D', str(data), '-U', env['PGUSER'], '--auth=scram-sha-256',
             f'--pwfile={pw_file}', '--encoding=UTF8', '--locale=C')
         run('pg_ctl', '-D', str(data), '-l', str(tmp / 'pg.log'),
-            '-o', f"-p {env['PGPORT']} -k \"{tmp}\" -c listen_addresses=127.0.0.1", 'start')
+            '-o', pg_ctl_start_options(env['PGPORT']), '-w', 'start')
 
         try:
             sql(STUBS)

@@ -203,7 +203,7 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
 
 - [x] **[B09](AUDIT.md#L111) · P0 · Flutter** — A failed line upload can disappear from the offline queue
   - Require a server receipt for the same request, owner and complete basket. Compare expected lines or a canonical basket fingerprint. Quarantine legacy header-only matches.
-  - **Verify** — Verified locally in `test/phase4/phase4_regression_test.dart` (`lookup_order_submission_receipt` + `receiptMatchesBundle`; header-only stays `NEEDS_REVIEW`).
+  - **Verify** — Verified locally in `test/phase4/phase4_regression_test.dart`, `test/review/phase45_response_guards_test.dart` (`G01`–`G02`), and `test/phase4/phase4_response_guards_matrix_test.dart` (missing/`null`/non-boolean `found` never treated as absence; zero resend attempts on malformed or uncertain lookup).
 
 - [x] **[O02](AUDIT.md#L381) · P1 · Flutter** — Offline work is attributed to whoever syncs next
   - Migrate Drift to partition local work by environment, business, original user and buyer. Freeze and quarantine ownerless legacy rows pending independent verification.
@@ -247,7 +247,7 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
 
 - [x] **[T09](AUDIT.md#L201) · P1 · Integration** — A wrong or missing company gets a green connection result
   - Verify the configured company identity at onboarding, immediately before work and on readback. Distinguish network connectivity from company readiness.
-  - **Verify** — Verified locally in `test/phase5/phase5_regression_test.dart` (`TallyClient.testConnection`, Diagnostic 2 inverted).
+  - **Verify** — Verified locally in `test/phase5/phase5_regression_test.dart`, `test/review/phase45_response_guards_test.dart` (`G03`), and `test/phase5/phase5_direct_identity_matrix_test.dart` (missing/wrong/conflicting/GUID-mismatched single-company XML rejected across both direct and worker paths).
 
 - [x] **[T10](AUDIT.md#L209) · P1 · Integration** — Master creation failures are skipped
   - Separate master setup from issuing a sale. Track per-record create results, verify the exact master after creation and let authorized staff retry unresolved work.

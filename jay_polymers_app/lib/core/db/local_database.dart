@@ -171,6 +171,7 @@ class AppDatabase extends _$AppDatabase {
     ''');
 
     await _ensureV2Column('local_scoped_carts', 'is_deleted', 'INTEGER NOT NULL DEFAULT 0');
+    await _ensureV2Column('local_scoped_carts', 'pending_draft_fp', 'TEXT');
     await _ensureV2Column('local_scoped_carts', 'last_op_id', 'TEXT');
     await _ensureV2Column('local_scoped_carts', 'reconciled_at', 'INTEGER');
     await _ensureV2Column('local_scoped_carts', 'migrated_from_prefs', 'INTEGER NOT NULL DEFAULT 0');

@@ -301,6 +301,7 @@ class OrderSubmissionResult {
 
 class OrderReceiptLookupResult {
   final bool found;
+  final bool foundInvalid;
   final String? orderId;
   final String? customerId;
   final String? submittedByUserId;
@@ -325,6 +326,7 @@ class OrderReceiptLookupResult {
 
   const OrderReceiptLookupResult({
     required this.found,
+    this.foundInvalid = false,
     this.orderId,
     this.customerId,
     this.submittedByUserId,
@@ -348,6 +350,9 @@ class OrderReceiptLookupResult {
     this.validationErrors = const [],
   });
 
+  /// True ONLY when the server returned an explicit, valid boolean `found: false` (`G01`, `G02`).
+  bool get isAuthoritativelyAbsent => !found && !foundInvalid;
+
   bool get hasFinancialErrors =>
       payablePaiseInvalid ||
       taxablePaiseInvalid ||
@@ -355,44 +360,58 @@ class OrderReceiptLookupResult {
       roundOffPaiseInvalid;
 
   factory OrderReceiptLookupResult.fromRpc(dynamic data) {
-    if (data is Map<String, dynamic>) {
-      final found = data['found'] as bool? ?? false;
+    if (data is Map) {
+      final map = Map<String, dynamic>.from(data);
       final errors = <String>[];
-      final itemCheck = _parseRawReceiptItems(data['items'], requireNonEmpty: found);
+      final hasFound = map.containsKey('found');
+      final rawFound = map['found'];
+      // The lookup RPC returns exactly {"found": false} on absence.
+      final contradictory = rawFound == false && map.length != 1;
+      final bool foundInvalid = !hasFound || rawFound is! bool || contradictory;
+      final bool found = !foundInvalid && (rawFound == true);
+      if (contradictory) {
+        errors.add('Receipt absence contains conflicting fields.');
+      } else if (!hasFound) {
+        errors.add('Receipt lookup response is missing required boolean "found" field.');
+      } else if (rawFound is! bool) {
+        errors.add('Receipt lookup "found" field must be a boolean (got ${rawFound.runtimeType}).');
+      }
+      final itemCheck = _parseRawReceiptItems(map['items'], requireNonEmpty: found);
       if (found && itemCheck.invalid && itemCheck.error != null) {
         errors.add(itemCheck.error!);
       }
 
-      final hasLineCount = data.containsKey('line_count') && data['line_count'] != null;
-      final parsedLineCount = hasLineCount ? parseStrictPositiveInt(data['line_count']) : null;
+      final hasLineCount = map.containsKey('line_count') && map['line_count'] != null;
+      final parsedLineCount = hasLineCount ? parseStrictPositiveInt(map['line_count']) : null;
       final lineCountInvalid = found &&
           (!hasLineCount || parsedLineCount == null || parsedLineCount != itemCheck.rawLength);
       if (found && lineCountInvalid) {
         errors.add('Receipt lookup line_count invalid or mismatched with raw items length.');
       }
 
-      final payable = _parseOptionalMoneyField(data, 'payable_paise');
-      final taxable = _parseOptionalMoneyField(data, 'taxable_paise');
-      final totalTax = _parseOptionalMoneyField(data, 'total_tax_paise');
-      final roundOff = _parseOptionalMoneyField(data, 'round_off_paise', signed: true);
+      final payable = _parseOptionalMoneyField(map, 'payable_paise');
+      final taxable = _parseOptionalMoneyField(map, 'taxable_paise');
+      final totalTax = _parseOptionalMoneyField(map, 'total_tax_paise');
+      final roundOff = _parseOptionalMoneyField(map, 'round_off_paise', signed: true);
 
       if (found) {
-        if (payable.invalid) errors.add('Invalid payable_paise value: "${data['payable_paise']}".');
-        if (taxable.invalid) errors.add('Invalid taxable_paise value: "${data['taxable_paise']}".');
-        if (totalTax.invalid) errors.add('Invalid total_tax_paise value: "${data['total_tax_paise']}".');
-        if (roundOff.invalid) errors.add('Invalid round_off_paise value: "${data['round_off_paise']}".');
+        if (payable.invalid) errors.add('Invalid payable_paise value: "${map['payable_paise']}".');
+        if (taxable.invalid) errors.add('Invalid taxable_paise value: "${map['taxable_paise']}".');
+        if (totalTax.invalid) errors.add('Invalid total_tax_paise value: "${map['total_tax_paise']}".');
+        if (roundOff.invalid) errors.add('Invalid round_off_paise value: "${map['round_off_paise']}".');
       }
 
       return OrderReceiptLookupResult(
         found: found,
-        orderId: data['order_id'] is String ? (data['order_id'] as String).trim() : null,
-        customerId: data['customer_id'] is String ? (data['customer_id'] as String).trim() : null,
+        foundInvalid: foundInvalid,
+        orderId: map['order_id'] is String ? (map['order_id'] as String).trim() : null,
+        customerId: map['customer_id'] is String ? (map['customer_id'] as String).trim() : null,
         submittedByUserId:
-            data['submitted_by_user_id'] is String ? (data['submitted_by_user_id'] as String).trim() : null,
-        localDraftId: data['local_draft_id'] is String ? (data['local_draft_id'] as String).trim() : null,
+            map['submitted_by_user_id'] is String ? (map['submitted_by_user_id'] as String).trim() : null,
+        localDraftId: map['local_draft_id'] is String ? (map['local_draft_id'] as String).trim() : null,
         requestPayloadHash:
-            data['request_payload_hash'] is String ? data['request_payload_hash'] as String : null,
-        notes: data['notes'] is String ? data['notes'] as String : null,
+            map['request_payload_hash'] is String ? map['request_payload_hash'] as String : null,
+        notes: map['notes'] is String ? map['notes'] as String : null,
         items: itemCheck.items,
         itemsInvalid: found && itemCheck.invalid,
         rawItemCount: itemCheck.rawLength,
@@ -406,11 +425,17 @@ class OrderReceiptLookupResult {
         totalTaxPaiseInvalid: found && totalTax.invalid,
         roundOffPaise: roundOff.value,
         roundOffPaiseInvalid: found && roundOff.invalid,
-        taxRegime: data['tax_regime'] is String ? data['tax_regime'] as String : null,
+        taxRegime: map['tax_regime'] is String ? map['tax_regime'] as String : null,
         validationErrors: List<String>.unmodifiable(errors),
       );
     }
-    throw StateError('Unexpected lookup_order_submission_receipt response: $data');
+    return OrderReceiptLookupResult(
+      found: false,
+      foundInvalid: true,
+      validationErrors: List<String>.unmodifiable([
+        'Unexpected lookup_order_submission_receipt response type: ${data.runtimeType}.',
+      ]),
+    );
   }
 }
 

@@ -158,7 +158,10 @@ void main() {
     final validPreview = await http.runWithClient(
       () => TallyPaymentSyncService.syncPayments(tallyCfg),
       () => MockClient(
-        (_) async => http.Response('<ENVELOPE></ENVELOPE>', 200),
+        (_) async => http.Response(
+          '<ENVELOPE><SVCURRENTCOMPANY>Test Co</SVCURRENTCOMPANY><BODY><DATA/></BODY></ENVELOPE>',
+          200,
+        ),
       ),
     );
     expect(validPreview.previewOnly, isTrue);
@@ -215,7 +218,10 @@ void main() {
       ),
       () => MockClient((req) async {
         if (req.body.contains('VoucherByRef')) {
-          return http.Response('<ENVELOPE/>', 200);
+          return http.Response(
+            '<ENVELOPE><SVCURRENTCOMPANY>Test Co</SVCURRENTCOMPANY><BODY><DATA/></BODY></ENVELOPE>',
+            200,
+          );
         }
         if (req.body.contains('AllLedgerNames')) {
           return http.Response(
@@ -421,7 +427,7 @@ void main() {
       () => TallyPaymentSyncService.syncPayments(tallyCfg),
       () => MockClient(
         (_) async => http.Response(
-          '<ENVELOPE><BILLFIXED><BILLREF>T-1</BILLREF><BILLPARTY>Party A</BILLPARTY></BILLFIXED><BILLCL>118</BILLCL><BILLFIXED><BILLREF>T-1</BILLREF><BILLPARTY>Party B</BILLPARTY></BILLFIXED><BILLCL>8</BILLCL></ENVELOPE>',
+          '<ENVELOPE><SVCURRENTCOMPANY>Test Co</SVCURRENTCOMPANY><BILLFIXED><BILLREF>T-1</BILLREF><BILLPARTY>Party A</BILLPARTY></BILLFIXED><BILLCL>118</BILLCL><BILLFIXED><BILLREF>T-1</BILLREF><BILLPARTY>Party B</BILLPARTY></BILLFIXED><BILLCL>8</BILLCL></ENVELOPE>',
           200,
         ),
       ),
@@ -456,7 +462,10 @@ void main() {
       () => MockClient((req) async {
         if (req.body.contains('VoucherByRef')) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
-          return http.Response('<ENVELOPE/>', 200);
+          return http.Response(
+            '<ENVELOPE><SVCURRENTCOMPANY>Test Co</SVCURRENTCOMPANY><BODY><DATA/></BODY></ENVELOPE>',
+            200,
+          );
         }
         if (req.body.contains('AllLedgerNames')) {
           return http.Response(
@@ -790,7 +799,10 @@ void main() {
       ),
       () => MockClient((req) async {
         if (req.body.contains('VoucherByRef')) {
-          return http.Response('<ENVELOPE/>', 200);
+          return http.Response(
+            '<ENVELOPE><SVCURRENTCOMPANY>Test Co</SVCURRENTCOMPANY><BODY><DATA/></BODY></ENVELOPE>',
+            200,
+          );
         }
         if (req.body.contains('AllLedgerNames')) {
           return http.Response(

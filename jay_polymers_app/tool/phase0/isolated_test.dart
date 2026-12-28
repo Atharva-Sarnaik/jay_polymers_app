@@ -77,7 +77,10 @@ void main() {
           final doc = XmlDocument.parse(req.body);
           requests.add(doc);
           if (req.body.contains('VoucherByRef')) {
-            return http.Response('<ENVELOPE/>', 200);
+            return http.Response(
+              '<ENVELOPE><SVCURRENTCOMPANY>Sandbox &amp; Co</SVCURRENTCOMPANY><BODY><DATA/></BODY></ENVELOPE>',
+              200,
+            );
           }
           if (req.body.contains('AllLedgerNames')) {
             return http.Response(

@@ -14,6 +14,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:xml/xml.dart';
+import 'package:jay_polymers_app/core/tally/export_context.dart';
 
 const Set<String> kReadOnlyWorkerJobs = {
   'TEST_CONNECTION',
@@ -272,7 +273,9 @@ Future<String> postLoopbackTallyXml({
     req.followRedirects = false;
     req.maxRedirects = 0;
     req.headers.contentType = ContentType('text', 'xml', charset: 'utf-8');
-    req.add(utf8.encode(xmlBody));
+    final bytes = utf8.encode(xmlBody);
+    req.contentLength = bytes.length;
+    req.add(bytes);
     final resp = await req.close().timeout(timeout);
     if (resp.isRedirect || (resp.statusCode >= 300 && resp.statusCode < 400)) {
       throw StateError('Blocked unsafe HTTP redirect from Tally endpoint (${resp.statusCode}).');
@@ -287,7 +290,11 @@ Future<String> postLoopbackTallyXml({
   }
 }
 
-void _validateWorkerEnvelope(XmlDocument doc, String expectedCompany) {
+void _validateWorkerEnvelope(
+  XmlDocument doc,
+  String expectedCompany, {
+  String? expectedCompanyGuid,
+}) {
   final errs = doc
       .findAllElements('LINEERROR')
       .map((e) => e.innerText.trim())
@@ -304,13 +311,52 @@ void _validateWorkerEnvelope(XmlDocument doc, String expectedCompany) {
   if (exceptions.isNotEmpty) {
     throw StateError('Tally EXCEPTION: ${exceptions.join('; ')}');
   }
+  for (final errEl in doc.findAllElements('ERRORS')) {
+    final parsed = int.tryParse(errEl.innerText.trim());
+    if (parsed == null || parsed < 0) {
+      throw StateError('Malformed Tally ERRORS counter: "${errEl.innerText.trim()}".');
+    }
+    if (parsed > 0) {
+      throw StateError('Tally reported $parsed error(s).');
+    }
+  }
+
+  // R05 & R06: Require present, unambiguous, exact matching company identity for single-company responses.
   final companies = [
     ...doc.findAllElements('SVCURRENTCOMPANY'),
     ...doc.findAllElements('COMPANYNAME'),
   ].map((e) => e.innerText.trim()).where((s) => s.isNotEmpty).toList();
-  if (companies.isNotEmpty &&
-      !companies.any((c) => c.toLowerCase() == expectedCompany.trim().toLowerCase())) {
-    throw StateError('Wrong Tally company in response: expected "$expectedCompany", got "${companies.first}".');
+  final distinctCompanies = companies.map((c) => c.toLowerCase()).toSet();
+  if (distinctCompanies.isEmpty) {
+    throw StateError(
+      'Missing Tally company identity in response; refusing to accept unverified data for "$expectedCompany".',
+    );
+  }
+  if (distinctCompanies.length > 1) {
+    throw StateError(
+      'Ambiguous Tally company identity in response: conflicting names (${companies.join(', ')}).',
+    );
+  }
+  if (distinctCompanies.single != expectedCompany.trim().toLowerCase()) {
+    throw StateError(
+      'Wrong Tally company in response: expected "$expectedCompany", got "${companies.first}".',
+    );
+  }
+
+  final respGuids = [
+    ...doc.findAllElements('SVCURRENTCOMPANYGUID'),
+    ...doc.findAllElements('COMPANYGUID'),
+  ].map((e) => e.innerText.trim()).where((s) => s.isNotEmpty).toList();
+  final distinctGuids = respGuids.map((g) => g.toLowerCase()).toSet();
+  if (distinctGuids.length > 1) {
+    throw StateError('Ambiguous Tally company GUID in response: ${respGuids.join(', ')}.');
+  }
+  if (expectedCompanyGuid != null &&
+      expectedCompanyGuid.trim().isNotEmpty &&
+      (distinctGuids.isEmpty || distinctGuids.single != expectedCompanyGuid.trim().toLowerCase())) {
+    throw StateError(
+      'Tally company GUID mismatch: expected "$expectedCompanyGuid", got "${respGuids.firstOrNull}".',
+    );
   }
 }
 
@@ -323,19 +369,25 @@ Future<Map<String, dynamic>> executeReadOnlyTallyJob(
   final localUri = Uri.parse(cfg.localTallyUrl);
   final safeCo = _escapeXml(cfg.companyName);
 
+  if (cfg.companyName.trim().isEmpty) throw StateError('Missing configured company');
+  Future<XmlDocument> identify() async => parseTallyExport(
+    await postLoopbackTallyXml(localUri: localUri, xmlBody: openCompaniesXml));
+  Future<XmlDocument> export(String xml) async {
+    final doc = parseTallyExport(await postLoopbackTallyXml(localUri: localUri, xmlBody: xml));
+    await bindNativeExport(doc, identify);
+    _validateWorkerEnvelope(doc, cfg.companyName, expectedCompanyGuid: cfg.expectedCompanyGuid);
+    return doc;
+  }
+
   switch (claim.jobType) {
     case 'TEST_CONNECTION':
-      final xml = '''<ENVELOPE><HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER>
-<BODY><EXPORTDATA><REQUESTDESC><REPORTNAME>List of Companies</REPORTNAME>
-<STATICVARIABLES><SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>
-</REQUESTDESC></EXPORTDATA></BODY></ENVELOPE>''';
-      final body = await postLoopbackTallyXml(localUri: localUri, xmlBody: xml);
-      final doc = XmlDocument.parse(body);
-      final names = doc
-          .findAllElements('COMPANYNAME')
-          .map((e) => e.innerText.trim())
-          .where((s) => s.isNotEmpty)
-          .toList();
+      final identities = openCompanies(await identify());
+      final names = identities.map((e) => e.name).toList();
+      if ((cfg.expectedCompanyGuid ?? '').trim().isNotEmpty &&
+          !identities.any((e) => e.name.toLowerCase() == cfg.companyName.trim().toLowerCase() &&
+            e.guid.toLowerCase() == cfg.expectedCompanyGuid!.trim().toLowerCase())) {
+        throw StateError('Tally company GUID could not be verified');
+      }
       final matches = names.where((n) => n.toLowerCase() == cfg.companyName.trim().toLowerCase()).toList();
       return {
         'reachable': true,
@@ -353,8 +405,7 @@ Future<Map<String, dynamic>> executeReadOnlyTallyJob(
 <BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>$safeCo</SVCURRENTCOMPANY><SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>
 <TDL><TDLMESSAGE><COLLECTION NAME="SundryDebtorsCollection" ISMODIFY="No"><TYPE>Ledger</TYPE><CHILDOF>Sundry Debtors</CHILDOF><BELONGSTO>Yes</BELONGSTO><FETCH>NAME, GUID, PARTYGSTIN, LEDGERPHONE</FETCH></COLLECTION></TDLMESSAGE></TDL>
 </DESC></BODY></ENVELOPE>''';
-      final doc = XmlDocument.parse(await postLoopbackTallyXml(localUri: localUri, xmlBody: xml));
-      _validateWorkerEnvelope(doc, cfg.companyName);
+      final doc = await export(xml);
       final ledgers = doc.findAllElements('LEDGER').map((el) {
         final name = el.getAttribute('NAME')?.trim() ?? el.findElements('NAME').firstOrNull?.innerText.trim() ?? '';
         return {
@@ -371,8 +422,7 @@ Future<Map<String, dynamic>> executeReadOnlyTallyJob(
 <BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>$safeCo</SVCURRENTCOMPANY><SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>
 <TDL><TDLMESSAGE><COLLECTION NAME="StockItemsCollection" ISMODIFY="No"><TYPE>StockItem</TYPE><FETCH>NAME, GUID, BASEUNITS, HSNCODE</FETCH></COLLECTION></TDLMESSAGE></TDL>
 </DESC></BODY></ENVELOPE>''';
-      final doc = XmlDocument.parse(await postLoopbackTallyXml(localUri: localUri, xmlBody: xml));
-      _validateWorkerEnvelope(doc, cfg.companyName);
+      final doc = await export(xml);
       final items = doc.findAllElements('STOCKITEM').map((el) {
         final name = el.getAttribute('NAME')?.trim() ?? el.findElements('NAME').firstOrNull?.innerText.trim() ?? '';
         return {
@@ -389,8 +439,7 @@ Future<Map<String, dynamic>> executeReadOnlyTallyJob(
 <BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>$safeCo</SVCURRENTCOMPANY><SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>
 <TDL><TDLMESSAGE><COLLECTION NAME="StockSummaryCollection" ISMODIFY="No"><TYPE>StockItem</TYPE><FETCH>NAME, GUID, BASEUNITS, CLOSINGBALANCE</FETCH></COLLECTION></TDLMESSAGE></TDL>
 </DESC></BODY></ENVELOPE>''';
-      final doc = XmlDocument.parse(await postLoopbackTallyXml(localUri: localUri, xmlBody: xml));
-      _validateWorkerEnvelope(doc, cfg.companyName);
+      final doc = await export(xml);
       final valid = <Map<String, dynamic>>[];
       final quarantined = <Map<String, dynamic>>[];
       final plainNum = RegExp(r'^-?\d+(?:\.\d+)?$');
@@ -449,23 +498,82 @@ Future<Map<String, dynamic>> executeReadOnlyTallyJob(
 <BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>$safeCo</SVCURRENTCOMPANY><SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>
 <TDL><TDLMESSAGE><COLLECTION NAME="VoucherByRef" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>VOUCHERNUMBER, GUID, MASTERID, REFERENCE, PARTYLEDGERNAME, AMOUNT, DATE</FETCH><FILTER>RefFilter</FILTER></COLLECTION><SYSTEM TYPE="Formulae" NAME="RefFilter">\$Reference = "$safeRef"</SYSTEM></TDLMESSAGE></TDL>
 </DESC></BODY></ENVELOPE>''';
-      final doc = XmlDocument.parse(await postLoopbackTallyXml(localUri: localUri, xmlBody: xml));
-      _validateWorkerEnvelope(doc, cfg.companyName);
+      final doc = await export(xml);
       final vchs = doc.findAllElements('VOUCHER').toList();
-      if (vchs.isEmpty) return {'found': false};
-      if (vchs.length > 1) throw StateError('Ambiguous reference "$ref": ${vchs.length} vouchers returned.');
+      if (vchs.isEmpty) {
+        return {
+          'found': false,
+          'status': 'ABSENT',
+          'company_name': cfg.companyName,
+          'requested_reference': ref,
+        };
+      }
+      if (vchs.length > 1) {
+        return {
+          'found': false,
+          'status': 'AMBIGUOUS',
+          'company_name': cfg.companyName,
+          'requested_reference': ref,
+          'error': 'Ambiguous reference "$ref": ${vchs.length} vouchers returned.',
+        };
+      }
       final v = vchs.single;
+      final vchRef = v.findElements('REFERENCE').firstOrNull?.innerText.trim() ?? '';
+      final vchNum = v.findElements('VOUCHERNUMBER').firstOrNull?.innerText.trim() ?? '';
+      if (vchRef.isEmpty) {
+        return {
+          'found': false,
+          'status': 'INCOMPLETE_IDENTITY',
+          'company_name': cfg.companyName,
+          'requested_reference': ref,
+          'error': 'Returned voucher is missing REFERENCE.',
+        };
+      }
+      // R07: Exact full-string reference verification (rejects unrelated, truncated, or prefix-only matches)
+      if (vchRef.toLowerCase() != ref.toLowerCase()) {
+        return {
+          'found': false,
+          'status': 'IDENTITY_MISMATCH',
+          'company_name': cfg.companyName,
+          'requested_reference': ref,
+          'returned_reference': vchRef,
+          'error': 'Returned voucher reference "$vchRef" does not match requested "$ref".',
+        };
+      }
+      if (vchNum.isEmpty) {
+        return {
+          'found': false,
+          'status': 'INCOMPLETE_IDENTITY',
+          'company_name': cfg.companyName,
+          'requested_reference': ref,
+          'returned_reference': vchRef,
+          'error': 'Returned voucher is missing VOUCHERNUMBER.',
+        };
+      }
       final rawAmt = v.findElements('AMOUNT').firstOrNull?.innerText.trim() ?? '';
-      final amt = double.tryParse(rawAmt.replaceAll(RegExp(r'\s*(Dr|Cr)\s*$', caseSensitive: false), '').replaceAll(',', ''));
+      double? amt;
+      if (rawAmt.isNotEmpty) {
+        final cleanedAmt = rawAmt
+            .replaceAll(RegExp(r'\s*(Dr|Cr)\s*$', caseSensitive: false), '')
+            .replaceAll(',', '')
+            .trim();
+        final parsedAmt = double.tryParse(cleanedAmt);
+        if (parsedAmt == null || !parsedAmt.isFinite) {
+          throw StateError('Malformed voucher amount "$rawAmt" for reference "$ref".');
+        }
+        amt = parsedAmt.abs();
+      }
       return {
         'found': true,
-        'voucher_number': v.findElements('VOUCHERNUMBER').firstOrNull?.innerText.trim(),
+        'status': 'VERIFIED_MATCH',
+        'company_name': cfg.companyName,
+        'voucher_number': vchNum,
         'master_id': v.findElements('MASTERID').firstOrNull?.innerText.trim(),
         'guid': v.findElements('GUID').firstOrNull?.innerText.trim(),
         'party_name': v.findElements('PARTYLEDGERNAME').firstOrNull?.innerText.trim(),
-        'reference': v.findElements('REFERENCE').firstOrNull?.innerText.trim(),
+        'reference': vchRef,
         'date': v.findElements('DATE').firstOrNull?.innerText.trim(),
-        'amount': amt?.abs(),
+        'amount': amt,
       };
 
     case 'PREVIEW_PAYMENTS':
@@ -473,8 +581,7 @@ Future<Map<String, dynamic>> executeReadOnlyTallyJob(
 <BODY><EXPORTDATA><REQUESTDESC><REPORTNAME>Bills Receivable</REPORTNAME>
 <STATICVARIABLES><SVCURRENTCOMPANY>$safeCo</SVCURRENTCOMPANY><SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>
 </REQUESTDESC></EXPORTDATA></BODY></ENVELOPE>''';
-      final doc = XmlDocument.parse(await postLoopbackTallyXml(localUri: localUri, xmlBody: xml));
-      _validateWorkerEnvelope(doc, cfg.companyName);
+      final doc = await export(xml);
       final fixed = doc.findAllElements('BILLFIXED').toList();
       final closing = doc.findAllElements('BILLCL').toList();
       if (fixed.length != closing.length) {

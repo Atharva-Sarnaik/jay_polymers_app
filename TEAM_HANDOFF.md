@@ -1,8 +1,8 @@
 # Jay Polymers Business Management App — Team Handoff Guide
 
-This document prepares the repository for collaborative GitHub development after local verification of **Phases 0 through 5** (including all eight independent review failures `N01`–`N08`, unified durable checkout, authoritative SQLite cart storage, strict receipt integrity, 4-way Tally gateway routing, functional read-only worker runtime, backend relay Edge Function, and master setup separation). [Phase 6](PHASE_6.md), [Phase 7](PHASE_7.md) and [Phase 8](PHASE_8.md) have local implementation and test results. Live Tally and release checks remain open.
+This document prepares the repository for collaborative GitHub development after local verification of **Phases 0 through 5** (including `N01`–`N08`, `R01`–`R07`, `G01`–`G03`, cross-platform PostgreSQL tooling, hardened Android metadata verification, R8/ProGuard rules, and CI/Shorebird workflow hardening). [Phase 6](PHASE_6.md), [Phase 7](PHASE_7.md), and [Phase 8](PHASE_8.md) have local implementation and test results; the local Tally results and remaining release gates are in the release checklist. See `GITHUB_RELEASE_READINESS.md` for CI/release gates.
 
-**Phase 6–8 staging owner**. Start with the [release checklist](PHASE_6_8_RELEASE_CHECKLIST.md). Apply migrations 037–039 and deploy the matching invoice and chit Edge Functions in staging before running the isolated Tally checks. Complete sign-off before publishing an Android OTA release.
+**Phase 6–8 staging owner**: Start with the [release checklist](PHASE_6_8_RELEASE_CHECKLIST.md). Apply migrations `037`–`040` and deploy the matching invoice and chit Edge Functions in staging before running the isolated Tally checks. Complete sign-off before publishing an Android OTA release.
 
 ---
 
@@ -65,12 +65,13 @@ Migrations `001` through `039` are **forward-only**. Never modify previously app
 ## 6. Offline Submission State Transitions
 `QUEUED` → `SENDING` (atomic lease claim) → `CONFIRMED` | `RETRYABLE` (bounded exponential backoff `30s..15m`) | `AWAITING_CONFIRMATION` (timeout/uncertain → `lookup_order_submission_receipt` first) | `NEEDS_REVIEW` (permanent error or incomplete/mismatched receipt).
 - Every lease-bound state transition verifies `local_id`, `environment`, `pending_sync = 1`, `sync_state = 'SENDING'`, `lease_owner`, and monotonic `claim_generation`.
-- **Unified Durable Checkout (`lib/core/db/checkout_coordinator.dart`)**: Both `CustomerCartScreen` and `CartScreen` capture an immutable `CheckoutOperation` synchronously before any `await`, persist the full order + lines in Drift via `OfflineRepository.persistOrderIdempotent` BEFORE any network mutation, claim an atomic lease with `claim_generation`, validate the typed `OrderSubmissionResult` receipt strictly (`N02`–`N04`), and transition safely on failure/timeout.
+- **Unified Durable Checkout (`lib/core/db/checkout_coordinator.dart`)**: Both `CustomerCartScreen` and `CartScreen` capture an immutable `CheckoutOperation` synchronously before any `await`, persist the full order + lines in Drift via `OfflineRepository.persistOrderIdempotent` BEFORE any network mutation, claim an atomic lease via `claimOrderForSyncContext` capturing exact pre-claim state + `claim_generation`, perform **lookup-first recovery** on `AWAITING_CONFIRMATION` and expired `SENDING` orders (`R03`, `R04`) using the same rules as `SyncService`, validate the typed `OrderSubmissionResult` receipt strictly (`N02`–`N04`), and transition safely on failure/timeout.
 
 ## 7. Cart Persistence & Recovery Contract
 - Scoped by `environment`, `user_id`, and `dealer_id` (`rep_unselected` for unselected rep scope; `unselected` for unselected customer scope).
-- Drift `local_scoped_carts` is the **authoritative** scoped cart storage (`is_deleted`, `last_op_id`, `reconciled_at`, `migrated_from_prefs`) paired with `local_cart_reconciliations` idempotency tombstones; SharedPreferences remains a compatibility mirror for legacy migration and upgrade recovery.
-- Missing SharedPreferences restores intact SQLite carts (`N05`); completed/cleared carts write deletion tombstones so stale SharedPreferences mirrors cannot resurrect them (`N06`); both SQLite and SharedPreferences are updated on cleanup and partial edits.
+- Drift `local_scoped_carts` is the **authoritative** scoped cart storage (`is_deleted`, `pending_draft_id`, `pending_draft_fp`, `last_op_id`, `reconciled_at`, `migrated_from_prefs`) paired with `local_cart_reconciliations` idempotency tombstones; SharedPreferences remains a compatibility mirror for legacy migration and upgrade recovery.
+- Committed SQLite rows ALWAYS take precedence over stale, missing, or corrupt SharedPreferences mirrors (`R01`, `N05`); completed/cleared carts write deletion tombstones so stale SharedPreferences mirrors cannot resurrect them (`N06`); SQLite read errors never silently fall back to overwriting from a mirror.
+- Pending checkout draft identities (`pending_draft_id` + `pending_draft_fp`) stay permanently bound to their immutable basket fingerprint (`R02`): editing an active basket detaches the obsolete ID without touching the original `local_orders` row, and delayed `ensurePendingDraftId` writes never overwrite a newer edited basket.
 - Pre-upgrade backup (`LocalDatabase.createPreUpgradeBackup`) uses SQLite `VACUUM INTO`, verifies `PRAGMA integrity_check` and row counts, and atomically publishes `<db>.v1.bak`.
 
 ## 8. Tally Gateway & Worker Contract
@@ -80,7 +81,7 @@ Migrations `001` through `039` are **forward-only**. Never modify previously app
   - `(workerModeEnabled=true, directClientTallyDisabled=true)` → `WorkerTallyGateway` (read-only worker jobs; writes blocked; zero direct HTTP).
   - `(workerModeEnabled=true, directClientTallyDisabled=false)` → `WorkerTallyGateway` (read-only worker jobs; NEVER silently falls back to direct HTTP on failure).
   - `(workerModeEnabled=false, directClientTallyDisabled=true)` → `BlockedTallyGateway` (zero direct HTTP).
-- `tool/tally_worker/worker_main.dart` is a real async executable starting `TallyWorkerRunner.runLoop()` via `HttpTallyWorkerBackend` against `JP_WORKER_RELAY_URL` (`supabase/functions/tally-worker-relay/index.ts`). Supports `--dry-run`, `--once`, `SIGINT`/`SIGTERM` graceful shutdown, read-only job allowlist (`TEST_CONNECTION`, `FETCH_LEDGERS`, `FETCH_STOCK_ITEMS`, `FETCH_STOCK_SUMMARY`, `FIND_VOUCHER`, `PREVIEW_PAYMENTS`), loopback-only Tally HTTP with redirects disabled, token redaction, `company_guid` scoping, and `claim_generation` fencing.
+- `tool/tally_worker/worker_main.dart` is a real async executable starting `TallyWorkerRunner.runLoop()` via `HttpTallyWorkerBackend` against `JP_WORKER_RELAY_URL` (`supabase/functions/tally-worker-relay/index.ts`). Supports `--dry-run`, `--once`, `SIGINT`/`SIGTERM` graceful shutdown, read-only job allowlist (`TEST_CONNECTION`, `FETCH_LEDGERS`, `FETCH_STOCK_ITEMS`, `FETCH_STOCK_SUMMARY`, `FIND_VOUCHER`, `PREVIEW_PAYMENTS`), loopback-only Tally HTTP with redirects disabled, token redaction, strict single-company identity & GUID verification (`R05`, `R06`), exact full-reference voucher verification (`R07`, re-verified inside `WorkerTallyGateway` and `TallyClient`), and `claim_generation` fencing.
 
 ## 9. Master Mapping, Setup Separation & Stock Synchronization Contracts
 - `TallyMasterMatcher`: matches by stable `tallyGuid` first, else unique exact agreed fields (blocks duplicate names, conflicting GSTINs, unit/HSN mismatches, cross-brand duplicates).
@@ -130,12 +131,12 @@ flutter build windows --debug --no-pub --dart-define-from-file=config/test.examp
 ```
 
 ## 13. Status Distinctions & Known Limitations
-- **Implemented & Locally Verified**: Phases 0–5 (schema `001`–`035`, Flutter unit/widget/SQLite suites, isolated Tally XML mocks, debug builds).
-- **Awaiting External Acceptance**: Live Supabase deployment of `030`–`035`, Edge Function rollout, live TallyPrime test-company validation (GUID stability, `REFERENCE` round-trip, bill allocations, receipts, unit conversions, Round Off sign checks), physical Android offline/reconnect field testing, and production offline browsing policy duration.
-- [Phase 6](PHASE_6.md) and [Phase 7](PHASE_7.md) are pending release verification. Phase 8 has passed local catalog validation. Phases 9–10 remain planned.
-- **Tooling Warning**: Gradle warns about future Built-in Kotlin migration (KGP plugins); current debug APK builds cleanly.
+- **Implemented & Locally Verified**: Phases 0–5 (migrations `001`–`036`, `N01`–`N08`, `R01`–`R07`, `G01`–`G03`, cross-platform PG tooling, hardened Android verification, R8 `:app:minifyReleaseWithR8`), plus local implementations for [Phase 6](PHASE_6.md), [Phase 7](PHASE_7.md), and [Phase 8](PHASE_8.md) (migrations `037`–`040`).
+- **Awaiting External Acceptance**: Hosted Ubuntu GitHub Actions CI run confirmation (Linux PG + `check_android.py` + JDK 21 `lintVitalAnalyzeRelease` + isolated R8 APK), staging/production Supabase deployment of `030`–`039`, Edge Function rollout, live TallyPrime test-company validation (GUID stability, `REFERENCE` round-trip, bill allocations, receipts, unit conversions, Round Off sign checks), physical Android offline/reconnect field testing, production keystore/Shorebird release verification, and production offline browsing policy duration.
+- **Phase Status**: Phases 6 and 7 are pending staging/release verification. Phase 8 has passed local catalog validation. Phases 9–10 remain planned.
+- **Android toolchain** — Run Gradle and lint with JDK 21. Target JVM 17 for application and file_picker bytecode. Use the isolated test configuration for local builds.
 
 ## 14. Branch, PR & Migration Coordination
-- **Branch Safety Warning**: The existing Android release workflow can publish from `main`. Use a private `develop` branch and separate feature branches for Phase 6+ (next SQL migration number: `040+`).
+- **Branch Safety & CI**: `.github/workflows/ci.yml` runs on both `main` and `develop` (pushes and PRs). `.github/workflows/android-release.yml` is manual `workflow_dispatch` restricted to `main` and `environment: production`. Push development work to `develop` and feature branches. Operations uses `041`. Next migration number is `042`.
 - Shared-ownership critical files: `cart_provider.dart`, `checkout_coordinator.dart`, `offline_repository.dart`, `sync_service.dart`, `order_submission_service.dart`, `tally_client.dart`, `tally_gateway.dart`, `local_database.dart`.
 - **Recovery**: Pause outbox (`outboxPausedProvider = true`) or revoke workers (`revoke_tally_worker`), preserve `<db>.v1.bak`, export owner drafts via `exportOwnerDraftsJson`, and never downgrade SQLite v2 DBs or delete Tally masters during rollback.
