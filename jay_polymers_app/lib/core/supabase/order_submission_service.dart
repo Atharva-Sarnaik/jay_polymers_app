@@ -139,6 +139,7 @@ int? parseStrictPositiveInt(Object? raw) {
 }
 
 class OrderSubmissionResult {
+  final String? stockNotice;
   final String orderId;
   final String? customerId;
   final String? submittedByUserId;
@@ -173,6 +174,7 @@ class OrderSubmissionResult {
   final List<String> validationErrors;
 
   const OrderSubmissionResult({
+    this.stockNotice,
     required this.orderId,
     this.customerId,
     this.submittedByUserId,
@@ -254,6 +256,7 @@ class OrderSubmissionResult {
       if (roundOff.invalid) errors.add('Invalid round_off_paise value: "${data['round_off_paise']}".');
 
       return OrderSubmissionResult(
+        stockNotice: data['stock_notice'] as String?,
         orderId: data['order_id'] is String ? (data['order_id'] as String).trim() : '',
         customerId: data['customer_id'] is String ? (data['customer_id'] as String).trim() : null,
         submittedByUserId:
@@ -362,9 +365,13 @@ class OrderReceiptLookupResult {
       final errors = <String>[];
       final hasFound = map.containsKey('found');
       final rawFound = map['found'];
-      final bool foundInvalid = !hasFound || rawFound is! bool;
+      // The lookup RPC returns exactly {"found": false} on absence.
+      final contradictory = rawFound == false && map.length != 1;
+      final bool foundInvalid = !hasFound || rawFound is! bool || contradictory;
       final bool found = !foundInvalid && (rawFound == true);
-      if (!hasFound) {
+      if (contradictory) {
+        errors.add('Receipt absence contains conflicting fields.');
+      } else if (!hasFound) {
         errors.add('Receipt lookup response is missing required boolean "found" field.');
       } else if (rawFound is! bool) {
         errors.add('Receipt lookup "found" field must be a boolean (got ${rawFound.runtimeType}).');

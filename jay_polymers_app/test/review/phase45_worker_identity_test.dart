@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 void main(){
-  for(final mode in ['valid','conflicting company','absent company','unrelated voucher']){
+  for(final mode in ['valid','missing guid','conflicting company','absent company','unrelated voucher']){
     test('Worker validates $mode',()async{
     bool failed=false;
     const secretToken = 'super-secret-worker-token-123456';
@@ -19,6 +19,7 @@ void main(){
       expect(body, isNot(contains('ACTION="Create"')), reason: 'Phase 5 worker must never create Tally records');
       req.response.statusCode = 200;
       req.response.write('<ENVELOPE>'
+        '${mode=="missing guid"?"":"<COMPANYGUID>co-guid-1</COMPANYGUID>"}'
         '${mode=="absent company"?"":"<SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY>"}'
         '${mode=="conflicting company"?"<COMPANYNAME>Other Co</COMPANYNAME>":""}'
         '${mode=="unrelated voucher"?"<VOUCHER><REFERENCE>UNRELATED</REFERENCE><VOUCHERNUMBER>INV-1</VOUCHERNUMBER><AMOUNT>12</AMOUNT></VOUCHER>":"<STOCKITEM NAME=\"Pipe\"><BASEUNITS>Nos</BASEUNITS><CLOSINGBALANCE>12 Nos</CLOSINGBALANCE></STOCKITEM>"}'

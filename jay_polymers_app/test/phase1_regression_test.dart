@@ -97,6 +97,9 @@ void main() {
         status: 400,
       );
     }
+    if (endpoint == 'payment_comparison') {
+      return json([{'bill':'ORD-1','party':'Dealer','balance':11800,'state':'READY'}]);
+    }
     if (endpoint == 'orders' && req.method == 'GET') {
       return json([
         {
@@ -163,7 +166,8 @@ void main() {
     );
     expect(validPreview.previewOnly, isTrue);
     expect(validPreview.markedPaid, 0);
-    expect(validPreview.wouldMarkPaid, 1);
+    expect(validPreview.wouldMarkPaid, 0);
+    expect(validPreview.unknown, 1);
     expect(patchRequests, isEmpty);
   });
 
@@ -659,7 +663,9 @@ void main() {
       customerName: 'Alpha Traders',
       status: 'APPROVED',
       tallySyncStatus: 'POSTED',
-      tallyVoucherNumber: 'TALLY-VCH-55',
+      invoiceStage:'PDF_PENDING',
+      invoiceNumber:'VCH-55',
+      tallyVoucherNumber: 'VCH-55',
       createdAt: DateTime(2026),
       updatedAt: DateTime(2026),
       lineItems: [
@@ -705,7 +711,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Complete PDF & Finalize Invoice'), findsOneWidget);
-    expect(find.textContaining('TALLY-VCH-55 is already posted'), findsOneWidget);
+    expect(find.textContaining('VCH-55 confirmed, PDF pending'), findsOneWidget);
   });
 
   test('Strict voucher identity: rejects missing reference, wrong FY, and incorrect MasterID lookup', () async {

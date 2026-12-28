@@ -1,0 +1,2618 @@
+[
+  {
+    "file": "data/app_vectus_catalog.csv",
+    "format": "catalog-v1",
+    "rows": 335,
+    "brands": [
+      "Vectus"
+    ],
+    "issues": {
+      "Missing SKU": 335,
+      "Missing unit": 335
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Ambika_catalog.csv",
+    "format": "split-v1",
+    "rows": 22,
+    "brands": [],
+    "issues": {
+      "Missing brand": 22,
+      "Missing SKU": 22,
+      "Zero MRP": 22,
+      "Missing unit": 22
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Angila_catalog.csv",
+    "format": "split-v1",
+    "rows": 16,
+    "brands": [],
+    "issues": {
+      "Missing brand": 16,
+      "Missing SKU": 16,
+      "Zero MRP": 16,
+      "Missing unit": 16
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Finolex_catalog.csv",
+    "format": "split-v1",
+    "rows": 7,
+    "brands": [],
+    "issues": {
+      "Missing brand": 7,
+      "Missing SKU": 7,
+      "Zero MRP": 7,
+      "Missing unit": 7
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Generic_catalog.csv",
+    "format": "split-v1",
+    "rows": 4570,
+    "brands": [],
+    "issues": {
+      "Missing brand": 4570,
+      "Missing SKU": 4570,
+      "Zero MRP": 4570,
+      "Missing unit": 4570
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Jay_catalog.csv",
+    "format": "split-v1",
+    "rows": 1,
+    "brands": [],
+    "issues": {
+      "Missing brand": 1,
+      "Missing SKU": 1,
+      "Zero MRP": 1,
+      "Missing unit": 1
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Kisan_catalog.csv",
+    "format": "split-v1",
+    "rows": 205,
+    "brands": [],
+    "issues": {
+      "Missing brand": 205,
+      "Missing SKU": 205,
+      "Zero MRP": 205,
+      "Missing unit": 205
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Kothari_catalog.csv",
+    "format": "split-v1",
+    "rows": 81,
+    "brands": [],
+    "issues": {
+      "Missing brand": 81,
+      "Missing SKU": 81,
+      "Zero MRP": 81,
+      "Missing unit": 81
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/PTMT_catalog.csv",
+    "format": "split-v1",
+    "rows": 37,
+    "brands": [],
+    "issues": {
+      "Missing brand": 37,
+      "Missing SKU": 37,
+      "Zero MRP": 37,
+      "Missing unit": 37
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Prayag_catalog.csv",
+    "format": "split-v1",
+    "rows": 34,
+    "brands": [],
+    "issues": {
+      "Missing brand": 34,
+      "Missing SKU": 34,
+      "Zero MRP": 34,
+      "Missing unit": 34
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Prince_catalog.csv",
+    "format": "split-v1",
+    "rows": 5,
+    "brands": [],
+    "issues": {
+      "Missing brand": 5,
+      "Missing SKU": 5,
+      "Zero MRP": 5,
+      "Missing unit": 5
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Supreme_catalog.csv",
+    "format": "split-v1",
+    "rows": 36,
+    "brands": [],
+    "issues": {
+      "Missing brand": 36,
+      "Missing SKU": 36,
+      "Zero MRP": 36,
+      "Missing unit": 36
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Tata_catalog.csv",
+    "format": "split-v1",
+    "rows": 38,
+    "brands": [],
+    "issues": {
+      "Missing brand": 38,
+      "Missing SKU": 38,
+      "Zero MRP": 38,
+      "Missing unit": 38
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Vectus_catalog.csv",
+    "format": "split-v1",
+    "rows": 207,
+    "brands": [],
+    "issues": {
+      "Missing brand": 207,
+      "Missing SKU": 207,
+      "Zero MRP": 207,
+      "Missing unit": 207,
+      "Missing product": 1
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/brand_catalogs/Venus_catalog.csv",
+    "format": "split-v1",
+    "rows": 22,
+    "brands": [],
+    "issues": {
+      "Missing brand": 22,
+      "Missing SKU": 22,
+      "Zero MRP": 22,
+      "Missing unit": 22
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/jay_polymers_full_catalog.csv",
+    "format": "catalog-v1",
+    "rows": 5280,
+    "brands": [
+      "APvc Fittings",
+      "Air Valve Aliuminium",
+      "Airvent",
+      "BROOM",
+      "Barrel Nipple",
+      "Brass Fittings",
+      "C I Ball Valve",
+      "C I Pipe Fittings Saddle",
+      "C P Fittings",
+      "CI Flanges",
+      "CI NRV",
+      "CPVC Pipe& Fitting",
+      "Cleaning Material",
+      "Cloth",
+      "Delson Fittings",
+      "Dril Fitting",
+      "Drip Fittings",
+      "Drip Laterial Pipe",
+      "Ele Control Pannel",
+      "Electrical Tape",
+      "Electricals Fans",
+      "Fabricated Fitting",
+      "Fixed Assects",
+      "G I Bend",
+      "GI Fittings",
+      "Garden Pipe",
+      "Generic",
+      "Gland Packing",
+      "Grease",
+      "HOME CLEANING ITEMS",
+      "Hand Tools",
+      "Hexa Blade",
+      "Hose Clip",
+      "Impregnated Coated",
+      "Jolly Clips",
+      "KSEAL",
+      "Kothari Pvc Fittings",
+      "LD Pipe",
+      "M S Chain",
+      "M S Flat",
+      "M S Pipe",
+      "MAINTENCES",
+      "MS Bandh Plate",
+      "MS Flanges",
+      "Measuring Tape",
+      "Motar Puump",
+      "Nut Bolt",
+      "P P Roap",
+      "P T M T TAPS",
+      "PP Fitting",
+      "PVC Fitting",
+      "Pneunatic Hydraulic Valves",
+      "Power Tools",
+      "Printing and Stationry",
+      "Pvc Pipe",
+      "Rrj Fitting",
+      "Rubber Packing",
+      "SUPREME FITTINGS All",
+      "Saddle Clip",
+      "Sales",
+      "Screw",
+      "Silver",
+      "Sink",
+      "Solvent Cement",
+      "Spanner",
+      "Suction Pipe",
+      "Supertite",
+      "Supreme Fitting",
+      "Swr Fittings",
+      "Tailpiace",
+      "Tax Free Item Agree",
+      "Teflon",
+      "Tyre",
+      "Upvc Clip",
+      "V Seal",
+      "Vectus",
+      "Warm Drive Clips",
+      "Water Tank",
+      "Watertec Fittings",
+      "Welding Rods"
+    ],
+    "issues": {
+      "Missing SKU": 5280,
+      "Zero MRP": 5280,
+      "Missing unit": 5280,
+      "Generic brand": 116
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/kisan_catalog_final.csv",
+    "format": "supplier-v1",
+    "rows": 1432,
+    "brands": [],
+    "issues": {
+      "Missing brand": 1432,
+      "Missing SKU": 1432,
+      "Missing unit": 1432,
+      "Conflicting MRP": 2
+    },
+    "status": "Hold",
+    "conflicting_keys": 1,
+    "conflicts": {
+      "|kisan rigid upvc agri fittings|threaded reducer tee (agri 6kg) - 90x75mm": [
+        {
+          "row": 909,
+          "mrp": 207.5
+        },
+        {
+          "row": 912,
+          "mrp": 281.5
+        }
+      ]
+    }
+  },
+  {
+    "file": "data/procuct_catalog_kisan.csv",
+    "format": "supplier-v1",
+    "rows": 1459,
+    "brands": [],
+    "issues": {
+      "Missing brand": 1459,
+      "Missing SKU": 1459,
+      "Missing unit": 1459,
+      "Missing series": 936,
+      "Conflicting MRP": 416
+    },
+    "status": "Hold",
+    "conflicting_keys": 189,
+    "conflicts": {
+      "||elbow 90° - 15": [
+        {
+          "row": 14,
+          "mrp": 18.0
+        },
+        {
+          "row": 242,
+          "mrp": 12.5
+        }
+      ],
+      "||elbow 90° - 20": [
+        {
+          "row": 15,
+          "mrp": 21.0
+        },
+        {
+          "row": 243,
+          "mrp": 17.0
+        }
+      ],
+      "||elbow 90° - 25": [
+        {
+          "row": 16,
+          "mrp": 40.0
+        },
+        {
+          "row": 244,
+          "mrp": 30.0
+        }
+      ],
+      "||elbow 90° - 32": [
+        {
+          "row": 17,
+          "mrp": 90.0
+        },
+        {
+          "row": 245,
+          "mrp": 52.0
+        }
+      ],
+      "||elbow 90° - 40": [
+        {
+          "row": 18,
+          "mrp": 165.0
+        },
+        {
+          "row": 246,
+          "mrp": 62.0
+        }
+      ],
+      "||elbow 90° - 50": [
+        {
+          "row": 19,
+          "mrp": 330.0
+        },
+        {
+          "row": 247,
+          "mrp": 102.0
+        }
+      ],
+      "||reducer elbow - 20x15": [
+        {
+          "row": 20,
+          "mrp": 26.5
+        },
+        {
+          "row": 282,
+          "mrp": 24.0
+        }
+      ],
+      "||union - 15": [
+        {
+          "row": 28,
+          "mrp": 60.5
+        },
+        {
+          "row": 276,
+          "mrp": 28.0
+        }
+      ],
+      "||union - 20": [
+        {
+          "row": 29,
+          "mrp": 105.0
+        },
+        {
+          "row": 277,
+          "mrp": 39.0
+        }
+      ],
+      "||union - 25": [
+        {
+          "row": 30,
+          "mrp": 143.0
+        },
+        {
+          "row": 278,
+          "mrp": 58.5
+        }
+      ],
+      "||union - 32": [
+        {
+          "row": 31,
+          "mrp": 193.0
+        },
+        {
+          "row": 279,
+          "mrp": 84.0
+        }
+      ],
+      "||union - 40": [
+        {
+          "row": 32,
+          "mrp": 330.0
+        },
+        {
+          "row": 280,
+          "mrp": 137.5
+        }
+      ],
+      "||union - 50": [
+        {
+          "row": 33,
+          "mrp": 611.0
+        },
+        {
+          "row": 281,
+          "mrp": 155.0
+        }
+      ],
+      "||tee - 15": [
+        {
+          "row": 45,
+          "mrp": 23.0
+        },
+        {
+          "row": 248,
+          "mrp": 17.0
+        }
+      ],
+      "||tee - 20": [
+        {
+          "row": 46,
+          "mrp": 32.0
+        },
+        {
+          "row": 249,
+          "mrp": 24.0
+        }
+      ],
+      "||tee - 32": [
+        {
+          "row": 47,
+          "mrp": 110.0
+        },
+        {
+          "row": 251,
+          "mrp": 60.0
+        }
+      ],
+      "||tee - 40": [
+        {
+          "row": 48,
+          "mrp": 200.0
+        },
+        {
+          "row": 252,
+          "mrp": 94.0
+        },
+        {
+          "row": 848,
+          "mrp": 24.5
+        },
+        {
+          "row": 856,
+          "mrp": 20.0
+        }
+      ],
+      "||coupler - 20": [
+        {
+          "row": 51,
+          "mrp": 15.0
+        },
+        {
+          "row": 255,
+          "mrp": 13.5
+        },
+        {
+          "row": 503,
+          "mrp": 6.0
+        }
+      ],
+      "||coupler - 25": [
+        {
+          "row": 52,
+          "mrp": 26.0
+        },
+        {
+          "row": 256,
+          "mrp": 21.0
+        }
+      ],
+      "||coupler - 32": [
+        {
+          "row": 53,
+          "mrp": 52.0
+        },
+        {
+          "row": 257,
+          "mrp": 35.0
+        },
+        {
+          "row": 504,
+          "mrp": 11.5
+        }
+      ],
+      "||coupler - 40": [
+        {
+          "row": 54,
+          "mrp": 96.0
+        },
+        {
+          "row": 258,
+          "mrp": 47.0
+        },
+        {
+          "row": 505,
+          "mrp": 16.5
+        }
+      ],
+      "||fta - 20": [
+        {
+          "row": 56,
+          "mrp": 93.0
+        },
+        {
+          "row": 291,
+          "mrp": 15.5
+        },
+        {
+          "row": 653,
+          "mrp": 6.0
+        }
+      ],
+      "||fta - 25": [
+        {
+          "row": 57,
+          "mrp": 46.0
+        },
+        {
+          "row": 292,
+          "mrp": 20.0
+        },
+        {
+          "row": 654,
+          "mrp": 9.0
+        }
+      ],
+      "||fta - 32": [
+        {
+          "row": 58,
+          "mrp": 117.0
+        },
+        {
+          "row": 293,
+          "mrp": 27.0
+        },
+        {
+          "row": 655,
+          "mrp": 11.0
+        }
+      ],
+      "||fta - 40": [
+        {
+          "row": 59,
+          "mrp": 158.0
+        },
+        {
+          "row": 294,
+          "mrp": 35.0
+        },
+        {
+          "row": 656,
+          "mrp": 21.0
+        }
+      ],
+      "||fta - 50": [
+        {
+          "row": 60,
+          "mrp": 248.0
+        },
+        {
+          "row": 295,
+          "mrp": 55.0
+        },
+        {
+          "row": 657,
+          "mrp": 29.5
+        }
+      ],
+      "||end cap - 20": [
+        {
+          "row": 62,
+          "mrp": 14.0
+        },
+        {
+          "row": 380,
+          "mrp": 9.0
+        }
+      ],
+      "||end cap - 25": [
+        {
+          "row": 63,
+          "mrp": 22.5
+        },
+        {
+          "row": 381,
+          "mrp": 14.5
+        }
+      ],
+      "||end cap - 32": [
+        {
+          "row": 64,
+          "mrp": 47.0
+        },
+        {
+          "row": 382,
+          "mrp": 20.0
+        }
+      ],
+      "||end cap - 50": [
+        {
+          "row": 65,
+          "mrp": 142.0
+        },
+        {
+          "row": 384,
+          "mrp": 42.5
+        }
+      ],
+      "||tank nipple - 20": [
+        {
+          "row": 66,
+          "mrp": 71.5
+        },
+        {
+          "row": 374,
+          "mrp": 37.5
+        }
+      ],
+      "||tank nipple - 25": [
+        {
+          "row": 67,
+          "mrp": 114.0
+        },
+        {
+          "row": 375,
+          "mrp": 55.0
+        }
+      ],
+      "||tank nipple - 32": [
+        {
+          "row": 68,
+          "mrp": 163.0
+        },
+        {
+          "row": 376,
+          "mrp": 65.0
+        }
+      ],
+      "||tank nipple - 40": [
+        {
+          "row": 69,
+          "mrp": 247.0
+        },
+        {
+          "row": 377,
+          "mrp": 75.0
+        }
+      ],
+      "||tank nipple - 50": [
+        {
+          "row": 70,
+          "mrp": 331.0
+        },
+        {
+          "row": 378,
+          "mrp": 120.0
+        }
+      ],
+      "||reducer bush - 20x15": [
+        {
+          "row": 121,
+          "mrp": 12.5
+        },
+        {
+          "row": 311,
+          "mrp": 5.0
+        }
+      ],
+      "||reducer bush - 25x20": [
+        {
+          "row": 122,
+          "mrp": 23.0
+        },
+        {
+          "row": 313,
+          "mrp": 7.5
+        },
+        {
+          "row": 802,
+          "mrp": 3.0
+        }
+      ],
+      "||reducer bush - 32x20": [
+        {
+          "row": 124,
+          "mrp": 38.0
+        },
+        {
+          "row": 315,
+          "mrp": 19.5
+        },
+        {
+          "row": 803,
+          "mrp": 12.5
+        }
+      ],
+      "||reducer bush - 32x25": [
+        {
+          "row": 125,
+          "mrp": 34.0
+        },
+        {
+          "row": 316,
+          "mrp": 13.0
+        },
+        {
+          "row": 804,
+          "mrp": 7.5
+        }
+      ],
+      "||reducer bush - 40x20": [
+        {
+          "row": 126,
+          "mrp": 60.5
+        },
+        {
+          "row": 318,
+          "mrp": 27.0
+        }
+      ],
+      "||reducer bush - 40x25": [
+        {
+          "row": 127,
+          "mrp": 59.0
+        },
+        {
+          "row": 319,
+          "mrp": 24.5
+        },
+        {
+          "row": 805,
+          "mrp": 19.0
+        }
+      ],
+      "||reducer bush - 40x32": [
+        {
+          "row": 128,
+          "mrp": 41.5
+        },
+        {
+          "row": 320,
+          "mrp": 13.0
+        },
+        {
+          "row": 806,
+          "mrp": 12.5
+        }
+      ],
+      "||reducer bush - 50x20": [
+        {
+          "row": 129,
+          "mrp": 120.0
+        },
+        {
+          "row": 322,
+          "mrp": 85.0
+        }
+      ],
+      "||reducer bush - 50x25": [
+        {
+          "row": 130,
+          "mrp": 121.5
+        },
+        {
+          "row": 323,
+          "mrp": 47.5
+        }
+      ],
+      "||brass reducer elbow - 25x15": [
+        {
+          "row": 136,
+          "mrp": 133.0
+        },
+        {
+          "row": 355,
+          "mrp": 113.5
+        }
+      ],
+      "||brass mta - 15": [
+        {
+          "row": 138,
+          "mrp": 200.0
+        },
+        {
+          "row": 361,
+          "mrp": 115.0
+        }
+      ],
+      "||brass mta - 20": [
+        {
+          "row": 139,
+          "mrp": 215.0
+        },
+        {
+          "row": 362,
+          "mrp": 160.0
+        }
+      ],
+      "||brass mta - 25": [
+        {
+          "row": 140,
+          "mrp": 375.0
+        },
+        {
+          "row": 363,
+          "mrp": 250.0
+        }
+      ],
+      "||brass mta - 32": [
+        {
+          "row": 141,
+          "mrp": 715.0
+        },
+        {
+          "row": 364,
+          "mrp": 435.0
+        }
+      ],
+      "||brass mta - 40": [
+        {
+          "row": 142,
+          "mrp": 990.0
+        },
+        {
+          "row": 365,
+          "mrp": 525.0
+        }
+      ],
+      "||brass mta - 50": [
+        {
+          "row": 143,
+          "mrp": 1750.0
+        },
+        {
+          "row": 366,
+          "mrp": 765.0
+        }
+      ],
+      "||brass fta - 15": [
+        {
+          "row": 144,
+          "mrp": 180.0
+        },
+        {
+          "row": 326,
+          "mrp": 77.0
+        }
+      ],
+      "||brass fta - 20": [
+        {
+          "row": 145,
+          "mrp": 235.0
+        },
+        {
+          "row": 327,
+          "mrp": 110.0
+        }
+      ],
+      "||brass fta - 25": [
+        {
+          "row": 146,
+          "mrp": 435.0
+        },
+        {
+          "row": 328,
+          "mrp": 205.0
+        }
+      ],
+      "||brass fta - 32": [
+        {
+          "row": 147,
+          "mrp": 830.0
+        },
+        {
+          "row": 329,
+          "mrp": 350.0
+        }
+      ],
+      "||brass fta - 40": [
+        {
+          "row": 148,
+          "mrp": 1090.0
+        },
+        {
+          "row": 330,
+          "mrp": 450.0
+        }
+      ],
+      "||brass fta - 50": [
+        {
+          "row": 149,
+          "mrp": 1800.0
+        },
+        {
+          "row": 331,
+          "mrp": 650.0
+        }
+      ],
+      "||step over bend - 20": [
+        {
+          "row": 152,
+          "mrp": 150.0
+        },
+        {
+          "row": 386,
+          "mrp": 74.0
+        }
+      ],
+      "||step over bend - 25": [
+        {
+          "row": 153,
+          "mrp": 250.0
+        },
+        {
+          "row": 387,
+          "mrp": 113.0
+        }
+      ],
+      "||step over bend - 32": [
+        {
+          "row": 154,
+          "mrp": 275.0
+        },
+        {
+          "row": 388,
+          "mrp": 190.0
+        }
+      ],
+      "||step over bend - 40": [
+        {
+          "row": 155,
+          "mrp": 304.5
+        },
+        {
+          "row": 389,
+          "mrp": 260.0
+        }
+      ],
+      "||step over bend - 50": [
+        {
+          "row": 156,
+          "mrp": 681.0
+        },
+        {
+          "row": 390,
+          "mrp": 430.0
+        }
+      ],
+      "||brass reducer mta - 20x15": [
+        {
+          "row": 163,
+          "mrp": 160.0
+        },
+        {
+          "row": 1458,
+          "mrp": 115.0
+        }
+      ],
+      "||brass reducer fta - 20x15": [
+        {
+          "row": 166,
+          "mrp": 88.5
+        },
+        {
+          "row": 359,
+          "mrp": 77.5
+        }
+      ],
+      "||long bend - 15": [
+        {
+          "row": 169,
+          "mrp": 30.0
+        },
+        {
+          "row": 391,
+          "mrp": 41.0
+        }
+      ],
+      "||long bend - 20": [
+        {
+          "row": 170,
+          "mrp": 60.0
+        },
+        {
+          "row": 392,
+          "mrp": 50.5
+        }
+      ],
+      "||long bend - 25": [
+        {
+          "row": 171,
+          "mrp": 90.0
+        },
+        {
+          "row": 393,
+          "mrp": 74.0
+        }
+      ],
+      "||long bend - 32": [
+        {
+          "row": 172,
+          "mrp": 140.0
+        },
+        {
+          "row": 394,
+          "mrp": 103.0
+        }
+      ],
+      "||long bend - 40": [
+        {
+          "row": 173,
+          "mrp": 220.0
+        },
+        {
+          "row": 395,
+          "mrp": 135.5
+        }
+      ],
+      "||long bend - 50": [
+        {
+          "row": 174,
+          "mrp": 450.0
+        },
+        {
+          "row": 396,
+          "mrp": 205.5
+        }
+      ],
+      "|cpvc pipes class 1|cpvc pipe sch 40 - 3 metre lengths - 80": [
+        {
+          "row": 176,
+          "mrp": 5100.0
+        },
+        {
+          "row": 179,
+          "mrp": 7200.0
+        }
+      ],
+      "|cpvc pipes class 1|cpvc pipe sch 40 - 3 metre lengths - 100": [
+        {
+          "row": 177,
+          "mrp": 7500.0
+        },
+        {
+          "row": 180,
+          "mrp": 10800.0
+        }
+      ],
+      "||elbow sch 80 - 65": [
+        {
+          "row": 181,
+          "mrp": 1000.0
+        },
+        {
+          "row": 411,
+          "mrp": 260.0
+        }
+      ],
+      "||coupler sch 80 - 65": [
+        {
+          "row": 184,
+          "mrp": 629.0
+        },
+        {
+          "row": 414,
+          "mrp": 145.0
+        }
+      ],
+      "||coupler sch 80": [
+        {
+          "row": 185,
+          "mrp": 893.0
+        },
+        {
+          "row": 415,
+          "mrp": 180.0
+        }
+      ],
+      "||coupler sch 80 - 100": [
+        {
+          "row": 186,
+          "mrp": 1387.0
+        },
+        {
+          "row": 416,
+          "mrp": 330.0
+        }
+      ],
+      "||reducer bush sch 80 - 65x60": [
+        {
+          "row": 187,
+          "mrp": 444.0
+        },
+        {
+          "row": 439,
+          "mrp": 61.0
+        }
+      ],
+      "||reducer bush sch 80 - 80x50": [
+        {
+          "row": 188,
+          "mrp": 608.0
+        },
+        {
+          "row": 440,
+          "mrp": 233.5
+        }
+      ],
+      "||mta sch 80 - 100": [
+        {
+          "row": 195,
+          "mrp": 1.47
+        },
+        {
+          "row": 422,
+          "mrp": 277.0
+        }
+      ],
+      "||union sch 80 - 65": [
+        {
+          "row": 199,
+          "mrp": 1650.0
+        },
+        {
+          "row": 423,
+          "mrp": 677.0
+        }
+      ],
+      "||union sch 80 - 3": [
+        {
+          "row": 200,
+          "mrp": 5.0
+        },
+        {
+          "row": 424,
+          "mrp": 787.0
+        }
+      ],
+      "||tee sch 80 - 65": [
+        {
+          "row": 208,
+          "mrp": 1385.0
+        },
+        {
+          "row": 433,
+          "mrp": 280.0
+        }
+      ],
+      "||end cap sch 80 - 65": [
+        {
+          "row": 211,
+          "mrp": 375.0
+        },
+        {
+          "row": 417,
+          "mrp": 88.0
+        }
+      ],
+      "||end cap sch 80": [
+        {
+          "row": 212,
+          "mrp": 533.0
+        },
+        {
+          "row": 418,
+          "mrp": 147.0
+        }
+      ],
+      "||end cap sch 80 - 100": [
+        {
+          "row": 213,
+          "mrp": 938.0
+        },
+        {
+          "row": 419,
+          "mrp": 217.0
+        }
+      ],
+      "||fta sch 80 - 65": [
+        {
+          "row": 214,
+          "mrp": 528.0
+        },
+        {
+          "row": 442,
+          "mrp": 106.0
+        }
+      ],
+      "||fta sch 80": [
+        {
+          "row": 215,
+          "mrp": 735.0
+        },
+        {
+          "row": 443,
+          "mrp": 165.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 40 - 15": [
+        {
+          "row": 224,
+          "mrp": 242.0
+        },
+        {
+          "row": 260,
+          "mrp": 484.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 40 - 20": [
+        {
+          "row": 225,
+          "mrp": 24.0
+        },
+        {
+          "row": 261,
+          "mrp": 620.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 40 - 3": [
+        {
+          "row": 226,
+          "mrp": 472.0
+        },
+        {
+          "row": 229,
+          "mrp": 1045.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 40 - 32": [
+        {
+          "row": 227,
+          "mrp": 640.0
+        },
+        {
+          "row": 263,
+          "mrp": 1280.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 40": [
+        {
+          "row": 228,
+          "mrp": 820.0
+        },
+        {
+          "row": 264,
+          "mrp": 1640.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 80 - 15": [
+        {
+          "row": 230,
+          "mrp": 298.5
+        },
+        {
+          "row": 266,
+          "mrp": 597.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 80 - 20": [
+        {
+          "row": 231,
+          "mrp": 408.0
+        },
+        {
+          "row": 267,
+          "mrp": 816.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 80 - 3": [
+        {
+          "row": 232,
+          "mrp": 591.0
+        },
+        {
+          "row": 235,
+          "mrp": 1440.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 80 - 32": [
+        {
+          "row": 233,
+          "mrp": 815.5
+        },
+        {
+          "row": 268,
+          "mrp": 1631.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch. 80 - 40": [
+        {
+          "row": 234,
+          "mrp": 1000.0
+        },
+        {
+          "row": 269,
+          "mrp": 2000.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow threaded upvc pipes astm sch. 80 - 15": [
+        {
+          "row": 236,
+          "mrp": 305.0
+        },
+        {
+          "row": 271,
+          "mrp": 610.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow threaded upvc pipes astm sch. 80 - 20": [
+        {
+          "row": 237,
+          "mrp": 425.0
+        },
+        {
+          "row": 272,
+          "mrp": 850.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow threaded upvc pipes astm sch. 80 - 25": [
+        {
+          "row": 238,
+          "mrp": 607.0
+        },
+        {
+          "row": 273,
+          "mrp": 1214.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow threaded upvc pipes astm sch. 80 - 40": [
+        {
+          "row": 240,
+          "mrp": 1051.0
+        },
+        {
+          "row": 274,
+          "mrp": 2102.0
+        }
+      ],
+      "||tee - 50": [
+        {
+          "row": 253,
+          "mrp": 135.0
+        },
+        {
+          "row": 849,
+          "mrp": 41.0
+        },
+        {
+          "row": 857,
+          "mrp": 30.5
+        }
+      ],
+      "||coupler - 50": [
+        {
+          "row": 259,
+          "mrp": 60.5
+        },
+        {
+          "row": 506,
+          "mrp": 22.5
+        }
+      ],
+      "||mta - 20": [
+        {
+          "row": 285,
+          "mrp": 12.0
+        },
+        {
+          "row": 668,
+          "mrp": 5.0
+        }
+      ],
+      "||mta - 25": [
+        {
+          "row": 286,
+          "mrp": 19.0
+        },
+        {
+          "row": 669,
+          "mrp": 7.5
+        }
+      ],
+      "||mta - 32": [
+        {
+          "row": 287,
+          "mrp": 25.0
+        },
+        {
+          "row": 670,
+          "mrp": 11.5
+        }
+      ],
+      "||mta - 40": [
+        {
+          "row": 288,
+          "mrp": 33.0
+        },
+        {
+          "row": 671,
+          "mrp": 17.0
+        }
+      ],
+      "||mta - 50": [
+        {
+          "row": 289,
+          "mrp": 50.0
+        },
+        {
+          "row": 672,
+          "mrp": 28.0
+        }
+      ],
+      "||reducer - 25x20": [
+        {
+          "row": 298,
+          "mrp": 18.0
+        },
+        {
+          "row": 679,
+          "mrp": 7.0
+        }
+      ],
+      "||reducer - 32x20": [
+        {
+          "row": 300,
+          "mrp": 35.0
+        },
+        {
+          "row": 680,
+          "mrp": 11.5
+        }
+      ],
+      "||reducer - 32x25": [
+        {
+          "row": 301,
+          "mrp": 30.0
+        },
+        {
+          "row": 681,
+          "mrp": 11.5
+        }
+      ],
+      "||reducer - 40x20": [
+        {
+          "row": 303,
+          "mrp": 39.0
+        },
+        {
+          "row": 682,
+          "mrp": 21.5
+        }
+      ],
+      "||reducer - 40x25": [
+        {
+          "row": 304,
+          "mrp": 40.0
+        },
+        {
+          "row": 683,
+          "mrp": 19.0
+        }
+      ],
+      "||reducer - 40x32": [
+        {
+          "row": 305,
+          "mrp": 55.0
+        },
+        {
+          "row": 684,
+          "mrp": 18.0
+        }
+      ],
+      "||reducer - 50x20": [
+        {
+          "row": 307,
+          "mrp": 56.5
+        },
+        {
+          "row": 685,
+          "mrp": 29.0
+        }
+      ],
+      "||reducer - 50x25": [
+        {
+          "row": 308,
+          "mrp": 55.5
+        },
+        {
+          "row": 686,
+          "mrp": 27.5
+        }
+      ],
+      "||reducer - 50x32": [
+        {
+          "row": 309,
+          "mrp": 61.0
+        },
+        {
+          "row": 687,
+          "mrp": 26.0
+        }
+      ],
+      "||reducer - 50x40": [
+        {
+          "row": 310,
+          "mrp": 61.0
+        },
+        {
+          "row": 688,
+          "mrp": 25.0
+        }
+      ],
+      "||reducer bush - 50x32": [
+        {
+          "row": 324,
+          "mrp": 48.5
+        },
+        {
+          "row": 807,
+          "mrp": 28.0
+        }
+      ],
+      "||reducer bush - 50x40": [
+        {
+          "row": 325,
+          "mrp": 35.5
+        },
+        {
+          "row": 808,
+          "mrp": 22.0
+        }
+      ],
+      "||reducer tee - 25x20": [
+        {
+          "row": 340,
+          "mrp": 42.0
+        },
+        {
+          "row": 555,
+          "mrp": 26.5
+        }
+      ],
+      "||reducer tee - 32x20": [
+        {
+          "row": 342,
+          "mrp": 64.0
+        },
+        {
+          "row": 556,
+          "mrp": 28.0
+        }
+      ],
+      "||reducer tee - 32x25": [
+        {
+          "row": 343,
+          "mrp": 70.0
+        },
+        {
+          "row": 557,
+          "mrp": 28.5
+        }
+      ],
+      "||reducer tee - 40x20": [
+        {
+          "row": 345,
+          "mrp": 78.0
+        },
+        {
+          "row": 558,
+          "mrp": 35.0
+        }
+      ],
+      "||reducer tee - 40x25": [
+        {
+          "row": 346,
+          "mrp": 65.5
+        },
+        {
+          "row": 559,
+          "mrp": 36.0
+        }
+      ],
+      "||reducer tee - 40x32": [
+        {
+          "row": 347,
+          "mrp": 100.0
+        },
+        {
+          "row": 560,
+          "mrp": 36.5
+        }
+      ],
+      "||reducer tee - 50x20": [
+        {
+          "row": 349,
+          "mrp": 121.0
+        },
+        {
+          "row": 561,
+          "mrp": 53.0
+        }
+      ],
+      "||reducer tee - 50x25": [
+        {
+          "row": 350,
+          "mrp": 138.0
+        },
+        {
+          "row": 562,
+          "mrp": 55.5
+        }
+      ],
+      "||reducer tee - 50x32": [
+        {
+          "row": 351,
+          "mrp": 129.0
+        },
+        {
+          "row": 563,
+          "mrp": 59.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch 40 - 63": [
+        {
+          "row": 405,
+          "mrp": 1750.0
+        },
+        {
+          "row": 425,
+          "mrp": 3500.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch 40 - 110": [
+        {
+          "row": 406,
+          "mrp": 3100.0
+        },
+        {
+          "row": 427,
+          "mrp": 6200.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch 80 - 63": [
+        {
+          "row": 408,
+          "mrp": 2400.0
+        },
+        {
+          "row": 429,
+          "mrp": 4800.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch 80 - 110": [
+        {
+          "row": 410,
+          "mrp": 4300.0
+        },
+        {
+          "row": 431,
+          "mrp": 8600.0
+        }
+      ],
+      "|upvc pipes & fittings|kisan free flow upvc pipes astm sch 80 - 6": [
+        {
+          "row": 430,
+          "mrp": 6000.0
+        },
+        {
+          "row": 432,
+          "mrp": 16000.0
+        }
+      ],
+      "||classic single socket pipes - 3m - 75": [
+        {
+          "row": 447,
+          "mrp": 510.0
+        },
+        {
+          "row": 456,
+          "mrp": 850.0
+        }
+      ],
+      "||classic single socket pipes - 3m - 90": [
+        {
+          "row": 448,
+          "mrp": 690.0
+        },
+        {
+          "row": 457,
+          "mrp": 1100.0
+        }
+      ],
+      "||classic single socket pipes - 3m - 110": [
+        {
+          "row": 449,
+          "mrp": 930.0
+        },
+        {
+          "row": 458,
+          "mrp": 1350.0
+        }
+      ],
+      "||classic single socket pipes - 3m - 160": [
+        {
+          "row": 450,
+          "mrp": 2100.0
+        },
+        {
+          "row": 459,
+          "mrp": 2600.0
+        }
+      ],
+      "||classic single socket pipes - 6m - 75": [
+        {
+          "row": 467,
+          "mrp": 1020.0
+        },
+        {
+          "row": 472,
+          "mrp": 1700.0
+        }
+      ],
+      "||classic single socket pipes - 6m - 90": [
+        {
+          "row": 468,
+          "mrp": 1380.0
+        },
+        {
+          "row": 473,
+          "mrp": 2200.0
+        }
+      ],
+      "||classic single socket pipes - 6m - 110": [
+        {
+          "row": 469,
+          "mrp": 1860.0
+        },
+        {
+          "row": 474,
+          "mrp": 2700.0
+        }
+      ],
+      "||classic single socket pipes - 6m - 160": [
+        {
+          "row": 470,
+          "mrp": 4200.0
+        },
+        {
+          "row": 475,
+          "mrp": 5200.0
+        }
+      ],
+      "||classic ringfit pipes - single socket - 110": [
+        {
+          "row": 484,
+          "mrp": 650.0
+        },
+        {
+          "row": 496,
+          "mrp": 975.0
+        }
+      ],
+      "||classic ringfit pipes - double socket - 10": [
+        {
+          "row": 485,
+          "mrp": 625.0
+        },
+        {
+          "row": 497,
+          "mrp": 925.0
+        }
+      ],
+      "||classic ringfit pipes - double socket - 110": [
+        {
+          "row": 486,
+          "mrp": 1150.0
+        },
+        {
+          "row": 488,
+          "mrp": 700.0
+        },
+        {
+          "row": 490,
+          "mrp": 475.0
+        },
+        {
+          "row": 492,
+          "mrp": 360.0
+        },
+        {
+          "row": 494,
+          "mrp": 260.0
+        },
+        {
+          "row": 499,
+          "mrp": 1000.0
+        },
+        {
+          "row": 501,
+          "mrp": 450.0
+        },
+        {
+          "row": 502,
+          "mrp": 385.0
+        }
+      ],
+      "||coupler - 63": [
+        {
+          "row": 507,
+          "mrp": 38.0
+        },
+        {
+          "row": 821,
+          "mrp": 26.5
+        }
+      ],
+      "||coupler - 75": [
+        {
+          "row": 508,
+          "mrp": 48.0
+        },
+        {
+          "row": 822,
+          "mrp": 39.0
+        }
+      ],
+      "||coupler - 90": [
+        {
+          "row": 509,
+          "mrp": 90.0
+        },
+        {
+          "row": 823,
+          "mrp": 55.5
+        }
+      ],
+      "||coupler - 110": [
+        {
+          "row": 510,
+          "mrp": 125.0
+        },
+        {
+          "row": 824,
+          "mrp": 86.5
+        }
+      ],
+      "||coupler - 140": [
+        {
+          "row": 511,
+          "mrp": 246.0
+        },
+        {
+          "row": 825,
+          "mrp": 211.0
+        }
+      ],
+      "||coupler - 160": [
+        {
+          "row": 512,
+          "mrp": 361.0
+        },
+        {
+          "row": 826,
+          "mrp": 270.5
+        }
+      ],
+      "||elbow - 63": [
+        {
+          "row": 536,
+          "mrp": 101.0
+        },
+        {
+          "row": 543,
+          "mrp": 96.0
+        },
+        {
+          "row": 835,
+          "mrp": 45.5
+        },
+        {
+          "row": 843,
+          "mrp": 31.0
+        }
+      ],
+      "||elbow - 75": [
+        {
+          "row": 537,
+          "mrp": 152.0
+        },
+        {
+          "row": 836,
+          "mrp": 61.5
+        }
+      ],
+      "||elbow - 90": [
+        {
+          "row": 538,
+          "mrp": 265.0
+        },
+        {
+          "row": 545,
+          "mrp": 250.0
+        },
+        {
+          "row": 837,
+          "mrp": 72.0
+        },
+        {
+          "row": 845,
+          "mrp": 52.0
+        }
+      ],
+      "||elbow - 110": [
+        {
+          "row": 539,
+          "mrp": 465.0
+        },
+        {
+          "row": 838,
+          "mrp": 115.0
+        },
+        {
+          "row": 846,
+          "mrp": 86.0
+        }
+      ],
+      "||tee door - 75": [
+        {
+          "row": 552,
+          "mrp": 151.0
+        },
+        {
+          "row": 1460,
+          "mrp": 102.0
+        }
+      ],
+      "||tee door - 110": [
+        {
+          "row": 554,
+          "mrp": 345.5
+        },
+        {
+          "row": 871,
+          "mrp": 205.0
+        }
+      ],
+      "||tee - 63": [
+        {
+          "row": 599,
+          "mrp": 135.0
+        },
+        {
+          "row": 850,
+          "mrp": 58.5
+        },
+        {
+          "row": 858,
+          "mrp": 40.0
+        },
+        {
+          "row": 862,
+          "mrp": 23.5
+        }
+      ],
+      "||tee - 75": [
+        {
+          "row": 600,
+          "mrp": 220.0
+        },
+        {
+          "row": 851,
+          "mrp": 68.0
+        },
+        {
+          "row": 859,
+          "mrp": 50.0
+        },
+        {
+          "row": 863,
+          "mrp": 29.5
+        }
+      ],
+      "||tee - 90": [
+        {
+          "row": 601,
+          "mrp": 350.0
+        },
+        {
+          "row": 852,
+          "mrp": 102.5
+        },
+        {
+          "row": 860,
+          "mrp": 73.0
+        },
+        {
+          "row": 864,
+          "mrp": 48.0
+        }
+      ],
+      "||mta - 63": [
+        {
+          "row": 664,
+          "mrp": 60.0
+        },
+        {
+          "row": 673,
+          "mrp": 41.0
+        }
+      ],
+      "||mta - 75": [
+        {
+          "row": 665,
+          "mrp": 85.0
+        },
+        {
+          "row": 674,
+          "mrp": 61.5
+        }
+      ],
+      "||mta - 90": [
+        {
+          "row": 666,
+          "mrp": 115.0
+        },
+        {
+          "row": 675,
+          "mrp": 85.0
+        }
+      ],
+      "||mta - 110": [
+        {
+          "row": 667,
+          "mrp": 200.0
+        },
+        {
+          "row": 676,
+          "mrp": 154.0
+        }
+      ],
+      "||service saddle - 63x20": [
+        {
+          "row": 742,
+          "mrp": 118.0
+        },
+        {
+          "row": 872,
+          "mrp": 90.0
+        }
+      ],
+      "||service saddle - 63x25": [
+        {
+          "row": 743,
+          "mrp": 118.0
+        },
+        {
+          "row": 873,
+          "mrp": 90.0
+        }
+      ],
+      "||service saddle - 63x32": [
+        {
+          "row": 744,
+          "mrp": 118.0
+        },
+        {
+          "row": 874,
+          "mrp": 90.0
+        }
+      ],
+      "||service saddle - 75x20": [
+        {
+          "row": 745,
+          "mrp": 160.0
+        },
+        {
+          "row": 875,
+          "mrp": 107.5
+        }
+      ],
+      "||service saddle - 75x25": [
+        {
+          "row": 746,
+          "mrp": 160.0
+        },
+        {
+          "row": 876,
+          "mrp": 107.5
+        }
+      ],
+      "||service saddle - 75x32": [
+        {
+          "row": 747,
+          "mrp": 160.0
+        },
+        {
+          "row": 877,
+          "mrp": 107.5
+        }
+      ],
+      "||service saddle - 90x20": [
+        {
+          "row": 748,
+          "mrp": 184.5
+        },
+        {
+          "row": 878,
+          "mrp": 143.5
+        }
+      ],
+      "||service saddle - 90x25": [
+        {
+          "row": 749,
+          "mrp": 184.5
+        },
+        {
+          "row": 879,
+          "mrp": 143.5
+        }
+      ],
+      "||service saddle - 90x32": [
+        {
+          "row": 750,
+          "mrp": 184.5
+        },
+        {
+          "row": 880,
+          "mrp": 143.5
+        }
+      ],
+      "||service saddle - 110x20": [
+        {
+          "row": 751,
+          "mrp": 215.0
+        },
+        {
+          "row": 881,
+          "mrp": 159.0
+        }
+      ],
+      "||service saddle - 110x25": [
+        {
+          "row": 752,
+          "mrp": 215.0
+        },
+        {
+          "row": 882,
+          "mrp": 159.0
+        }
+      ],
+      "||service saddle - 110x32": [
+        {
+          "row": 753,
+          "mrp": 215.0
+        },
+        {
+          "row": 883,
+          "mrp": 159.0
+        }
+      ],
+      "||elbow - 40": [
+        {
+          "row": 833,
+          "mrp": 21.5
+        },
+        {
+          "row": 841,
+          "mrp": 14.0
+        }
+      ],
+      "||elbow - 50": [
+        {
+          "row": 834,
+          "mrp": 30.5
+        },
+        {
+          "row": 842,
+          "mrp": 23.5
+        }
+      ],
+      "||elbow - 160": [
+        {
+          "row": 840,
+          "mrp": 410.0
+        },
+        {
+          "row": 847,
+          "mrp": 27.0
+        }
+      ],
+      "||tee - 110": [
+        {
+          "row": 853,
+          "mrp": 179.5
+        },
+        {
+          "row": 861,
+          "mrp": 110.0
+        },
+        {
+          "row": 865,
+          "mrp": 74.0
+        }
+      ],
+      "||tee - 140": [
+        {
+          "row": 854,
+          "mrp": 350.0
+        },
+        {
+          "row": 866,
+          "mrp": 133.5
+        }
+      ],
+      "||tee - 160": [
+        {
+          "row": 855,
+          "mrp": 500.0
+        },
+        {
+          "row": 867,
+          "mrp": 164.0
+        }
+      ],
+      "|solvent cement & rubber lubricants|regular pvc solvent cement - 25 ml": [
+        {
+          "row": 1317,
+          "mrp": 22.0
+        },
+        {
+          "row": 1329,
+          "mrp": 30.0
+        }
+      ],
+      "|solvent cement & rubber lubricants|regular pvc solvent cement - 50 ml": [
+        {
+          "row": 1318,
+          "mrp": 37.0
+        },
+        {
+          "row": 1330,
+          "mrp": 50.0
+        },
+        {
+          "row": 1332,
+          "mrp": 65.0
+        },
+        {
+          "row": 1362,
+          "mrp": 84.0
+        }
+      ],
+      "|solvent cement & rubber lubricants|regular pvc solvent cement - 100 ml": [
+        {
+          "row": 1319,
+          "mrp": 70.0
+        },
+        {
+          "row": 1331,
+          "mrp": 75.0
+        },
+        {
+          "row": 1333,
+          "mrp": 95.0
+        },
+        {
+          "row": 1364,
+          "mrp": 107.0
+        }
+      ],
+      "|solvent cement & rubber lubricants|regular pvc solvent cement - 250 ml": [
+        {
+          "row": 1320,
+          "mrp": 150.0
+        },
+        {
+          "row": 1334,
+          "mrp": 175.0
+        }
+      ],
+      "|solvent cement & rubber lubricants|regular pvc solvent cement - 500 ml": [
+        {
+          "row": 1321,
+          "mrp": 270.0
+        },
+        {
+          "row": 1335,
+          "mrp": 300.0
+        }
+      ],
+      "|solvent cement & rubber lubricants|regular pvc solvent cement - 1 l": [
+        {
+          "row": 1322,
+          "mrp": 460.0
+        },
+        {
+          "row": 1336,
+          "mrp": 575.0
+        }
+      ],
+      "|cpvc fittings|cpvc solvent cement - 59 ml": [
+        {
+          "row": 1345,
+          "mrp": 115.0
+        },
+        {
+          "row": 1347,
+          "mrp": 140.0
+        }
+      ]
+    }
+  },
+  {
+    "file": "data/product_catalog_vectus.csv",
+    "format": "split-v1",
+    "rows": 295,
+    "brands": [],
+    "issues": {
+      "Missing brand": 295,
+      "Missing SKU": 295,
+      "Missing unit": 295
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "data/vectus_catalog.csv",
+    "format": "catalog-v1",
+    "rows": 335,
+    "brands": [
+      "Vectus"
+    ],
+    "issues": {
+      "Missing SKU": 335,
+      "Missing unit": 335
+    },
+    "status": "Hold",
+    "conflicting_keys": 0,
+    "conflicts": {}
+  },
+  {
+    "file": "jay-polymers-consolidated-inventory-2026-v2.csv",
+    "format": "supplier-v1",
+    "rows": 1315,
+    "brands": [
+      "Agale",
+      "Armani",
+      "Burb",
+      "Ciaz",
+      "Delson",
+      "FAD",
+      "Finns",
+      "Generic / Unspecified",
+      "Indiano",
+      "Jet Sprey Multy",
+      "Kothari",
+      "Nexa / Curve",
+      "Ornamix",
+      "Parda",
+      "Primex",
+      "Saltos",
+      "Scotts",
+      "Shakti",
+      "Shruti",
+      "Tata",
+      "Ultra Touch",
+      "Ultra Touch / FAD"
+    ],
+    "issues": {
+      "Generic brand": 978,
+      "Missing SKU": 1315,
+      "Missing unit": 1315,
+      "Conflicting MRP": 28,
+      "Zero MRP": 5
+    },
+    "status": "Hold",
+    "conflicting_keys": 14,
+    "conflicts": {
+      "generic / unspecified|ms ring's and flange's|m s flange - 2\"": [
+        {
+          "row": 2,
+          "mrp": 120.0
+        },
+        {
+          "row": 255,
+          "mrp": 125.0
+        }
+      ],
+      "generic / unspecified|ms ring's and flange's|m s flange - 21/2\"": [
+        {
+          "row": 3,
+          "mrp": 147.0
+        },
+        {
+          "row": 256,
+          "mrp": 148.0
+        }
+      ],
+      "generic / unspecified|ms ring's and flange's|m s flange - 3\"": [
+        {
+          "row": 4,
+          "mrp": 172.0
+        },
+        {
+          "row": 257,
+          "mrp": 177.0
+        }
+      ],
+      "generic / unspecified|ms ring's and flange's|m s flange - 4\"": [
+        {
+          "row": 5,
+          "mrp": 202.0
+        },
+        {
+          "row": 258,
+          "mrp": 205.0
+        }
+      ],
+      "generic / unspecified|ms ring's and flange's|m s ring 8 mm - 2\"": [
+        {
+          "row": 8,
+          "mrp": 96.0
+        },
+        {
+          "row": 261,
+          "mrp": 90.0
+        }
+      ],
+      "generic / unspecified|ms ring's and flange's|m s ring 8 mm - 21/2\"": [
+        {
+          "row": 9,
+          "mrp": 105.0
+        },
+        {
+          "row": 262,
+          "mrp": 98.0
+        }
+      ],
+      "generic / unspecified|ms ring's and flange's|m s ring 8 mm - 3\"": [
+        {
+          "row": 10,
+          "mrp": 130.0
+        },
+        {
+          "row": 263,
+          "mrp": 125.0
+        }
+      ],
+      "generic / unspecified|ms ring's and flange's|m s ring 8 mm - 4\"": [
+        {
+          "row": 11,
+          "mrp": 165.0
+        },
+        {
+          "row": 264,
+          "mrp": 155.0
+        }
+      ],
+      "generic / unspecified|ball valve|rubber packing hy - 21/2\"": [
+        {
+          "row": 658,
+          "mrp": 120.0
+        },
+        {
+          "row": 663,
+          "mrp": 250.0
+        }
+      ],
+      "generic / unspecified|ball valve|rubber packing hy - 4\"": [
+        {
+          "row": 660,
+          "mrp": 190.0
+        },
+        {
+          "row": 664,
+          "mrp": 705.0
+        }
+      ],
+      "generic / unspecified|ball valve|rubber packing hy - 6\"": [
+        {
+          "row": 662,
+          "mrp": 480.0
+        },
+        {
+          "row": 665,
+          "mrp": 950.0
+        }
+      ],
+      "generic / unspecified|barrel nipple|gi barrel nipple (12\" length)": [
+        {
+          "row": 808,
+          "mrp": 94.5
+        },
+        {
+          "row": 847,
+          "mrp": 205.2
+        }
+      ],
+      "generic / unspecified|barrel nipple|gi barrel nipple (24\" length)": [
+        {
+          "row": 849,
+          "mrp": 342.0
+        },
+        {
+          "row": 888,
+          "mrp": 798.0
+        }
+      ],
+      "generic / unspecified|barrel nipple|gi barrel nipple (36\" length)": [
+        {
+          "row": 877,
+          "mrp": 926.4
+        },
+        {
+          "row": 916,
+          "mrp": 2179.2
+        }
+      ]
+    }
+  }
+]

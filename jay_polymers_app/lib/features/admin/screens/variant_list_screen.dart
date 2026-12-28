@@ -20,7 +20,7 @@ final variantsForSeriesProvider = FutureProvider.autoDispose.family<List<Variant
   final data = await supabase
       .from('variants')
       .select('*, series(hero_image_url), variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
-      .eq('series_id', seriesId)
+      .eq('series_id', seriesId).isFilter('archived_at',null)
       .order('name');
 
   return (data as List).map((j) {
@@ -150,7 +150,7 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
                       size: 20,
                       color: _selectionMode ? AppTheme.accentPrimary : AppTheme.textSecondary,
                     ),
-                    tooltip: _selectionMode ? 'Cancel selection' : 'Bulk select & delete',
+                    tooltip: _selectionMode ? 'Cancel selection' : 'Bulk select & archive',
                     onPressed: () => setState(() {
                       _selectionMode = !_selectionMode;
                       if (!_selectionMode) _selectedIds.clear();
@@ -265,27 +265,10 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, String id) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.surfacePrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Text('Delete Variant', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-        content: const Text('This cannot be undone.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondary))),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed, foregroundColor: Colors.white, elevation: 0),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await supabase.from('variants').delete().eq('id', id);
-      ref.invalidate(variantsForSeriesProvider(widget.seriesId));
-    }
+    final archived=await bulkDeleteCatalogRows(context:context,table:'variants',ids:[id],
+      singularLabel:'Variant',pluralLabel:'Variants',
+      extraWarning:'Archive this variant and remove affected products from new orders? History and mappings will be kept.');
+    if(archived && context.mounted)ref.invalidate(variantsForSeriesProvider(widget.seriesId));
   }
 }
 
@@ -343,7 +326,7 @@ class _VariantCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    variant.name,
+                    '${variant.name} · ${variant.sku??"SKU unassigned"}',
                     style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary),
                   ),
                   const SizedBox(height: 6),
@@ -401,7 +384,7 @@ class _VariantCard extends StatelessWidget {
                 },
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: 'edit', child: Text('Edit Variant', style: TextStyle(fontSize: 13))),
-                  const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppTheme.errorRed, fontSize: 13))),
+                  const PopupMenuItem(value: 'delete', child: Text('Archive', style: TextStyle(color: AppTheme.errorRed, fontSize: 13))),
                 ],
               ),
           ],
@@ -423,6 +406,8 @@ class _VariantDialog extends StatefulWidget {
 
 class _VariantDialogState extends State<_VariantDialog> {
   final _nameCtrl = TextEditingController();
+  final _skuCtrl=TextEditingController();
+  final _freeReason=TextEditingController();
   final _mrpCtrl = TextEditingController();
   final _stdPkgCtrl = TextEditingController(text: '1');
   final _boxPkgCtrl = TextEditingController(text: '1');
@@ -437,6 +422,7 @@ class _VariantDialogState extends State<_VariantDialog> {
     super.initState();
     final v = widget.variant;
     if (v != null) {
+      _skuCtrl.text=v.sku??'';
       _nameCtrl.text = v.name;
       _mrpCtrl.text = v.mrp.toString();
       _stdPkgCtrl.text = v.stdPkgQty.toString();
@@ -458,7 +444,7 @@ class _VariantDialogState extends State<_VariantDialog> {
 
   @override
   void dispose() {
-    for (final c in [_nameCtrl, _mrpCtrl, _stdPkgCtrl, _boxPkgCtrl, _hsnCtrl]) {
+    for (final c in [_skuCtrl,_freeReason,_nameCtrl, _mrpCtrl, _stdPkgCtrl, _boxPkgCtrl, _hsnCtrl]) {
       c.dispose();
     }
     for (final s in _specs) { s['key']!.dispose(); s['value']!.dispose(); }
@@ -469,6 +455,21 @@ class _VariantDialogState extends State<_VariantDialog> {
     if (_nameCtrl.text.trim().isEmpty || _mrpCtrl.text.trim().isEmpty) return;
     setState(() => _loading = true);
     try {
+      final mrp=double.tryParse(_mrpCtrl.text.trim());
+      if(mrp==null||!mrp.isFinite||mrp<0||_skuCtrl.text.trim().isEmpty||
+        (mrp==0 && _freeReason.text.trim().isEmpty)){
+        throw const FormatException('Enter a verified SKU and a valid MRP. Free items require admin approval and a reason.');
+      }
+      final specs = [
+        for (final spec in _specs)
+          if (spec['key']!.text.trim().isNotEmpty || spec['value']!.text.trim().isNotEmpty)
+            {'key': spec['key']!.text.trim(), 'value': spec['value']!.text.trim()},
+      ];
+      final uniqueKeys = specs.map((spec) => spec['key']!.toLowerCase()).toSet();
+      if (uniqueKeys.length != specs.length ||
+          specs.any((spec) => spec['key']!.isEmpty || spec['value']!.isEmpty)) {
+        throw const FormatException('Fill in each specification and use unique names.');
+      }
       String? imageUrl = _imageUrl;
       if (_pickedImage != null) {
         final ext = _pickedImage!.path.split('.').last.toLowerCase();
@@ -480,31 +481,17 @@ class _VariantDialogState extends State<_VariantDialog> {
       final payload = {
         'series_id': widget.seriesId,
         'name': _nameCtrl.text.trim(),
-        'mrp': double.tryParse(_mrpCtrl.text) ?? 0,
-        'std_pkg_qty': int.tryParse(_stdPkgCtrl.text) ?? 1,
-        'box_pkg_qty': int.tryParse(_boxPkgCtrl.text) ?? 1,
+        'mrp':mrp,'sku':_skuCtrl.text.trim(),'free_reason':_freeReason.text.trim(),
+        'std_pkg_qty': int.parse(_stdPkgCtrl.text),
+        'box_pkg_qty': int.parse(_boxPkgCtrl.text),
         'hsn_code': _hsnCtrl.text.trim().isEmpty ? null : _hsnCtrl.text.trim(),
         'image_url': imageUrl,
       };
 
-      String variantId;
-      if (widget.variant == null) {
-        final res = await supabase.from('variants').insert(payload).select().single();
-        variantId = res['id'] as String;
-      } else {
-        variantId = widget.variant!.id;
-        await supabase.from('variants').update(payload).eq('id', variantId);
-        await supabase.from('variant_spec_attributes').delete().eq('variant_id', variantId);
-      }
-
-      for (final s in _specs) {
-        final k = s['key']!.text.trim();
-        final v = s['value']!.text.trim();
-        if (k.isNotEmpty && v.isNotEmpty) {
-          await supabase.from('variant_spec_attributes').insert({'variant_id': variantId, 'key': k, 'value': v});
-        }
-      }
-
+      await supabase.rpc('save_catalog_variant',params:{
+        'p_id':widget.variant?.id,'p_version':widget.variant?.catalogVersion,'p_data':payload,
+        'p_specs': specs,
+      });
       widget.onSaved();
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -572,6 +559,8 @@ class _VariantDialogState extends State<_VariantDialog> {
               ),
             ),
             const SizedBox(height: 12),
+            TextField(controller:_skuCtrl,readOnly:widget.variant?.sku!=null,decoration:const InputDecoration(labelText:'Verified SKU *')),
+            TextField(controller:_freeReason,decoration:const InputDecoration(labelText:'Admin reason for approved free items only')),
             TextField(controller: _nameCtrl, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Variant Name *')),
             const SizedBox(height: 12),
             Row(children: [

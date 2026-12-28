@@ -1,3 +1,6 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
 allprojects {
     repositories {
         google()
@@ -20,6 +23,11 @@ subprojects {
     if (name == "file_picker" && providers.gradleProperty("android.builtInKotlin").orNull == "false") {
         pluginManager.withPlugin("com.android.library") {
             pluginManager.apply("org.jetbrains.kotlin.android")
+            // Its AGP 9 branch skips kotlinOptions. Match the library's Java 17
+            // bytecode even when Gradle and Android lint run on JDK 21.
+            tasks.withType<KotlinCompile>().configureEach {
+                compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+            }
         }
     }
 }

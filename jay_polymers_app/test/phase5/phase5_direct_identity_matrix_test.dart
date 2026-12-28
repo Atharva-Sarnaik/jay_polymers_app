@@ -125,7 +125,9 @@ void main() {
     );
     expect(res.previewOnly, isTrue);
     expect(res.error, isNotNull);
-    expect(res.proposals, isEmpty);
+    expect(res.checkedCount, 0);
+    expect(res.wouldMarkPaid, 0);
+    expect(res.discrepancies, 0);
     expect(res.markedPaid, 0);
   });
 

@@ -1,6 +1,8 @@
 # Jay Polymers Business Management App — Team Handoff Guide
 
-This document prepares the repository for collaborative GitHub development after local verification of **Phases 0 through 5** (including `N01`–`N08`, `R01`–`R07`, `G01`–`G03`, cross-platform PostgreSQL tooling, hardened Android metadata verification, R8/ProGuard rules, and CI/Shorebird workflow hardening). **Phase 6 (durable invoice issuance orchestration)** has not started. See `GITHUB_RELEASE_READINESS.md` for release/CI gates.
+This document prepares the repository for collaborative GitHub development after local verification of **Phases 0 through 5** (including `N01`–`N08`, `R01`–`R07`, `G01`–`G03`, cross-platform PostgreSQL tooling, hardened Android metadata verification, R8/ProGuard rules, and CI/Shorebird workflow hardening). [Phase 6](PHASE_6.md), [Phase 7](PHASE_7.md), and [Phase 8](PHASE_8.md) have local implementation and test results; the local Tally results and remaining release gates are in the release checklist. See `GITHUB_RELEASE_READINESS.md` for CI/release gates.
+
+**Phase 6–8 staging owner**: Start with the [release checklist](PHASE_6_8_RELEASE_CHECKLIST.md). Apply migrations `037`–`040` and deploy the matching invoice and chit Edge Functions in staging before running the isolated Tally checks. Complete sign-off before publishing an Android OTA release.
 
 ---
 
@@ -14,9 +16,9 @@ This document prepares the repository for collaborative GitHub development after
 .
 ├── .github/workflows/ci.yml           # CI pipeline (analyze, tests, PG 0-5 checks, debug builds)
 ├── supabase/
-│   ├── migrations/                    # Forward-only SQL migrations (001..036)
+│   ├── migrations/                    # Forward-only SQL migrations (001..039)
 │   └── functions/
-│       ├── generate-invoice/          # Standalone PDF invoice Edge Function
+│       ├── generate-invoice/          # Shared invoice publication Edge Function
 │       └── tally-worker-relay/        # Authenticated outbound worker relay Edge Function
 ├── scripts/
 │   ├── phase0/                        # Rehearsal, target checks, Android metadata checks
@@ -50,7 +52,7 @@ This document prepares the repository for collaborative GitHub development after
 3. Use `jay_polymers_app/config/test.example.json` via `--dart-define-from-file=config/test.example.json`. Never commit `.env` files, production Supabase URLs, keys, or signing material.
 
 ## 5. Database Migration Ordering
-Migrations `001` through `036` are **forward-only**. Never modify previously applied migrations:
+Migrations `001` through `039` are **forward-only**. Never modify previously applied migrations:
 - `001`–`015`: Baseline schema, RLS, credit, Tally, settings, catalog, hardening.
 - `016`–`020`: Phase 1 safeguards (explicit issuer, reservation attempts, line validation).
 - `021`–`029`: Phase 2 dealer memberships, staff invitations, settings CAS, stock sync fixes.
@@ -121,6 +123,7 @@ flutter test --no-pub --dart-define-from-file=config/test.example.json test/phas
 flutter test --no-pub --dart-define-from-file=config/test.example.json test/phase3
 flutter test --no-pub --dart-define-from-file=config/test.example.json test/phase4
 flutter test --no-pub --dart-define-from-file=config/test.example.json test/phase5
+flutter test --no-pub --dart-define-from-file=config/test.example.json test/phase6 test/phase7
 flutter test --no-pub --dart-define-from-file=config/test.example.json
 flutter test --no-pub --dart-define-from-file=config/test.example.json tool/phase0/isolated_test.dart
 flutter build apk --debug --no-pub --dart-define-from-file=config/test.example.json
@@ -128,12 +131,12 @@ flutter build windows --debug --no-pub --dart-define-from-file=config/test.examp
 ```
 
 ## 13. Status Distinctions & Known Limitations
-- **Implemented & Locally Verified**: Phases 0–5 (migrations `001`–`036`, **215/215** Flutter suite, **28/28** `test/review`, **3/3** `isolated_test.dart`, **24/24** Python tooling tests, **5/5** PG 18 verification suites, Android/Windows debug builds, and R8 `:app:minifyReleaseWithR8` generating `mapping.txt`).
-- **Awaiting External Acceptance**: Hosted Ubuntu GitHub Actions CI run confirmation (Linux PG + `check_android.py` + JDK 21 `lintVitalAnalyzeRelease` + isolated R8 APK), live Supabase deployment of `030`–`036`, Edge Function rollout, live TallyPrime test-company validation (GUID stability, `REFERENCE` round-trip, bill allocations, receipts, unit conversions, Round Off sign checks), physical Android offline/reconnect field testing, production keystore/Shorebird release verification, and production offline browsing policy duration.
-- **Not Started**: Phase 6 (durable invoice issuance orchestration), Phase 7 (automated payment settlement), Phase 8–10.
-- **Tooling Notes**: Local Windows environment runs Temurin JDK `17.0.21.1`; AGP `9.3.1` `lintVitalAnalyzeRelease` hits a JDK 17 `List.removeLast()` bug, so CI/release workflows use `java-version: '21'` while app bytecode remains Java 17 compatible. Gradle also warns about future Built-in Kotlin migration (KGP plugins).
+- **Implemented & Locally Verified**: Phases 0–5 (migrations `001`–`036`, `N01`–`N08`, `R01`–`R07`, `G01`–`G03`, cross-platform PG tooling, hardened Android verification, R8 `:app:minifyReleaseWithR8`), plus local implementations for [Phase 6](PHASE_6.md), [Phase 7](PHASE_7.md), and [Phase 8](PHASE_8.md) (migrations `037`–`040`).
+- **Awaiting External Acceptance**: Hosted Ubuntu GitHub Actions CI run confirmation (Linux PG + `check_android.py` + JDK 21 `lintVitalAnalyzeRelease` + isolated R8 APK), staging/production Supabase deployment of `030`–`039`, Edge Function rollout, live TallyPrime test-company validation (GUID stability, `REFERENCE` round-trip, bill allocations, receipts, unit conversions, Round Off sign checks), physical Android offline/reconnect field testing, production keystore/Shorebird release verification, and production offline browsing policy duration.
+- **Phase Status**: Phases 6 and 7 are pending staging/release verification. Phase 8 has passed local catalog validation. Phases 9–10 remain planned.
+- **Android toolchain** — Run Gradle and lint with JDK 21. Target JVM 17 for application and file_picker bytecode. Use the isolated test configuration for local builds.
 
 ## 14. Branch, PR & Migration Coordination
-- **Branch Safety & CI**: `.github/workflows/ci.yml` runs on both `main` and `develop` (pushes and PRs). The existing Android release workflow can publish from `main`, so push development work to `develop` (and feature branches like `feature/phase-6-invoices`, `feature/phase-7-payments`, `feature/phase-8-catalog`, `fix/phase-4-recovery`, `fix/phase-5-tally`). Next SQL migration number: `037+`.
+- **Branch Safety & CI**: `.github/workflows/ci.yml` runs on both `main` and `develop` (pushes and PRs). `.github/workflows/android-release.yml` is manual `workflow_dispatch` restricted to `main` and `environment: production`. Push development work to `develop` and feature branches. Next SQL migration number: `040+`.
 - Shared-ownership critical files: `cart_provider.dart`, `checkout_coordinator.dart`, `offline_repository.dart`, `sync_service.dart`, `order_submission_service.dart`, `tally_client.dart`, `tally_gateway.dart`, `local_database.dart`.
 - **Recovery**: Pause outbox (`outboxPausedProvider = true`) or revoke workers (`revoke_tally_worker`), preserve `<db>.v1.bak`, export owner drafts via `exportOwnerDraftsJson`, and never downgrade SQLite v2 DBs or delete Tally masters during rollback.

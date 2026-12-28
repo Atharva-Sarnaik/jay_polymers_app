@@ -257,7 +257,7 @@ void main() {
           return http.Response(
             '<ENVELOPE><SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY><VOUCHER>'
             '<VOUCHERNUMBER>INV-99</VOUCHERNUMBER><MASTERID>99</MASTERID><GUID>g-99</GUID>'
-            '<PARTYLEDGERNAME>Dealer A</PARTYLEDGERNAME><REFERENCE>ORD-12345678</REFERENCE>'
+            '<PARTYLEDGERNAME>Dealer A</PARTYLEDGERNAME><REFERENCE>ORD-${order.id.toUpperCase()}</REFERENCE>'
             '<VOUCHERTYPENAME>Sales</VOUCHERTYPENAME><DATE>20260601</DATE><AMOUNT>-118.00</AMOUNT>'
             '</VOUCHER></ENVELOPE>',
             200,
@@ -291,7 +291,7 @@ void main() {
       req.response.statusCode = 200;
       req.response.write(
         '<ENVELOPE><SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY>'
-        '<LEDGER NAME="Dealer One"><GUID>g-1</GUID><PARTYGSTIN>27ABCDE1234F1Z5</PARTYGSTIN></LEDGER>'
+        '<COMPANYGUID>co-guid-1</COMPANYGUID><LEDGER NAME="Dealer One"><GUID>g-1</GUID><PARTYGSTIN>27ABCDE1234F1Z5</PARTYGSTIN></LEDGER>'
         '</ENVELOPE>',
       );
       await req.response.close();

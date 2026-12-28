@@ -4,6 +4,7 @@ import 'package:jay_polymers_app/core/tally/tally_invoice_pdf.dart';
 import 'package:jay_polymers_app/shared/models/models.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('AppSettings model', () {
     test('fromJson applies safe defaults when fields are missing', () {
       final s = AppSettings.fromJson({'id': 'set-1'});

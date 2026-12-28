@@ -57,7 +57,7 @@ serve(async (req: Request) => {
       .from('orders')
       .select(`
         id,
-        status,
+        status, invoice_stage, current_price_revision,
         created_at,
         customers(name, address, phone),
         order_line_items(
@@ -72,7 +72,7 @@ serve(async (req: Request) => {
     if (orderErr) throw orderErr
     if (!order) throw new Error('Order not found')
 
-    if (!['SUBMITTED', 'CHIT_GENERATED'].includes(order.status as string)) {
+    if (order.invoice_stage || !['SUBMITTED', 'CHIT_GENERATED'].includes(order.status as string)) {
       return new Response(
         JSON.stringify({ error: `Cannot generate chit for order in status ${order.status}` }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
@@ -117,7 +117,8 @@ serve(async (req: Request) => {
     y -= 20
 
     // Order info
-    const customer = order.customers as Record<string, string>
+    const customer = Array.isArray(order.customers) ? order.customers[0] : order.customers
+    if (!customer?.name) throw new Error('Missing customer')
     const createdAt = new Date(order.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
     page.drawText(`Order ID: ${order.id.substring(0, 8).toUpperCase()}`, { x: margin, y, font: boldFont, size: 10, color: rgb(0.1, 0.2, 0.3) })
     page.drawText(`Date: ${createdAt}`, { x: 350, y, font, size: 10, color: rgb(0.3, 0.4, 0.5) })
@@ -232,7 +233,7 @@ serve(async (req: Request) => {
       status: 'CHIT_GENERATED',
       chit_pdf_url: fileName,
       chit_generated_at: new Date().toISOString(),
-    }).eq('id', order_id)
+    }).eq('id', order_id).eq('status', order.status).eq('current_price_revision', order.current_price_revision).is('invoice_stage', null).select('id').single()
     if (updateErr) throw updateErr
 
     return new Response(

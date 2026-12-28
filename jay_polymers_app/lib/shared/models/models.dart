@@ -83,6 +83,10 @@ class Series {
 }
 
 class Variant {
+  final int catalogVersion;
+  final String? catalogBrand;
+  final String? catalogSeries;
+  final String? sku;
   final String id;
   final String seriesId;
   final String name;
@@ -103,6 +107,10 @@ class Variant {
   final List<SpecAttribute> specs;
 
   const Variant({
+    this.catalogVersion=1,
+    this.catalogBrand,
+    this.catalogSeries,
+    this.sku,
     required this.id,
     required this.seriesId,
     required this.name,
@@ -129,6 +137,10 @@ class Variant {
   }
 
   factory Variant.fromJson(Map<String, dynamic> j) => Variant(
+        catalogVersion: (j['catalog_version'] as num?)?.toInt()??1,
+        catalogBrand:j['series']?['brands']?['name'] as String?,
+        catalogSeries:j['series']?['name'] as String?,
+        sku:_nonEmpty(j['sku']),
         id: j['id'] as String,
         seriesId: j['series_id'] as String,
         name: j['name'] as String,
@@ -271,11 +283,15 @@ class Order {
   final String? invoiceNumber;
   final String paymentStatus;
   final double paidAmount;
+  final int creditPaise;
+  final int? outstandingPaise;
+  final DateTime? dispatchedAt;
   final String? tallyVoucherNumber;
   final String? tallyVoucherGuid;
   final String? tallyMasterId;
   final String tallySyncStatus;
   final String? tallySyncError;
+  final String? invoiceStage;
   final String? issuanceAttemptId;
   final Map<String, dynamic>? issuanceSnapshot;
   final DateTime? invoicedAt;
@@ -308,11 +324,15 @@ class Order {
     this.invoiceNumber,
     this.paymentStatus = 'UNPAID',
     this.paidAmount = 0,
+    this.creditPaise = 0,
+    this.outstandingPaise,
+    this.dispatchedAt,
     this.tallyVoucherNumber,
     this.tallyVoucherGuid,
     this.tallyMasterId,
     this.tallySyncStatus = 'NOT_POSTED',
     this.tallySyncError,
+    this.invoiceStage,
     this.issuanceAttemptId,
     this.issuanceSnapshot,
     this.invoicedAt,
@@ -344,12 +364,16 @@ class Order {
         invoicePdfUrl: j['invoice_pdf_url'] as String?,
         invoiceNumber: j['invoice_number'] as String?,
         paymentStatus: j['payment_status'] as String? ?? 'UNPAID',
+        creditPaise: (j['credit_paise'] as num?)?.toInt() ?? 0,
+        outstandingPaise: (j['outstanding_paise'] as num?)?.toInt(),
+        dispatchedAt: DateTime.tryParse(j['dispatched_at'] as String? ?? ''),
         paidAmount: (j['paid_amount'] as num?)?.toDouble() ?? 0,
         tallyVoucherNumber: j['tally_voucher_number'] as String?,
         tallyVoucherGuid: j['tally_voucher_guid'] as String?,
         tallyMasterId: j['tally_master_id'] as String?,
         tallySyncStatus: j['tally_sync_status'] as String? ?? 'NOT_POSTED',
         tallySyncError: j['tally_sync_error'] as String?,
+        invoiceStage:j['invoice_stage'] as String?,
         issuanceAttemptId: j['issuance_attempt_id'] as String?,
         issuanceSnapshot: j['issuance_snapshot'] is Map<String, dynamic>
             ? j['issuance_snapshot'] as Map<String, dynamic>
@@ -395,6 +419,7 @@ class OrderLineItem {
   final String? seriesName;
   final String? brandName;
   final String? hsnCode;
+  final String? stockNotice;
   final String? unitSnapshot;
   final double gstRatePct;
   final int? lineTaxablePaise;
@@ -415,6 +440,7 @@ class OrderLineItem {
     this.seriesName,
     this.brandName,
     this.hsnCode,
+    this.stockNotice,
     this.unitSnapshot,
     this.gstRatePct = 18.0,
     this.lineTaxablePaise,
@@ -436,6 +462,7 @@ class OrderLineItem {
         seriesName: (j['series_name_snapshot'] as String?) ?? (j['variants']?['series']?['name'] as String?),
         brandName: (j['brand_name_snapshot'] as String?) ?? (j['variants']?['series']?['brands']?['name'] as String?),
         hsnCode: (j['hsn_code_snapshot'] as String?) ?? (j['variants']?['hsn_code'] as String?),
+        stockNotice: j['stock_notice'] as String?,
         unitSnapshot: j['unit_snapshot'] as String?,
         gstRatePct: (j['gst_rate_pct_snapshot'] as num?)?.toDouble() ??
             (j['variants']?['gst_rate_pct'] as num?)?.toDouble() ??

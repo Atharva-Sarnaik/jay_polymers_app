@@ -78,7 +78,7 @@ void main() {
   });
 
   group('CatalogBulkActionBar', () {
-    testWidgets('shows count, Select All, and Delete callback triggers cleanly', (tester) async {
+    testWidgets('shows count, Select All, and Archive callback triggers cleanly', (tester) async {
       bool deleted = false;
       bool selectedAll = false;
 
@@ -102,7 +102,7 @@ void main() {
       expect(find.text('Select All (5)'), findsOneWidget);
       await tester.tap(find.text('Select All (5)'));
       expect(selectedAll, isTrue);
-      await tester.tap(find.text('Delete (2)'));
+      await tester.tap(find.text('Archive (2)'));
       expect(deleted, isTrue);
     });
   });

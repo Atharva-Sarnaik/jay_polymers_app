@@ -16,7 +16,7 @@ import '../../../shared/widgets/catalog_helpers.dart';
 import '../../rep/providers/cart_provider.dart';
 
 final brandsForCustomerProvider = FutureProvider.autoDispose<List<Brand>>((ref) async {
-  final data = await supabase.from('brands').select().order('name');
+  final data = await supabase.from('brands').select().isFilter('archived_at',null).order('name');
   return (data as List).map((j) => Brand.fromJson(j)).toList();
 });
 

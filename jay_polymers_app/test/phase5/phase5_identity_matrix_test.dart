@@ -149,15 +149,15 @@ void main() {
         switch (scenario) {
           case 'exact-voucher':
             req.response.write('<ENVELOPE><SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY>'
-                '<VOUCHER><REFERENCE>ORD-EXACT-12345</REFERENCE><VOUCHERNUMBER>INV-12</VOUCHERNUMBER><AMOUNT>118.00</AMOUNT></VOUCHER></ENVELOPE>');
+                '<COMPANYGUID>co-guid-1</COMPANYGUID><VOUCHER><REFERENCE>ORD-EXACT-12345</REFERENCE><VOUCHERNUMBER>INV-12</VOUCHERNUMBER><AMOUNT>118.00</AMOUNT></VOUCHER></ENVELOPE>');
           case 'prefix-voucher':
             req.response.write('<ENVELOPE><SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY>'
-                '<VOUCHER><REFERENCE>ORD-EXAC</REFERENCE><VOUCHERNUMBER>INV-12</VOUCHERNUMBER><AMOUNT>118.00</AMOUNT></VOUCHER></ENVELOPE>');
+                '<COMPANYGUID>co-guid-1</COMPANYGUID><VOUCHER><REFERENCE>ORD-EXAC</REFERENCE><VOUCHERNUMBER>INV-12</VOUCHERNUMBER><AMOUNT>118.00</AMOUNT></VOUCHER></ENVELOPE>');
           case 'guid-mismatch':
             req.response.write('<ENVELOPE><SVCURRENTCOMPANY>Sandbox Co</SVCURRENTCOMPANY><COMPANYGUID>wrong-guid</COMPANYGUID>'
                 '<STOCKITEM NAME="Pipe"><BASEUNITS>Nos</BASEUNITS><CLOSINGBALANCE>10 Nos</CLOSINGBALANCE></STOCKITEM></ENVELOPE>');
           case 'multi-company-discovery':
-            req.response.write('<ENVELOPE><COMPANYNAME>Other Co</COMPANYNAME><COMPANYNAME>Sandbox Co</COMPANYNAME></ENVELOPE>');
+            req.response.write('<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION><COMPANY NAME="Other Co"><GUID>other</GUID></COMPANY><COMPANY NAME="Sandbox Co"><GUID>co-guid-1</GUID></COMPANY></COLLECTION></DATA></BODY></ENVELOPE>');
         }
         await req.response.close();
       });

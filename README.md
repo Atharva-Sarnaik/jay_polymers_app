@@ -2,6 +2,9 @@
 
 A cross-platform (Windows Desktop & Android Mobile) B2B Order Management and Catalog Application built for **Jay Polymers** (distributor of agricultural and industrial pipes, valves, fittings, and polymers brands like Kisan, Vectus, Finolex, Ashirvad, Kothari, and more).
 
+> **Phase 6–8 staging handoff**
+> Apply migrations 037–039 in staging and complete the isolated Tally and device checks before any Android OTA release. [Start with the release checklist](PHASE_6_8_RELEASE_CHECKLIST.md).
+
 ---
 
 ## 🌟 Key Features & Role-Based Workflows
@@ -10,7 +13,7 @@ The workflows below describe intended access. The [audit](AUDIT.md) tracks outst
 
 ### 1. 🛡️ Admin Suite
 - **Catalog Management**: Hierarchical navigation (`Brands` ➔ `Series` ➔ `Variants` / SKUs) with full CRUD support, technical specification attributes, packaging details, and HSN codes.
-- **Bulk CSV Import**: High-performance CSV parser to bulk import or update thousands of products and prices with live progress.
+- **Bulk CSV Import**: Review supplier CSVs by verified SKU and publish catalog changes together. See [Phase 8](PHASE_8.md) for the file format and dry run.
 - **Standard Discount Management**: Configure standard discount percentage rates per variant with effective timestamps and price preview.
 - **Customer & Team Administration**: Approve and manage customer accounts, assign credit terms, and oversee Sales Representatives and Accountants.
 
@@ -74,9 +77,7 @@ POLYMERS APP/
 │   │       └── widgets/                # Reusable UI (AppCard, AppButtons, StatusBadge, etc.)
 │   └── pubspec.yaml                    # Flutter dependencies
 ├── scripts/                            # Data normalization & import utilities
-│   ├── compare_catalogs.py             # Script to compare and diff catalog versions
-│   ├── split_by_brands.py              # Script to categorize items by brand
-│   └── upload_catalog.js               # Retired direct upload entry point
+│   └── phase8/                         # Catalog validation report and regression checks
 └── supabase/                           # Backend database schemas and migrations
     ├── migrations/                     # SQL schema, RLS policies, and auth triggers
     └── functions/                      # Deno Edge Functions (generate-invoice, etc.)

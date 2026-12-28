@@ -23,7 +23,7 @@ import 'variant_list_screen.dart';
 import '../../../shared/widgets/series_category_bar.dart';
 
 final seriesForBrandProvider = FutureProvider.autoDispose.family<List<Series>, String>((ref, brandId) async {
-  final data = await supabase.from('series').select().eq('brand_id', brandId).order('name');
+  final data = await supabase.from('series').select().isFilter('archived_at',null).eq('brand_id', brandId).order('name');
   return (data as List).map((j) => Series.fromJson(j)).toList();
 });
 
@@ -75,7 +75,7 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
         singularLabel: 'Series',
         pluralLabel: 'Series',
         ids: _selectedIds.toList(),
-        extraWarning: 'Deleting selected series removes their unreferenced variants. Items used in existing orders are preserved safely.',
+        extraWarning: 'All products in the selection will be archived. Existing orders and mappings are preserved.',
       );
       if (didDelete) {
         ref.invalidate(seriesForBrandProvider(widget.brandId));
@@ -144,7 +144,7 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                       size: 20,
                       color: _selectionMode ? AppTheme.accentPrimary : AppTheme.textSecondary,
                     ),
-                    tooltip: _selectionMode ? 'Cancel selection' : 'Bulk select & delete',
+                    tooltip: _selectionMode ? 'Cancel selection' : 'Bulk select & archive',
                     onPressed: () => setState(() {
                       _selectionMode = !_selectionMode;
                       if (!_selectionMode) _selectedIds.clear();
@@ -287,30 +287,10 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, String id) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.surfacePrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Text('Delete Series', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-        content: const Text(
-          'Also deletes all variants within this series. Continue?',
-          style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondary))),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed, foregroundColor: Colors.white, elevation: 0),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await supabase.from('series').delete().eq('id', id);
-      ref.invalidate(seriesForBrandProvider(widget.brandId));
-    }
+    final archived=await bulkDeleteCatalogRows(context:context,table:'series',ids:[id],
+      singularLabel:'Series',pluralLabel:'Series',
+      extraWarning:'Archive this series and remove affected products from new orders? History and mappings will be kept.');
+    if(archived && context.mounted)ref.invalidate(seriesForBrandProvider(widget.brandId));
   }
 }
 
@@ -413,7 +393,7 @@ class _SeriesCard extends StatelessWidget {
                           itemBuilder: (_) => [
                             const PopupMenuItem(value: 'variants', child: Text('Manage Variants', style: TextStyle(fontSize: 13))),
                             const PopupMenuItem(value: 'edit', child: Text('Edit', style: TextStyle(fontSize: 13))),
-                            const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppTheme.errorRed, fontSize: 13))),
+                            const PopupMenuItem(value: 'delete', child: Text('Archive', style: TextStyle(color: AppTheme.errorRed, fontSize: 13))),
                           ],
                         ),
                     ],

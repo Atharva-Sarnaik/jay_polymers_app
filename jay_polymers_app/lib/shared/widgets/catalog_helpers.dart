@@ -92,8 +92,8 @@ class CatalogBulkActionBar extends StatelessWidget {
                         height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                       )
-                    : const Icon(Icons.delete_sweep_rounded, size: 17),
-                label: Text('Delete ($selectedCount)'),
+                    : const Icon(Icons.archive_outlined, size: 17),
+                label: Text('Archive ($selectedCount)'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.errorRed,
                   foregroundColor: Colors.white,
@@ -158,8 +158,7 @@ class CatalogSearchField extends StatelessWidget {
   }
 }
 
-/// Bulk deletes rows by ID with a confirmation modal and graceful fallback
-/// if any selected items are referenced by existing orders (`23503`).
+/// Archive the complete selection or leave it untouched.
 Future<bool> bulkDeleteCatalogRows({
   required BuildContext context,
   required String table,
@@ -176,12 +175,12 @@ Future<bool> bulkDeleteCatalogRows({
       backgroundColor: AppTheme.surfacePrimary,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       title: Text(
-        'Delete ${ids.length} ${ids.length == 1 ? singularLabel : pluralLabel}?',
+        'Archive ${ids.length} ${ids.length == 1 ? singularLabel : pluralLabel}?',
         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
       ),
       content: Text(
         extraWarning ??
-            'This will permanently delete the selected ${ids.length == 1 ? singularLabel.toLowerCase() : pluralLabel.toLowerCase()}. Items linked to existing orders will be preserved safely.',
+            'Archived products cannot be added to new orders. Existing order history and mappings are preserved.',
         style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.4),
       ),
       actions: [
@@ -197,7 +196,7 @@ Future<bool> bulkDeleteCatalogRows({
             foregroundColor: Colors.white,
             elevation: 0,
           ),
-          child: Text('Delete ${ids.length}'),
+          child: Text('Archive ${ids.length}'),
         ),
       ],
     ),
@@ -205,35 +204,12 @@ Future<bool> bulkDeleteCatalogRows({
 
   if (confirmed != true) return false;
 
-  int deleted = 0;
-  int blocked = 0;
-
   try {
-    await supabase.from(table).delete().inFilter('id', ids);
-    deleted = ids.length;
-  } catch (_) {
-    // Batch delete hit an FK constraint (e.g. variant referenced in historical orders).
-    // Delete safe rows individually and report blocked ones clearly.
-    for (final id in ids) {
-      try {
-        await supabase.from(table).delete().eq('id', id);
-        deleted++;
-      } catch (_) {
-        blocked++;
-      }
-    }
+    final count=await supabase.rpc('archive_catalog',params:{'p_table':table,'p_ids':ids});
+    if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Archived $count products or groups.')));
+    return true;
+  }catch(e){
+    if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Archive failed. $e')));
+    return false;
   }
-
-  if (context.mounted) {
-    final msg = blocked > 0
-        ? 'Deleted $deleted $pluralLabel. $blocked kept because they are used in past orders.'
-        : 'Deleted $deleted ${deleted == 1 ? singularLabel : pluralLabel}.';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: blocked > 0 ? AppTheme.warningOrange : AppTheme.statusSuccess,
-      ),
-    );
-  }
-  return deleted > 0;
 }

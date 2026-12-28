@@ -44,6 +44,7 @@ jobs:
 
       - name: Verify required signing, Shorebird, and production config secrets
         env:
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -53,14 +54,16 @@ jobs:
           PROD_SUPABASE_ANON_KEY: ${{ secrets.PROD_SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
-          for name in KEYSTORE_B64 STORE_PW KEY_PW KEY_ALIAS SB_TOKEN PROD_SUPABASE_URL PROD_SUPABASE_ANON_KEY; do
+          for name in ANDROID_CERT_SHA256 KEYSTORE_B64 STORE_PW KEY_PW KEY_ALIAS SB_TOKEN PROD_SUPABASE_URL PROD_SUPABASE_ANON_KEY; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing required production release secret for ${name}."
               exit 1
             fi
           done
           python3 - <<'PY'
-          import os, sys
+          import os, sys, re
+          if not re.fullmatch(r'[0-9a-fA-F]{64}', os.environ['ANDROID_CERT_SHA256'].strip().replace(':','')):
+              sys.exit('Invalid production certificate SHA-256.')
           from urllib.parse import urlparse
           url = os.environ["PROD_SUPABASE_URL"].strip()
           parsed = urlparse(url)
@@ -152,39 +155,30 @@ jobs:
           out.write_text(json.dumps(data), encoding="utf-8")
           PY
 
-      - name: Build & publish Shorebird Android release APK
+          dart ../scripts/phase0/check_release_config.dart "$RUNNER_TEMP/prod-dart-defines.json"
+
+      - name: Verify signed APK before production publication
         if: steps.plan.outputs.action == 'release'
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+          APP_VERSION: ${{ steps.plan.outputs.app_version }}
+          JP_VERIFY_RELEASE_APK: '1'
         run: |
           set -euo pipefail
-          shorebird release android \
-            --artifact apk \
-            --flutter-version="${{ steps.plan.outputs.flutter_version }}" \
-            -- --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/prod-dart-defines.json"
-
-      - name: Verify production release APK package and signing metadata
-        if: steps.plan.outputs.action == 'release'
-        env:
-          EXPECTED_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
-        run: |
-          set -euo pipefail
-          APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
-          python3 - "$ANDROID_HOME/build-tools" "$APK_PATH" <<'PY'
-          import os, sys
-          from pathlib import Path
-          sys.path.insert(0, str(Path("../scripts/phase0").resolve()))
-          from check_android import PACKAGE, inspect_apk
-          apk = inspect_apk(Path(sys.argv[1]), Path(sys.argv[2]))
-          if apk.package != PACKAGE:
-              sys.exit(f"Expected production package {PACKAGE}, got {apk.package}")
-          if apk.debug:
-              sys.exit("Refusing to publish a debuggable or debug-signed APK.")
-          expected = os.environ.get("EXPECTED_SHA256", "").strip().lower().replace(":", "")
-          if expected and expected not in apk.signers:
-              sys.exit("Production APK signing certificate SHA-256 does not match ANDROID_CERT_SHA256.")
-          print(f"Verified production APK {apk.package} versionCode={apk.version} ({len(apk.signers)} signer(s)).")
-          PY
+          build_release() {
+            shorebird release android --artifact apk "$@" \
+              --flutter-version="${{ steps.plan.outputs.flutter_version }}" \
+              -- --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/prod-dart-defines.json"
+          }
+          check_apk() {
+            git diff --exit-code -- pubspec.lock
+            python3 ../scripts/phase0/verify_release.py build/app/outputs/flutter-apk/app-release.apk
+          }
+          build_release --dry-run
+          check_apk
+          build_release
+          check_apk
 
       - name: Upload Shorebird release APK artifact
         if: steps.plan.outputs.action == 'release'

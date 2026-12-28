@@ -352,7 +352,8 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
                                 activeColor: AppTheme.accentPrimary,
                                 title: const Text('Auto-Approve New Customer Registrations'),
                                 value: _autoApproveCustomers,
-                                onChanged: (v) => setState(() => _autoApproveCustomers = v),
+                                subtitle: const Text('Unavailable. New buyers require an approved dealer membership.'),
+                                onChanged: null,
                               ),
                               SwitchListTile(
                                 contentPadding: EdgeInsets.zero,

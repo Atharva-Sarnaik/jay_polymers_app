@@ -126,5 +126,20 @@ class AndroidChecks(unittest.TestCase):
                 select_build_tools(root, platform='win32')
 
 
+class ReleaseVerificationTests(unittest.TestCase):
+    def test_exact_production_signer_package_and_version(self):
+        from verify_release import Apk, PACKAGE, verify
+        from dataclasses import replace
+        signed = Apk(PACKAGE, 3, frozenset({'a' * 64}), False)
+        verify(signed, 'a' * 64, '1.0.3+3')
+        for apk, cert in [(signed, ''), (signed, 'b' * 64),
+                          (replace(signed, package=PACKAGE+'.local'), 'a'*64),
+                          (replace(signed, version=4), 'a'*64),
+                          (replace(signed, debug=True), 'a'*64),
+                          (replace(signed, signers={'a'*64, 'b'*64}), 'a'*64)]:
+            with self.assertRaises(ValueError):
+                verify(apk, cert, '1.0.3+3')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -4,6 +4,7 @@ import '../../shared/models/models.dart';
 import '../config/app_config.dart';
 import '../supabase/supabase_client.dart';
 import 'tally_client.dart';
+import 'invoice_readback.dart';
 
 /// Narrow typed Tally integration boundary (`T09`, `T11`).
 /// Exposes ONLY approved accounting operations — no generic XML execution or arbitrary URL calls.
@@ -28,6 +29,7 @@ abstract class TallyGateway {
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
     required String sellerGstin,
+    Future<void> Function()? authorizeSend,
   });
 
   /// Routes ALL 4 combinations of server-controlled switches cleanly:
@@ -49,6 +51,7 @@ abstract class TallyGateway {
     }
     return DirectTallyGateway(
       host: config.host,
+      boundCompany: config.companyName,
       directDisabled: false,
       expectedCompanyGuid: config.companyGuid,
     );
@@ -107,6 +110,7 @@ class BlockedTallyGateway implements TallyGateway {
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
     required String sellerGstin,
+    Future<void> Function()? authorizeSend,
   }) async =>
       _blocked();
 }
@@ -255,6 +259,7 @@ class WorkerTallyGateway implements TallyGateway {
       validItems: rawValid.whereType<Map>().map((m) => TallyStockBalance(
             name: (m['name'] as String?) ?? '',
             guid: m['guid'] as String?,
+            sourceObservedAt: TallyStockBalance.parseSourceTime(m['source_observed_at'] as String?),
             closingQty: (m['closing_qty'] as num).toDouble(),
             unit: m['unit'] as String?,
             baseUnits: m['base_units'] as String?,
@@ -374,6 +379,7 @@ class WorkerTallyGateway implements TallyGateway {
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
     required String sellerGstin,
+    Future<void> Function()? authorizeSend,
   }) async {
     throw StateError(
       'Worker mode is read-only in Phase 5. Sales voucher posting is disabled until Phase 6 activation.',
@@ -385,16 +391,41 @@ class WorkerTallyGateway implements TallyGateway {
 /// Gated by server-controlled `direct_client_tally_disabled` switch.
 class DirectTallyGateway implements TallyGateway {
   final String host;
+  final String? boundCompany;
   final bool directDisabled;
   final String? expectedCompanyGuid;
 
   const DirectTallyGateway({
     required this.host,
+    this.boundCompany,
     this.directDisabled = false,
     this.expectedCompanyGuid,
   });
 
-  void _requireAllowed() {
+  Future<Map<String, dynamic>> readInvoice(String company, Order order) async {
+    _requireAllowed(company);
+    Map<String, dynamic>? result;
+    await TallyClient.findVoucherByReference(
+      host, company, 'ORD-${order.id.toUpperCase()}',
+      expectedCompanyGuid: expectedCompanyGuid,
+      date: order.invoicedAt,
+      inspect: (doc) { result = invoiceEvidence(doc); },
+    );
+    return result!;
+  }
+
+  void _requireConfig(TallyConfig config) {
+    _requireAllowed(config.companyName);
+    if (config.host != host || (expectedCompanyGuid != null && expectedCompanyGuid != config.companyGuid)) {
+      throw const TallyValidationException('Tally configuration changed. Reload before continuing.');
+    }
+  }
+
+  void _requireAllowed(String company) {
+    if (company.trim().isEmpty || (boundCompany != null &&
+        company.trim().toLowerCase() != boundCompany!.trim().toLowerCase())) {
+      throw const TallyValidationException('Expected the configured Tally company.');
+    }
     if (directDisabled) {
       throw StateError(
         'Direct Tally HTTP access is disabled by administrator. Use the company-side Windows worker.',
@@ -404,13 +435,13 @@ class DirectTallyGateway implements TallyGateway {
 
   @override
   Future<TallyConnectionResult> testConnection(String expectedCompany) {
-    _requireAllowed();
-    return TallyClient.testConnection(host, expectedCompany);
+    _requireAllowed(expectedCompany);
+    return TallyClient.testConnection(host, expectedCompany, expectedCompanyGuid: expectedCompanyGuid);
   }
 
   @override
   Future<List<TallyLedger>> fetchLedgers(String companyName) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.fetchLedgers(
       host,
       companyName,
@@ -420,7 +451,7 @@ class DirectTallyGateway implements TallyGateway {
 
   @override
   Future<List<TallyStockItem>> fetchStockItems(String companyName) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.fetchStockItems(
       host,
       companyName,
@@ -430,7 +461,7 @@ class DirectTallyGateway implements TallyGateway {
 
   @override
   Future<List<TallyStockBalance>> fetchStockSummary(String companyName) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.fetchStockSummary(
       host,
       companyName,
@@ -440,7 +471,7 @@ class DirectTallyGateway implements TallyGateway {
 
   @override
   Future<TallyStockBatchResult> fetchStockSummaryBatch(String companyName) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.fetchStockSummaryBatch(
       host,
       companyName,
@@ -450,7 +481,7 @@ class DirectTallyGateway implements TallyGateway {
 
   @override
   Future<List<TallyPendingBill>> fetchPendingBills(String companyName) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.fetchPendingBills(
       host,
       companyName,
@@ -463,7 +494,7 @@ class DirectTallyGateway implements TallyGateway {
     String companyName,
     String reference,
   ) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.findVoucherByReference(
       host,
       companyName,
@@ -474,19 +505,19 @@ class DirectTallyGateway implements TallyGateway {
 
   @override
   Future<TallyImportResult> upsertCustomerLedger(String companyName, Customer customer) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.upsertCustomerLedger(host, companyName, customer);
   }
 
   @override
   Future<TallyImportResult> upsertStockItem(String companyName, Variant variant) {
-    _requireAllowed();
+    _requireAllowed(companyName);
     return TallyClient.upsertStockItem(host, companyName, variant);
   }
 
   @override
   Future<List<String>> ensureSystemLedgers(TallyConfig config) {
-    _requireAllowed();
+    _requireConfig(config);
     return TallyClient.ensureSystemLedgers(config);
   }
 
@@ -498,8 +529,9 @@ class DirectTallyGateway implements TallyGateway {
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
     required String sellerGstin,
+    Future<void> Function()? authorizeSend,
   }) {
-    _requireAllowed();
+    _requireConfig(config);
     return TallyClient.postSalesVoucher(
       config: config,
       order: order,
@@ -507,6 +539,7 @@ class DirectTallyGateway implements TallyGateway {
       lineItems: lineItems,
       variantsById: variantsById,
       sellerGstin: sellerGstin,
+      authorizeSend: authorizeSend,
     );
   }
 }

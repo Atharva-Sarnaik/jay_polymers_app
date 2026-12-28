@@ -21,7 +21,7 @@ import '../../../shared/widgets/catalog_helpers.dart';
 // ── Provider ─────────────────────────────────────────────────
 
 final brandsProvider = FutureProvider.autoDispose<List<Brand>>((ref) async {
-  final data = await supabase.from('brands').select().order('name');
+  final data = await supabase.from('brands').select().isFilter('archived_at',null).order('name');
   return (data as List).map((j) => Brand.fromJson(j)).toList();
 });
 
@@ -73,7 +73,7 @@ class _BrandListScreenState extends ConsumerState<BrandListScreen> {
         singularLabel: 'Brand',
         pluralLabel: 'Brands',
         ids: _selectedIds.toList(),
-        extraWarning: 'Deleting selected brands also deletes their series and unreferenced variants. Items used in existing orders are preserved safely.',
+        extraWarning: 'All products in the selection will be archived. Existing orders and mappings are preserved.',
       );
       if (didDelete) {
         ref.invalidate(brandsProvider);
@@ -221,37 +221,10 @@ class _BrandListScreenState extends ConsumerState<BrandListScreen> {
   }
 
   Future<void> _deleteBrand(BuildContext context, WidgetRef ref, String id) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.surfacePrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Text('Delete Brand', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-        content: const Text(
-          'This will permanently delete this brand and all its associated series and variants. Continue?',
-          style: TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondary)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.errorRed,
-              foregroundColor: Colors.white,
-              elevation: 0,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      await supabase.from('brands').delete().eq('id', id);
-      ref.invalidate(brandsProvider);
-    }
+    final archived=await bulkDeleteCatalogRows(context:context,table:'brands',ids:[id],
+      singularLabel:'Brand',pluralLabel:'Brands',
+      extraWarning:'Archive this brand and remove affected products from new orders? History and mappings will be kept.');
+    if(archived && context.mounted)ref.invalidate(brandsProvider);
   }
 }
 
@@ -354,7 +327,7 @@ class _BrandCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 2),
                         IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, size: 17, color: AppTheme.errorRed),
+                          icon: const Icon(Icons.archive_outlined, size: 17, color: AppTheme.errorRed),
                           padding: const EdgeInsets.all(6),
                           constraints: const BoxConstraints(),
                           onPressed: onDelete,
@@ -569,7 +542,7 @@ class _Header extends StatelessWidget {
                 color: selectionMode ? AppTheme.accentPrimary : AppTheme.textSecondary,
               ),
               onPressed: onToggleSelect,
-              tooltip: selectionMode ? 'Cancel selection' : 'Bulk select & delete',
+              tooltip: selectionMode ? 'Cancel selection' : 'Bulk select & archive',
             ),
           if (onSearch != null)
             IconButton(

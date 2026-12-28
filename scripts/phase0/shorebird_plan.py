@@ -170,23 +170,23 @@ def plan_action(
         }
 
     # Existing release found -> patch compatibility check
-    release_sdk = str(existing.get('flutter_version') or existing.get('flutterVersion') or '').strip()
+    sdk_fields = [existing[key] for key in ('flutter_version', 'flutterVersion') if key in existing]
+    if not sdk_fields or not all(isinstance(v, str) and v.strip() for v in sdk_fields):
+        raise ValueError('Missing Flutter SDK metadata. Verify the release engine before patching.')
+    release_sdk = sdk_fields[0].strip()
+    if any(v.strip() != release_sdk for v in sdk_fields):
+        raise ValueError('Conflicting Flutter SDK metadata for patch.')
     target_sdk = requested_sdk or pinned_flutter_version
-    if release_sdk and target_sdk != release_sdk:
+    if target_sdk != release_sdk:
         raise ValueError(
             f'Flutter SDK mismatch for patch of {app_version}: existing release uses {release_sdk}, '
             f'but workflow requested {target_sdk}. Pass flutter_version={release_sdk} explicitly '
             'or create a new release version built with the pinned SDK.'
         )
-    if not release_sdk and requested_sdk and requested_sdk != pinned_flutter_version:
-        raise ValueError(
-            f'Existing release {app_version} does not report its Flutter version; '
-            'cannot verify custom override safely.'
-        )
     return {
         'action': 'patch',
         'app_version': app_version,
-        'flutter_version': release_sdk or target_sdk,
+        'flutter_version': release_sdk,
         'matched_existing': True,
     }
 

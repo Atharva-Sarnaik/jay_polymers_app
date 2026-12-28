@@ -31,15 +31,14 @@ class CreditLimitHelper {
       final unpaidOrders = await supabase
           .from('orders')
           .select(
-            'payable_paise, paid_amount, order_discount_pct, '
+            'payable_paise, paid_amount, credit_paise, order_discount_pct, '
             'order_line_items(variant_id, qty, mrp_snapshot, std_discount_rate_snapshot, additional_discount_rate, gst_rate_pct_snapshot, variants(gst_rate_pct))',
           )
           .eq('customer_id', customer.id)
-          .neq('status', 'DRAFT')
-          .neq('payment_status', 'PAID');
+          .inFilter('status', ['SUBMITTED','CHIT_GENERATED','DISCOUNTED','INVOICED','SENT_TO_CUSTOMER']);
 
       for (final row in (unpaidOrders as List)) {
-        final paidPaise = ((row['paid_amount'] as num?)?.toDouble() ?? 0 * 100).round();
+        final paidPaise = (((row['paid_amount'] as num?)?.toDouble() ?? 0) * 100).round();
         final storedPayable = (row['payable_paise'] as num?)?.toInt();
         final int totalPaise;
         if (storedPayable != null) {
@@ -65,7 +64,7 @@ class CreditLimitHelper {
           );
           totalPaise = quote.payablePaise;
         }
-        final rem = totalPaise - paidPaise;
+        final rem = totalPaise - paidPaise - ((row['credit_paise'] as num?)?.toInt() ?? 0);
         if (rem > 0) outstandingPaise += rem;
       }
     }

@@ -66,6 +66,22 @@ gradle.taskGraph.whenReady {
     }
 }
 
+// Shorebird uploads as part of its command. Gate the produced APK inside
+// Gradle, including the actual publishing rebuild after the dry run.
+if (System.getenv("JP_VERIFY_RELEASE_APK") == "1") {
+    val verifyApk = tasks.register<Exec>("verifyProductionApk") {
+        commandLine(
+            "python3",
+            rootProject.file("../../scripts/phase0/verify_release.py").absolutePath,
+            layout.buildDirectory.file("outputs/apk/release/app-release.apk").get().asFile.absolutePath,
+        )
+    }
+    tasks.matching { it.name == "assembleRelease" }.configureEach {
+        require(appEnvironment == "production") { "Expected production dart-defines" }
+        finalizedBy(verifyApk)
+    }
+}
+
 android {
     namespace = "com.jaypolymers.jay_polymers_app"
     compileSdk = flutter.compileSdkVersion

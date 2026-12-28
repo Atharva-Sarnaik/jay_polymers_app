@@ -361,7 +361,11 @@ class CheckoutCoordinator {
         status: CheckoutOutcomeStatus.confirmed,
         localDraftId: localDraftId,
         receipt: result,
-        message: 'Order submitted successfully!',
+        message: switch (result.stockNotice) {
+          'SHORT' => 'Order accepted. Stock is short. Availability is not guaranteed.',
+          null => 'Order submitted successfully!',
+          _ => 'Order accepted. Stock is unverified. Availability is not guaranteed.',
+        },
       );
     } catch (e) {
       final kind = classifySyncError(e);

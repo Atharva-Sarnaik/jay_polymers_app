@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show rootBundle;
 import 'dart:typed_data';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -101,12 +102,12 @@ class TallyInvoicePdf {
 
       rows.add([
         '${i + 1}',
-        '${item.brandName ?? ''} ${item.variantName ?? ''}'.trim(),
+        '${item.brandName ?? ''} ${item.seriesName ?? ''} ${item.variantName ?? ''}\nSKU ${variant?.sku ?? item.variantId}'.trim(),
         item.hsnCode ?? variant?.hsnCode ?? '',
         '${item.qty} $unit',
         item.mrpSnapshot.toStringAsFixed(2),
-        effectiveRate.toStringAsFixed(2),
-        '${gstRate.toStringAsFixed(0)}%',
+        effectiveRate.toStringAsFixed(4),
+        '${gstRate.toStringAsFixed(2).replaceFirst(RegExp(r'\.00$'), '')}%',
         (lineTaxableP / 100.0).toStringAsFixed(2),
       ]);
     }
@@ -132,8 +133,11 @@ class TallyInvoicePdf {
     required Map<String, Variant> variantsById,
     AppSettings? settings,
     DateTime? invoiceDate,
+    bool standalone=false,
   }) async {
-    final doc = pw.Document();
+    final fonts = await Future.wait(['NotoSans','NotoSansDevanagari','NotoSansGujarati'].map(
+      (name) async => pw.Font.ttf(await rootBundle.load('assets/fonts/$name.ttf'))));
+    final doc = pw.Document(theme:pw.ThemeData.withFont(base:fonts.first,bold:fonts.first,fontFallback:fonts.skip(1).toList()));
     final dateStr = DateFormat('dd MMM yyyy').format(invoiceDate ?? order.invoicedAt ?? DateTime.now());
 
     final companyName = (settings?.companyName.isNotEmpty ?? false)
@@ -168,6 +172,7 @@ class TallyInvoicePdf {
 
     doc.addPage(
       pw.MultiPage(
+        maxPages: 200,
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(28),
         build: (context) => [
@@ -179,7 +184,7 @@ class TallyInvoicePdf {
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Column(
+                pw.Expanded(child:pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
@@ -206,11 +211,11 @@ class TallyInvoicePdf {
                       ),
                     if (sellerAddress.isNotEmpty)
                       pw.Text(
-                        sellerAddress,
+                        [sellerAddress,settings?.sellerPhone,settings?.sellerEmail].whereType<String>().where((s)=>s.isNotEmpty).join('\n'),
                         style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 8.5),
                       ),
                   ],
-                ),
+                )),
                 pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
@@ -266,6 +271,7 @@ class TallyInvoicePdf {
           pw.TableHelper.fromTextArray(
             headers: ['#', 'Item Description', 'HSN', 'Qty', 'MRP', 'Rate', 'GST', 'Amount'],
             data: rows,
+            columnWidths: {1:const pw.FlexColumnWidth(3.5)},
             headerStyle: pw.TextStyle(color: PdfColors.white, fontSize: 8.5, fontWeight: pw.FontWeight.bold),
             headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF0D1C2B)),
             cellStyle: const pw.TextStyle(fontSize: 8.5),
@@ -311,7 +317,7 @@ class TallyInvoicePdf {
           ),
           pw.SizedBox(height: 18),
           pw.Text(
-            'Synced with TallyPrime (Voucher No: $invoiceNumber) — Computer-generated Tax Invoice.',
+            standalone ? 'Standalone invoice $invoiceNumber' : 'Synced with TallyPrime (Voucher No: $invoiceNumber) — Computer-generated Tax Invoice.',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
           ),
           if (footerTerms.isNotEmpty) ...[

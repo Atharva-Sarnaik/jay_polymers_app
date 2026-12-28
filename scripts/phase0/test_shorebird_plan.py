@@ -65,6 +65,16 @@ class ShorebirdPlanTests(unittest.TestCase):
         self.assertEqual(plan['flutter_version'], '3.50.4')
         self.assertFalse(plan['matched_existing'])
 
+    def test_patch_requires_verified_sdk_even_with_override(self):
+        for mode in ('auto', 'patch'):
+            for meta in ({}, {'flutter_version': None}, {'flutterVersion': ' '},
+                         {'flutter_version': '3.50.4', 'flutterVersion': '3.38.5'}):
+                for requested in ('', '3.50.4'):
+                    with self.subTest(mode=mode, meta=meta, requested=requested), self.assertRaises(ValueError):
+                        plan_action(mode=mode, app_version='1.0.3+3', pinned_flutter_version='3.50.4',
+                                    requested_flutter_version=requested, releases_exit_code=0,
+                                    releases_output=self._json([{'version': '1.0.3+3', **meta}]))
+
     def test_patch_enforces_flutter_engine_compatibility(self):
         releases = self._json([{'version': '1.0.3+3', 'flutter_version': '3.38.5'}])
         with self.assertRaises(ValueError) as ctx:

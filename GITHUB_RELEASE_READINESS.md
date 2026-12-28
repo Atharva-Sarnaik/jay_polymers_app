@@ -1,6 +1,6 @@
 # GitHub & Release Readiness Report
 
-This document summarizes the development checkpoint readiness for **Phases 0–5** (including `G01`–`G03` response-guard fixes, cross-platform PostgreSQL tooling, hardened Android APK verification, R8/ProGuard release configuration, and hardened GitHub Actions workflows). **Phase 6 has not started.**
+This document summarizes the development checkpoint readiness for **Phases 0–5** (including `G01`–`G03` response-guard fixes, cross-platform PostgreSQL tooling, hardened Android APK verification, R8/ProGuard release configuration, and hardened GitHub Actions workflows). See [the Phase 6–8 checklist](PHASE_6_8_RELEASE_CHECKLIST.md) for the subsequent merge and migration 040.
 
 ---
 
@@ -13,7 +13,7 @@ This document summarizes the development checkpoint readiness for **Phases 0–5
 | **CI PostgreSQL Failure** | `scripts/phase5/verify_phase5.py` hardcoded Windows `.exe` names (`initdb.exe`, `pg_ctl.exe`, `psql.exe`), failing on Ubuntu (`FileNotFoundError`). | Added shared cross-platform `scripts/phase0/pg_tools.py` (`resolve_pg_tool`, `verify_pg_tools`, `pg_ctl_start_options`) + `scripts/phase0/test_pg_tools.py`. Updated `scripts/phase5/verify_phase5.py` and `scripts/phase3/verify_phase3.py` to resolve platform binaries cleanly and disable Unix sockets on POSIX. |
 | **CI Android Check Failure** | `scripts/phase0/check_android.py` had rigid parsing, unvalidated `sort -V \| tail -1` build-tools selection, and a single combined error message. | Hardened `check_android.py` with `select_build_tools` (requires `aapt`/`aapt2` + `lib/apksigner.jar`), `aapt2` fallback, attribute-order/quote/CRLF/colon-digest tolerant strict parsing, multiple-signer verification, and stage-specific sanitized error reporting. Expanded `scripts/phase0/test_android.py`. |
 | **Shorebird R8 Failure** | Missing `jay_polymers_app/android/app/proguard-rules.pro` caused `:app:minifyReleaseWithR8` to fail; AGP `9.3.1` then hit missing optional Play Core deferred-components classes and JDK 17 lint-vital bug. | Added narrowly scoped `jay_polymers_app/android/app/proguard-rules.pro` (Flutter entry points + exact 11 optional Play Core `-dontwarn` rules; no blanket wildcards). Removed silent debug signing fallback for `APP_ENV=production` and incomplete `key.properties` in `jay_polymers_app/android/app/build.gradle.kts`. Updated CI/release workflows to Temurin JDK `21` (app bytecode remains Java 17) and removed `--no-pub` from the CI release step so `GeneratedPluginRegistrant.java` regenerates cleanly after debug builds. |
-| **Release Workflow Risks** | `android-release.yml` auto-triggered on pushes to `main`, swallowed `shorebird releases list` errors with `\|\| true`, mismatched Flutter `3.38.5` vs pinned `3.50.4`, lacked `--enforce-lockfile`, production dart-defines, APK signature verification, concurrency lock, and `if: always()` secret cleanup. | Converted `.github/workflows/android-release.yml` to manual `workflow_dispatch` restricted to `main` + `environment: production`, minimal `permissions`, `concurrency`, `--enforce-lockfile`, explicit `PROD_SUPABASE_*` HTTPS checks, fail-closed `scripts/phase0/shorebird_plan.py` (rejects CLI errors, malformed JSON, wrong `app_id`, duplicate releases, and SDK/engine mismatches), release APK verification via `check_android.py` (non-debug, exact prod ID, optional `ANDROID_CERT_SHA256`), and `if: always()` cleanup of keystore/key.properties/temp files. |
+| **Release Workflow Risks** | `android-release.yml` auto-triggered on pushes to `main`, swallowed `shorebird releases list` errors with `\|\| true`, mismatched Flutter `3.38.5` vs pinned `3.50.4`, lacked `--enforce-lockfile`, production dart-defines, APK signature verification, concurrency lock, and `if: always()` secret cleanup. | Converted `.github/workflows/android-release.yml` to manual `workflow_dispatch` restricted to `main` + `environment: production`, minimal `permissions`, `concurrency`, `--enforce-lockfile`, explicit `PROD_SUPABASE_*` HTTPS checks, fail-closed `scripts/phase0/shorebird_plan.py` (rejects CLI errors, malformed JSON, wrong `app_id`, duplicate releases, and SDK/engine mismatches), release APK verification via `check_android.py` (non-debug, exact prod ID, required `ANDROID_CERT_SHA256`), and `if: always()` cleanup of keystore/key.properties/temp files. |
 
 ---
 
@@ -42,7 +42,7 @@ Configure these inside the GitHub **`production`** environment (with required re
 
 - `ANDROID_KEYSTORE_BASE64` — Base64-encoded production upload keystore.
 - `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS` — signing credentials matching the production certificate.
-- `ANDROID_CERT_SHA256` *(recommended)* — expected SHA-256 hex digest verified post-build before artifact upload.
+- `ANDROID_CERT_SHA256` *(required)* — exact SHA-256 digest of the production APK signer. Verify the dry-run APK before publication and enforce the same check inside the publishing Gradle build.
 - `SHOREBIRD_TOKEN` — CI token scoped to app ID `e96d4b55-26c6-49d9-9de3-f0cf928c23a4`.
 - `PROD_SUPABASE_URL` — production HTTPS Supabase origin (non-local, non-example).
 - `PROD_SUPABASE_ANON_KEY` — production publishable anon key (never `service_role`).
@@ -54,7 +54,7 @@ Configure these inside the GitHub **`production`** environment (with required re
 
 1. **Hosted Ubuntu GitHub Actions CI run** on `develop` (validates Linux PostgreSQL execution, Ubuntu `check_android.py`, JDK `21` `lintVitalAnalyzeRelease`, and full isolated R8 release APK packaging).
 2. **Legacy Shorebird release engine check**: Verify via `shorebird releases list` what Flutter version built the currently deployed `1.0.3+3` release. Pass that exact `flutter_version` input only when patching that release, or bump `pubspec.yaml` to create a fresh release on pinned `3.50.4`.
-3. **Production Supabase rollout**: Deploy migrations `030`–`036` and Edge Functions against staging first, then production with backup and rollback plan.
+3. **Production Supabase rollout**: Deploy migrations `030`–`040` and Edge Functions against staging first, then production with backup and rollback plan.
 4. **Isolated TallyPrime test-company acceptance**: Confirm `GUID`/`MASTERID` stability, `REFERENCE` round-trip, bill-wise allocations, unit conversions, `SVCURRENTCOMPANY` presence on real TallyPrime exports, and Round Off sign conventions.
 5. **Physical Android device testing**: Signed-out startup, offline cart/order restart recovery, reconnect sync, and in-place upgrade over an existing client build.
 6. **Windows signed-out startup integration test**: Run `integration_test/phase0_startup_test.dart` in hosted Windows CI or a local interactive desktop run.
@@ -70,4 +70,4 @@ Configure these inside the GitHub **`production`** environment (with required re
 | Merge to `main` | **CONDITIONAL** | Wait until hosted Ubuntu CI (`develop`) is green (including JDK `21` isolated release APK + `check_android.py`). |
 | Production Shorebird release / patch | **NO** | Requires configured `production` environment secrets, verified existing release Flutter engine, green CI, and staging/device smoke test. |
 | Live Tally worker activation | **NO** | Requires isolated TallyPrime test-company acceptance and accountant sign-off. |
-| Start Phase 6 | **CONDITIONAL** | Codebase prerequisites (`G01`–`G03`, `R01`–`R07`, `N01`–`N08`) are complete locally; wait until `develop` CI passes and live TallyPrime XML export checks confirm `SVCURRENTCOMPANY` / `REFERENCE` behavior. |
+| Phase 6–8 rollout | **HOLD** | Require staging, hosted CI, device tests and accountant approval. Missing or conflicting SDK metadata blocks patching. |

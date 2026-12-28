@@ -176,6 +176,7 @@ def main():
             assert res['taxable_paise'] == 10000, res
             assert res['total_tax_paise'] == 1200, res
             assert res['tax_regime'] == 'LOCAL', res
+            assert res['stock_notice'] == 'UNKNOWN', res
             order1_id = res['order_id']
 
             # 2. O01: Idempotent replay returns exact receipt; conflicting items rejected; direct line write blocked
@@ -339,6 +340,12 @@ def main():
             assert paused_replay['deduplicated'] is True and paused_replay['order_id'] == order1_id, paused_replay
             as_user(admin_id, 'admin', "SELECT set_order_acceptance_paused(FALSE);")
 
+            # Retirement preserves earlier receipts and blocks fresh orders.
+            sql(f"update variants set is_active=false where id='{v_100}'")
+            expect_fail(rep1_id, 'employee',
+                        f"""SELECT submit_order_atomic('{dealer_a}', '[{{"variant_id":"{v_100}","qty":1}}]'::jsonb, 'archived-draft');""",
+                        'retired variant')
+            assert sql(f"SELECT COUNT(*) FROM order_line_items WHERE order_id='{order1_id}'") == '1'
             print('ALL PHASE 3 POSTGRESQL CHECKS PASSED')
         finally:
             try:

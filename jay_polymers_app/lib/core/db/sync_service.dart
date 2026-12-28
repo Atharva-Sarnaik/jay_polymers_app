@@ -198,6 +198,7 @@ class SyncService {
           final claimGen = claim.claimGeneration;
           final claimedBundle = claim.bundle;
 
+          var verifyingPriorSend = claim.requiresLookupFirst;
           try {
             // If prior attempt was uncertain or crashed mid-send, look up exact receipt FIRST
             if (claim.requiresLookupFirst) {
@@ -262,6 +263,7 @@ class SyncService {
               }
             }
 
+            verifyingPriorSend = false;
             final result = await submitFn(
               customerId: claimedBundle.order.customerId,
               localDraftId: localOrder.id,
@@ -303,7 +305,8 @@ class SyncService {
             );
             if (confirmed) syncedCount++;
           } catch (e) {
-            final kind = classifySyncError(e);
+            // A failed lookup cannot authorize a resend on the next wakeup.
+            final kind = verifyingPriorSend ? SyncErrorKind.uncertain : classifySyncError(e);
             switch (kind) {
               case SyncErrorKind.uncertain:
                 await OfflineRepository.markOrderAwaitingConfirmation(

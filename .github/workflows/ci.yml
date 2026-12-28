@@ -33,7 +33,7 @@ jobs:
       - name: Analyze code
         run: flutter analyze --no-pub --no-fatal-infos
 
-      - name: Baseline, Phase 1-5 regression, and isolated Tally controls
+      - name: Baseline, Phase 1-8 regression, and isolated Tally controls
         run: |
           flutter test --no-pub test/phase0_config_test.dart
           flutter test --no-pub --dart-define-from-file=config/test.example.json
@@ -41,7 +41,7 @@ jobs:
           dart ../scripts/phase0/check_targets.dart
           python3 ../scripts/phase0/test_image_target.py
 
-      - name: Verify PostgreSQL server utilities and rehearse Phase 0-5 database checks
+      - name: Verify PostgreSQL server utilities and rehearse Phase 0-8 database checks
         run: |
           set -euo pipefail
           PG_BIN="$(pg_config --bindir)"
@@ -58,6 +58,13 @@ jobs:
           python3 ../scripts/phase2/verify_phase2.py --pg-bin "$PG_BIN"
           python3 ../scripts/phase3/verify_phase3.py --pg-bin "$PG_BIN"
           python3 ../scripts/phase5/verify_phase5.py --pg-bin "$PG_BIN"
+          python3 ../scripts/phase6/verify_phase6.py --pg-bin "$PG_BIN"
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Verify invoice publication and retry with synthetic data
+        run: deno test --no-lock --allow-env=SUPABASE_URL,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY ../scripts/phase6/publish_test.ts
 
       - name: Run Python tooling verification tests
         run: |

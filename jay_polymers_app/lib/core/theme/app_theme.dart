@@ -340,6 +340,10 @@ class AppTheme {
         return 'Invoiced';
       case 'SENT_TO_CUSTOMER':
         return 'Sent to Customer';
+      case 'CANCELLED':
+        return 'Cancelled';
+      case 'REJECTED':
+        return 'Rejected';
       case 'COMPLETED':
         return 'Completed';
       case 'APPROVED':
