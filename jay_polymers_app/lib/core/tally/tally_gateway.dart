@@ -4,6 +4,7 @@ import '../../shared/models/models.dart';
 import '../config/app_config.dart';
 import '../supabase/supabase_client.dart';
 import 'tally_client.dart';
+import 'invoice_readback.dart';
 
 /// Narrow typed Tally integration boundary (`T09`, `T11`).
 /// Exposes ONLY approved accounting operations — no generic XML execution or arbitrary URL calls.
@@ -28,6 +29,7 @@ abstract class TallyGateway {
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
     required String sellerGstin,
+    Future<void> Function()? authorizeSend,
   });
 
   /// Routes ALL 4 combinations of server-controlled switches cleanly:
@@ -106,6 +108,7 @@ class BlockedTallyGateway implements TallyGateway {
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
     required String sellerGstin,
+    Future<void> Function()? authorizeSend,
   }) async =>
       _blocked();
 }
@@ -254,6 +257,7 @@ class WorkerTallyGateway implements TallyGateway {
       validItems: rawValid.whereType<Map>().map((m) => TallyStockBalance(
             name: (m['name'] as String?) ?? '',
             guid: m['guid'] as String?,
+            sourceObservedAt: TallyStockBalance.parseSourceTime(m['source_observed_at'] as String?),
             closingQty: (m['closing_qty'] as num).toDouble(),
             unit: m['unit'] as String?,
             baseUnits: m['base_units'] as String?,
@@ -333,6 +337,7 @@ class WorkerTallyGateway implements TallyGateway {
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
     required String sellerGstin,
+    Future<void> Function()? authorizeSend,
   }) async {
     throw StateError(
       'Worker mode is read-only in Phase 5. Sales voucher posting is disabled until Phase 6 activation.',
@@ -350,6 +355,17 @@ class DirectTallyGateway implements TallyGateway {
     required this.host,
     this.directDisabled = false,
   });
+
+  Future<Map<String, dynamic>> readInvoice(String company, Order order) async {
+    _requireAllowed();
+    Map<String, dynamic>? result;
+    await TallyClient.findVoucherByReference(
+      host, company, 'ORD-${order.id.toUpperCase()}',
+      date: order.invoicedAt,
+      inspect: (doc) { result = invoiceEvidence(doc); },
+    );
+    return result!;
+  }
 
   void _requireAllowed() {
     if (directDisabled) {
@@ -430,6 +446,7 @@ class DirectTallyGateway implements TallyGateway {
     required List<OrderLineItem> lineItems,
     required Map<String, Variant> variantsById,
     required String sellerGstin,
+    Future<void> Function()? authorizeSend,
   }) {
     _requireAllowed();
     return TallyClient.postSalesVoucher(
@@ -439,6 +456,7 @@ class DirectTallyGateway implements TallyGateway {
       lineItems: lineItems,
       variantsById: variantsById,
       sellerGstin: sellerGstin,
+      authorizeSend: authorizeSend,
     );
   }
 }

@@ -1,17 +1,4 @@
-import 'dart:io';
-import 'package:supabase/supabase.dart';
-import 'local_target.dart';
-
-void main() async {
-  final supabase = SupabaseClient(supabaseUrl, supabaseKey);
-
-  final ordersRes = await supabase.from('orders').select('id, created_at, status, order_line_items(id)');
-  final orders = ordersRes as List;
-  
-  print('Total Orders: ${orders.length}');
-  for (final o in orders) {
-    final items = o['order_line_items'] as List;
-    print('Order ID: ${o['id']}, Status: ${o['status']}, Date: ${o['created_at']}, Items: ${items.length}');
-  }
-  exit(0);
-}
+// Retired maintenance entry point. See PHASE_8.md for supported commands.
+Never main() => throw UnsupportedError(
+  'Legacy maintenance retired. See PHASE_8.md for the catalog dry run and review workflow.',
+);

@@ -7,6 +7,7 @@ import 'package:jay_polymers_app/core/tally/tally_payment_sync.dart';
 import 'package:jay_polymers_app/shared/models/models.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('TallyClient XML helpers', () {
     test('escapeXml escapes special XML characters', () {
       expect(

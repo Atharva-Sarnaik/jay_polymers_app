@@ -51,6 +51,7 @@ void main() {
     'Tally sales creation preserves company, reference, voucher number and GUID',
     () async {
       final requests = <XmlDocument>[];
+      final reference = 'ORD-${order.id.toUpperCase()}';
       const customer = Customer(id: 'c', name: 'Sandbox dealer');
       final variants = {
         'v': Variant(
@@ -95,7 +96,7 @@ void main() {
               '<VOUCHER><VOUCHERNUMBER>SAFE-1</VOUCHERNUMBER>'
               '<GUID>test-guid</GUID><MASTERID>7</MASTERID>'
               '<PARTYLEDGERNAME>Sandbox dealer</PARTYLEDGERNAME>'
-              '<REFERENCE>ORD-12345678</REFERENCE>'
+              '<REFERENCE>$reference</REFERENCE>'
               '<VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>'
               '<AMOUNT>118.00</AMOUNT><DATE>$y$m$d</DATE>'
               '</VOUCHER></ENVELOPE>',
@@ -125,7 +126,10 @@ void main() {
           .expand((doc) => doc.findAllElements('VOUCHER'))
           .single;
       expect(voucher.getAttribute('ACTION'), 'Create');
-      expect(voucher.getElement('REFERENCE')?.innerText, 'ORD-12345678');
+      expect(voucher.getElement('REFERENCE')?.innerText, reference);
+      final allocation = voucher.findAllElements('BILLALLOCATIONS.LIST').single;
+      expect(allocation.getElement('NAME')?.innerText, reference);
+      expect(allocation.getElement('BILLTYPE')?.innerText, 'New Ref');
       expect(
         (result.masterId, result.voucherNumber, result.guid),
         ('7', 'SAFE-1', 'test-guid'),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/catalog/catalog_commands.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -47,12 +48,22 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
   Future<void> _loadInitial() async {
     setState(() => _loading = true);
     try {
-      final brandsData = await supabase.from('brands').select().order('name');
-      final seriesData = await supabase.from('series').select().order('name');
+      final brandsData = await supabase
+          .from('brands')
+          .select()
+          .isFilter('archived_at', null)
+          .order('name');
+      final seriesData = await supabase
+          .from('series')
+          .select()
+          .isFilter('archived_at', null)
+          .order('name');
       if (mounted) {
         setState(() {
           _brands = (brandsData as List).map((j) => Brand.fromJson(j)).toList();
-          _series = (seriesData as List).map((j) => Series.fromJson(j)).toList();
+          _series = (seriesData as List)
+              .map((j) => Series.fromJson(j))
+              .toList();
           _loading = false;
         });
       }
@@ -61,122 +72,82 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading catalog: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(
+            content: Text('Error loading catalog: $e'),
+            backgroundColor: AppTheme.errorRed,
+          ),
         );
       }
     }
   }
 
+  Map<String, dynamic> get _scope => {
+    'brand_id': _selectedBrandId,
+    'series_id': _selectedSeriesId,
+    'category': _selectedCategory,
+  };
+  int _generation = 0;
   Future<void> _refreshMatchingCount() async {
-    final matchingSeriesIds = _series
-        .where((s) =>
-            (_selectedBrandId == null || s.brandId == _selectedBrandId) &&
-            (_selectedSeriesId == null || s.id == _selectedSeriesId) &&
-            (_selectedCategory == 'All' || s.category == _selectedCategory))
-        .map((s) => s.id)
-        .toList();
-
-    if (matchingSeriesIds.isEmpty) {
-      if (mounted) setState(() => _matchingCount = 0);
-      return;
+    final generation = ++_generation;
+    setState(() => _matchingCount = 0);
+    try {
+      final count = await supabase.rpc(
+        'catalog_count',
+        params: {'p_scope': _scope},
+      );
+      if (mounted && generation == _generation) {
+        setState(() => _matchingCount = count);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Count unavailable. $e')));
+      }
     }
-
-    final res = await supabase
-        .from('variants')
-        .select('id')
-        .eq('is_active', true)
-        .inFilter('series_id', matchingSeriesIds);
-
-    if (mounted) setState(() => _matchingCount = (res as List).length);
   }
 
-  Future<void> _applyBulkDiscount() async {
+  Future<void> _applyBulkDiscount() => _apply('discount');
+  Future<void> _applyBulkGstHsn() => _apply('tax');
+  Future<void> _apply(String kind) async {
+    if (_applying) return;
+    final generation = _generation;
     final rate = double.tryParse(_discountCtrl.text.trim());
-    if (rate == null || rate < 0 || rate > 100) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid discount % between 0 and 100'), backgroundColor: AppTheme.errorRed),
-      );
-      return;
-    }
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Confirm Bulk Discount'),
-        content: Text('Apply ${rate.toStringAsFixed(1)}% standard discount to $_matchingCount active SKU(s)?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Apply')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-
-    setState(() => _applying = true);
-    try {
-      final count = await supabase.rpc('apply_bulk_discount_rate', params: {
-        'p_brand_id': _selectedBrandId,
-        'p_series_id': _selectedSeriesId,
-        'p_category': _selectedCategory,
-        'p_rate_pct': rate,
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Updated standard discount on $count SKU(s)!'), backgroundColor: AppTheme.statusSuccess),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _applying = false);
-    }
-  }
-
-  Future<void> _applyBulkGstHsn() async {
     final hsn = _hsnCtrl.text.trim();
-    if (_selectedGstSlab == null && hsn.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a GST slab or enter an HSN code'), backgroundColor: AppTheme.errorRed),
-      );
-      return;
-    }
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Confirm Bulk GST / HSN Update'),
-        content: Text('Update GST/HSN for $_matchingCount active SKU(s)?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Update')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-
+    final gst = _selectedGstSlab;
     setState(() => _applying = true);
     try {
-      final count = await supabase.rpc('apply_bulk_gst_hsn', params: {
-        'p_brand_id': _selectedBrandId,
-        'p_series_id': _selectedSeriesId,
-        'p_category': _selectedCategory,
-        'p_gst_rate_pct': _selectedGstSlab,
-        'p_hsn_code': hsn.isEmpty ? null : hsn,
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Updated GST/HSN on $count SKU(s)!'), backgroundColor: AppTheme.statusSuccess),
-        );
+      if (kind == 'discount' &&
+          (rate == null || !rate.isFinite || rate < 0 || rate > 100)) {
+        throw const FormatException('Enter a discount from 0 to 100.');
+      }
+      if (kind == 'tax' && hsn.isEmpty && gst == null) {
+        throw const FormatException('Select GST or enter an HSN code.');
+      }
+      final count = await confirmPricing(
+        context,
+        {
+          'kind': kind,
+          'scope': _scope,
+          if (kind == 'discount') 'rate': rate,
+          if (kind == 'tax') ...{'gst': gst, 'hsn': hsn.isEmpty ? null : hsn},
+        },
+        unchanged: () =>
+            generation == _generation &&
+            (kind == 'discount'
+                ? rate == double.tryParse(_discountCtrl.text.trim())
+                : gst == _selectedGstSlab && hsn == _hsnCtrl.text.trim()),
+      );
+      if (mounted && count != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Updated $count products.')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
       }
     } finally {
       if (mounted) setState(() => _applying = false);
@@ -198,7 +169,9 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
             padding: const EdgeInsets.fromLTRB(20, 16, 24, 14),
             decoration: const BoxDecoration(
               color: AppTheme.surfaceElevated,
-              border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5)),
+              border: Border(
+                bottom: BorderSide(color: AppTheme.cardBorder, width: 0.5),
+              ),
             ),
             child: Row(
               children: [
@@ -215,11 +188,18 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
                     children: [
                       Text(
                         'Bulk Discount, GST & HSN Manager',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                        ),
                       ),
                       Text(
                         'Update standard discounts, GST slabs, or HSN codes across entire brands or series',
-                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -229,7 +209,11 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
           ),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary))
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      color: AppTheme.accentPrimary,
+                    ),
+                  )
                 : SingleChildScrollView(
                     padding: const EdgeInsets.all(20),
                     child: ConstrainedBox(
@@ -242,14 +226,30 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('1. Target Scope', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                                const Text(
+                                  '1. Target Scope',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
                                 const SizedBox(height: 12),
                                 DropdownButtonFormField<String?>(
                                   value: _selectedBrandId,
-                                  decoration: const InputDecoration(labelText: 'Brand'),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Brand',
+                                  ),
                                   items: [
-                                    const DropdownMenuItem(value: null, child: Text('All Brands')),
-                                    ..._brands.map((b) => DropdownMenuItem(value: b.id, child: Text(b.name))),
+                                    const DropdownMenuItem(
+                                      value: null,
+                                      child: Text('All Brands'),
+                                    ),
+                                    ..._brands.map(
+                                      (b) => DropdownMenuItem(
+                                        value: b.id,
+                                        child: Text(b.name),
+                                      ),
+                                    ),
                                   ],
                                   onChanged: (v) {
                                     setState(() {
@@ -262,10 +262,22 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
                                 const SizedBox(height: 12),
                                 DropdownButtonFormField<String?>(
                                   value: _selectedSeriesId,
-                                  decoration: const InputDecoration(labelText: 'Series'),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Series',
+                                  ),
                                   items: [
-                                    const DropdownMenuItem(value: null, child: Text('All Series')),
-                                    ...filteredSeries.map((s) => DropdownMenuItem(value: s.id, child: Text('${s.name} (${s.category})'))),
+                                    const DropdownMenuItem(
+                                      value: null,
+                                      child: Text('All Series'),
+                                    ),
+                                    ...filteredSeries.map(
+                                      (s) => DropdownMenuItem(
+                                        value: s.id,
+                                        child: Text(
+                                          '${s.name} (${s.category})',
+                                        ),
+                                      ),
+                                    ),
                                   ],
                                   onChanged: (v) {
                                     setState(() => _selectedSeriesId = v);
@@ -275,7 +287,9 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
                                 const SizedBox(height: 12),
                                 Wrap(
                                   spacing: 8,
-                                  children: ['All', 'Pipes', 'Fittings'].map((cat) {
+                                  children: ['All', 'Pipes', 'Fittings'].map((
+                                    cat,
+                                  ) {
                                     final selected = _selectedCategory == cat;
                                     return ChoiceChip(
                                       label: Text(cat),
@@ -290,14 +304,21 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
                                 ),
                                 const SizedBox(height: 12),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: AppTheme.accentTint,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
                                     'Matching Active SKUs: $_matchingCount',
-                                    style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.accentPrimary, fontSize: 13),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.accentPrimary,
+                                      fontSize: 13,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -309,11 +330,20 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('2. Bulk Standard Discount %', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                                const Text(
+                                  '2. Bulk Standard Discount %',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
                                 const SizedBox(height: 12),
                                 TextField(
                                   controller: _discountCtrl,
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
                                   decoration: const InputDecoration(
                                     labelText: 'New Standard Discount Rate (%)',
                                     hintText: 'e.g. 42.5',
@@ -321,11 +351,14 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 AppPrimaryButton(
-                                  label: 'Apply Standard Discount to $_matchingCount SKUs',
+                                  label:
+                                      'Apply Standard Discount to $_matchingCount SKUs',
                                   icon: Icons.percent_rounded,
                                   width: double.infinity,
                                   isLoading: _applying,
-                                  onPressed: _matchingCount == 0 ? null : _applyBulkDiscount,
+                                  onPressed: _matchingCount == 0
+                                      ? null
+                                      : _applyBulkDiscount,
                                 ),
                               ],
                             ),
@@ -336,23 +369,51 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('3. Bulk GST Slab & HSN Code', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                                const Text(
+                                  '3. Bulk GST Slab & HSN Code',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
                                 const SizedBox(height: 12),
                                 Row(
                                   children: [
                                     Expanded(
                                       child: DropdownButtonFormField<double?>(
                                         value: _selectedGstSlab,
-                                        decoration: const InputDecoration(labelText: 'GST Slab (%)'),
+                                        decoration: const InputDecoration(
+                                          labelText: 'GST Slab (%)',
+                                        ),
                                         items: const [
-                                          DropdownMenuItem(value: null, child: Text('Keep Existing')),
-                                          DropdownMenuItem(value: 0.0, child: Text('0%')),
-                                          DropdownMenuItem(value: 5.0, child: Text('5%')),
-                                          DropdownMenuItem(value: 12.0, child: Text('12%')),
-                                          DropdownMenuItem(value: 18.0, child: Text('18%')),
-                                          DropdownMenuItem(value: 28.0, child: Text('28%')),
+                                          DropdownMenuItem(
+                                            value: null,
+                                            child: Text('Keep Existing'),
+                                          ),
+                                          DropdownMenuItem(
+                                            value: 0.0,
+                                            child: Text('0%'),
+                                          ),
+                                          DropdownMenuItem(
+                                            value: 5.0,
+                                            child: Text('5%'),
+                                          ),
+                                          DropdownMenuItem(
+                                            value: 12.0,
+                                            child: Text('12%'),
+                                          ),
+                                          DropdownMenuItem(
+                                            value: 18.0,
+                                            child: Text('18%'),
+                                          ),
+                                          DropdownMenuItem(
+                                            value: 28.0,
+                                            child: Text('28%'),
+                                          ),
                                         ],
-                                        onChanged: (v) => setState(() => _selectedGstSlab = v),
+                                        onChanged: (v) => setState(
+                                          () => _selectedGstSlab = v,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(width: 12),
@@ -369,11 +430,14 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 AppSecondaryButton(
-                                  label: 'Update GST / HSN for $_matchingCount SKUs',
+                                  label:
+                                      'Update GST / HSN for $_matchingCount SKUs',
                                   icon: Icons.receipt_outlined,
                                   width: double.infinity,
                                   isLoading: _applying,
-                                  onPressed: _matchingCount == 0 ? null : _applyBulkGstHsn,
+                                  onPressed: _matchingCount == 0
+                                      ? null
+                                      : _applyBulkGstHsn,
                                 ),
                               ],
                             ),

@@ -18,6 +18,7 @@ import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/status_badge.dart';
+import 'settlement_actions.dart';
 import 'order_queue_screen.dart' show repNameProvider;
 
 final orderDetailProvider = FutureProvider.autoDispose.family<Order?, String>((ref, orderId) async {
@@ -136,32 +137,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   const SizedBox(height: 2),
                   Text(order.invoiceNumber!, style: AppTheme.monoCode),
                 ],
-                if (order.status == 'INVOICED' || order.status == 'SENT_TO_CUSTOMER') ...[
-                  const Divider(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Payment Status', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: AppTheme.textPrimary)),
-                      DropdownButton<String>(
-                        value: order.paymentStatus,
-                        underline: const SizedBox.shrink(),
-                        items: const [
-                          DropdownMenuItem(value: 'UNPAID', child: Text('UNPAID')),
-                          DropdownMenuItem(value: 'PARTIAL', child: Text('PARTIAL')),
-                          DropdownMenuItem(value: 'PAID', child: Text('PAID')),
-                        ],
-                        onChanged: (val) async {
-                          if (val == null || val == order.paymentStatus) return;
-                          await supabase.rpc('update_order_payment_status_manual', params: {
-                            'p_order_id': order.id,
-                            'p_payment_status': val,
-                          });
-                          ref.invalidate(orderDetailProvider(widget.orderId));
-                        },
-                      ),
-                    ],
-                  ),
-                ],
+                const Divider(height: 24),
+                SettlementActions(order:order,refresh:()=>ref.invalidate(orderDetailProvider(widget.orderId))),
               ],
             ),
           );
@@ -208,7 +185,10 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
           final actionsColumn = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (order.status == 'SUBMITTED') ...[
+              if (order.invoiceStage!=null && order.invoiceStage!='READY')
+                AppPrimaryButton(label:order.invoiceStage=='PDF_PENDING'?'Invoice confirmed, PDF pending':'Check invoice status',
+                  icon:Icons.sync,width:double.infinity,onPressed:()=>context.push(AppRoutes.accountantInvoice.replaceFirst(':orderId',order.id))),
+              if (order.invoiceStage==null && order.status == 'SUBMITTED') ...[
                 AppPrimaryButton(
                   label: _generatingChit ? 'Generating Chit...' : 'Generate & Print Chit',
                   icon: Icons.print_outlined,
@@ -259,20 +239,23 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   },
                 ),
               ],
-              if (order.status == 'CHIT_GENERATED')
+              if (order.invoiceStage==null && order.status == 'CHIT_GENERATED')
                 AppPrimaryButton(
                   label: 'Apply Discount',
                   icon: Icons.discount_outlined,
                   width: double.infinity,
                   onPressed: () => context.push(AppRoutes.accountantDiscount.replaceFirst(':orderId', order.id)),
                 ),
-              if (order.status == 'DISCOUNTED')
+              if (order.invoiceStage==null && order.status == 'DISCOUNTED')
                 AppPrimaryButton(
                   label: 'Generate Invoice',
                   icon: Icons.receipt_long_outlined,
                   width: double.infinity,
                   onPressed: () => context.push(AppRoutes.accountantInvoice.replaceFirst(':orderId', order.id)),
                 ),
+              if(order.invoiceStage=='READY' && order.tallySyncStatus=='POSTED')
+                AppSecondaryButton(label:'Check voucher against Tally',icon:Icons.sync,width:double.infinity,
+                  onPressed:()=>context.push(AppRoutes.accountantInvoice.replaceFirst(':orderId',order.id))),
               if (order.invoicePdfUrl != null) ...[
                 const SizedBox(height: 8),
                 AppSecondaryButton(

@@ -1,3 +1,4 @@
+import '../../../core/catalog/catalog_commands.dart';
 // ─────────────────────────────────────────────────────────────
 // discount_rate_screen.dart — Admin: set standard discount per variant
 // ─────────────────────────────────────────────────────────────
@@ -57,11 +58,9 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
     }
     setState(() => _loading = true);
     try {
-      await supabase.from('discount_rate_history').insert({
-        'variant_id': widget.variantId,
-        'rate_pct': rate,
-        'effective_from': DateTime.now().toIso8601String(),
-      });
+      final count=await confirmPricing(context,{'kind':'discount','scope':{'variant_id':widget.variantId},'rate':rate},
+        unchanged:()=>double.tryParse(_rateCtrl.text)==rate);
+      if(!mounted || count==null)return;
       _rateCtrl.clear();
       ref.invalidate(discountHistoryProvider(widget.variantId));
       if (mounted) {

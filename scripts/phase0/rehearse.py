@@ -93,9 +93,11 @@ def rehearse(bin_dir, tmp, verify_invoice=False):
             raise RuntimeError('Unexpected cluster')
         sql(STUBS)
         for file in sorted((ROOT / 'supabase/migrations').glob('*.sql')):
+            if file.name == '037_invoice_issuance.sql':
+                # Restore a real legacy shape before new originals require a durable job.
+                sql(FIXTURE)
             print('Applying', file.name)
             sql(file.read_text(encoding='utf-8-sig'))
-        sql(FIXTURE)
         objects = tmp / 'private'
         objects.mkdir()
         (objects / 'chit.pdf').write_bytes(b'Synthetic chit attachment')

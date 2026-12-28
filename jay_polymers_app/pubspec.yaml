@@ -78,4 +78,5 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/fonts/
     - shorebird.yaml

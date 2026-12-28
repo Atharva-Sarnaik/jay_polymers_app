@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/supabase/supabase_client.dart';
+import '../../../../core/catalog/catalog_commands.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/responsive.dart';
 import '../../../../core/router/app_router.dart';
@@ -243,27 +243,12 @@ class _SeriesDiscountDialogState extends State<_SeriesDiscountDialog> {
 
     setState(() => _loading = true);
     try {
-      // 1. Get all variants for this series
-      final variantsRes = await supabase.from('variants').select('id').eq('series_id', widget.series.id);
-      final variantIds = (variantsRes as List).map((v) => v['id'] as String).toList();
-
-      if (variantIds.isEmpty) {
-        throw Exception("No variants found in this series.");
-      }
-
-      // 2. Batch insert into discount_rate_history
-      final now = DateTime.now().toIso8601String();
-      final inserts = variantIds.map((vid) => {
-        'variant_id': vid,
-        'rate_pct': rate,
-        'effective_from': now,
-      }).toList();
-
-      await supabase.from('discount_rate_history').insert(inserts);
-
+      final count=await confirmPricing(context,{'kind':'discount','scope':{'series_id':widget.series.id},'rate':rate},
+        unchanged:()=>double.tryParse(_rateCtrl.text)==rate);
+      if(count==null)return;
       if (mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Discount applied to ${variantIds.length} variants!')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Discount applied to $count variants!')));
       }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));

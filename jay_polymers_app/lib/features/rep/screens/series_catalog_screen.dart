@@ -37,7 +37,7 @@ final seriesForBrandRepProvider = FutureProvider.autoDispose.family<List<Series>
 
   if (!isOnline) return loadCached();
   try {
-    final data = await supabase.from('series').select().eq('brand_id', brandId).order('name');
+    final data = await supabase.from('series').select().isFilter('archived_at',null).eq('brand_id', brandId).order('name');
     final list = (data as List).map((j) => Series.fromJson(j)).toList();
     try {
       await OfflineRepository.cacheSeries(list);

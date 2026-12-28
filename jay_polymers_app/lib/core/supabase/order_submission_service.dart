@@ -139,6 +139,7 @@ int? parseStrictPositiveInt(Object? raw) {
 }
 
 class OrderSubmissionResult {
+  final String? stockNotice;
   final String orderId;
   final String? customerId;
   final String? submittedByUserId;
@@ -173,6 +174,7 @@ class OrderSubmissionResult {
   final List<String> validationErrors;
 
   const OrderSubmissionResult({
+    this.stockNotice,
     required this.orderId,
     this.customerId,
     this.submittedByUserId,
@@ -254,6 +256,7 @@ class OrderSubmissionResult {
       if (roundOff.invalid) errors.add('Invalid round_off_paise value: "${data['round_off_paise']}".');
 
       return OrderSubmissionResult(
+        stockNotice: data['stock_notice'] as String?,
         orderId: data['order_id'] is String ? (data['order_id'] as String).trim() : '',
         customerId: data['customer_id'] is String ? (data['customer_id'] as String).trim() : null,
         submittedByUserId:

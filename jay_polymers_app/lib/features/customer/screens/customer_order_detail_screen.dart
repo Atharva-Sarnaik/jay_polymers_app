@@ -42,6 +42,7 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final showDiscounts=ref.watch(appSettingsProvider).valueOrNull?.customerShowDiscounts ?? false;
     final orderAsync = ref.watch(customerOrderDetailProvider(orderId));
     final currencyFmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
     final dateFmt = DateFormat('dd MMM yyyy, hh:mm a');
@@ -102,7 +103,16 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 14),
                           Text('Placed on: ${dateFmt.format(order.createdAt.toLocal())}', style: Theme.of(context).textTheme.bodyMedium),
-                          if (order.invoiceNumber != null) ...[
+                          if(order.dispatchedAt!=null) const Text('Dispatched'),
+                          if(order.lineItems.any((l)=>l.stockNotice!=null) && order.dispatchedAt==null &&
+                             !const ['CANCELLED','REJECTED'].contains(order.status))
+                            const Text('Stock was short or unverified at acceptance. Availability is not guaranteed.'),
+                          if(order.creditPaise>0) Text('Credit notes ${currencyFmt.format(order.creditPaise/100)}'),
+                          if(order.invoiceStage=='READY' && order.outstandingPaise!=null)
+                            Text('Outstanding ${currencyFmt.format(order.outstandingPaise!/100)}'),
+                          if(order.invoiceStage!=null && order.invoiceStage!='READY')
+                            const Text('Invoice in progress'),
+                          if (order.invoiceNumber != null && (order.invoiceStage==null || order.invoiceStage=='READY')) ...[
                             const SizedBox(height: 6),
                             Row(
                               children: [
@@ -169,7 +179,7 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                                   Text(currencyFmt.format(subtotal), style: Theme.of(context).textTheme.titleMedium),
                                 ],
                               ),
-                              if (orderDiscount > 0) ...[
+                              if (showDiscounts && orderDiscount > 0) ...[
                                 const SizedBox(height: 8),
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

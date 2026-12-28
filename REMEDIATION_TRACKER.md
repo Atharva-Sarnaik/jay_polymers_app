@@ -263,6 +263,8 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
 
 ## Phase 6
 
+[Local implementation, test results and remaining release checks](PHASE_6.md)
+
 **Invoice issuance and recovery** · [Phase instructions](PRODUCTION_PLAN.md#phase-6)
 
 - [ ] **[B05](AUDIT.md#L79) · P0 · Integration** — Two accountants can request two vouchers
@@ -311,6 +313,8 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
 
 ## Phase 7
 
+[Local implementation, report format and remaining verification](PHASE_7.md)
+
 **Payments, stock and corrections** · [Phase instructions](PRODUCTION_PLAN.md#phase-7)
 
 - [ ] **[B01](AUDIT.md#L47) · P0 · Integration** — Missing bills become payments
@@ -338,6 +342,8 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
   - **Verify** — Queue, history, printed documents and exposure agree after dispatch, cancellation before posting and an externally confirmed correction after posting.
 
 ## Phase 8
+
+[Implementation, CSV format and local verification](PHASE_8.md)
 
 **Catalog and bulk changes** · [Phase instructions](PRODUCTION_PLAN.md#phase-8)
 

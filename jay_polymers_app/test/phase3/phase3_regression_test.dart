@@ -307,7 +307,7 @@ void main() {
             '<VOUCHER><VOUCHERNUMBER>SAFE-1</VOUCHERNUMBER>'
             '<GUID>test-guid</GUID><MASTERID>7</MASTERID>'
             '<PARTYLEDGERNAME>Sandbox dealer</PARTYLEDGERNAME>'
-            '<REFERENCE>ORD-12345678</REFERENCE>'
+            '<REFERENCE>ORD-${order.id.toUpperCase()}</REFERENCE>'
             '<VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>'
             '<AMOUNT>112.00</AMOUNT><DATE>$y$m$d</DATE>'
             '</VOUCHER></ENVELOPE>',

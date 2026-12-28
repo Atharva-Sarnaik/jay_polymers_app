@@ -486,6 +486,8 @@ class _OrderQueueCard extends StatelessWidget {
             ],
           ),
 
+          if(order.dispatchedAt!=null) const Text('Dispatched'),
+          if(order.creditPaise>0) Text('Credit note ₹${(order.creditPaise/100).toStringAsFixed(2)}'),
           if (order.invoiceNumber != null) ...[
             const SizedBox(height: 6),
             Text(
@@ -525,6 +527,16 @@ class _OrderQueueCard extends StatelessWidget {
   }
 
   (String?, IconData?, String?) _nextAction(Order order) {
+    if(order.invoiceStage!=null && order.invoiceStage!='READY'){
+      return (switch(order.invoiceStage){
+        'PDF_PENDING'=>order.tallySyncStatus=='POSTED'?'Voucher confirmed, PDF pending':'Complete invoice PDF',
+        'REVIEW'=>'Review voucher discrepancy',
+        _=>'Check invoice progress',
+      },Icons.sync,AppRoutes.accountantInvoice);
+    }
+    if(const ['CANCELLED','REJECTED','SENT_TO_CUSTOMER'].contains(order.status)){
+      return ('View history',Icons.history,AppRoutes.accountantOrderDetail);
+    }
     switch (order.status) {
       case 'SUBMITTED':
         return ('Generate Chit', Icons.print_outlined, AppRoutes.accountantOrderDetail);

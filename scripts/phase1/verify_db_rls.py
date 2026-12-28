@@ -88,7 +88,9 @@ def main():
         try:
             sql(STUBS)
             for f in sorted((ROOT / 'supabase/migrations').glob('*.sql')):
-                sql(f.read_text(encoding='utf-8-sig'))
+                # Exercise the old reservation API before testing its retirement.
+                if int(f.name[:3]) < 37:
+                    sql(f.read_text(encoding='utf-8-sig'))
 
             # Grant schema & table access to authenticated role (mirrors Supabase default grants)
             sql("""
@@ -473,6 +475,11 @@ def main():
             except RuntimeError as exc:
                 assert 'Business settings are missing or ambiguous' in str(exc), str(exc)
 
+            for f in sorted((ROOT / 'supabase/migrations').glob('*.sql')):
+                if int(f.name[:3]) >= 37:
+                    sql(f.read_text(encoding='utf-8-sig'))
+            assert sql("select has_function_privilege('authenticated','reserve_tally_invoice_issuance(uuid,bigint)','EXECUTE')") == 'f'
+            assert sql("select has_function_privilege('service_role','reserve_standalone_invoice_issuance(uuid,bigint,uuid)','EXECUTE')") == 'f'
             print('ALL PHASE 1 POSTGRESQL RLS/GRANT/STORAGE CHECKS PASSED')
         finally:
             run('pg_ctl', '-D', data, '-m', 'fast', '-w', 'stop')

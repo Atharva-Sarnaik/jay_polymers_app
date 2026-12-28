@@ -432,6 +432,8 @@ Future<Map<String, dynamic>> executeReadOnlyTallyJob(
           'name': name,
           'guid': guid?.isNotEmpty == true ? guid : null,
           'closing_qty': qty,
+          if (el.findElements('SOURCEOBSERVEDAT').length == 1)
+            'source_observed_at': el.findElements('SOURCEOBSERVEDAT').single.innerText.trim(),
           'unit': balUnit?.isNotEmpty == true ? balUnit : baseUnits,
           'base_units': baseUnits?.isNotEmpty == true ? baseUnits : null,
           'raw_balance': rawBal,

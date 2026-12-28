@@ -14,6 +14,7 @@ import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/app_card.dart';
 import 'tally_settings_screen.dart';
+import '../../accountant/screens/settlement_actions.dart';
 
 class TallySyncScreen extends ConsumerStatefulWidget {
   const TallySyncScreen({super.key});
@@ -215,8 +216,15 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       for (final v in _variants) {
         final vGuid = v.tallyGuid?.trim().toLowerCase() ?? '';
         final vMappedName = v.tallyStockItemName?.trim().toLowerCase() ?? '';
+        void unavailable(String reason) {
+          observationPayload.add({
+            'variant_id': v.id, 'master_guid': v.tallyGuid, 'target_unit': v.tallyUnit,
+            'status': 'MISSING', 'reason': reason,
+          });
+        }
         if (vGuid.isEmpty && vMappedName.isEmpty) {
           // Never update stock using bare display name fallback
+          unavailable('No matching Tally stock observation');
           unmatched++;
           continue;
         }
@@ -254,12 +262,14 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
         TallyStockBalance? match;
         if (vGuid.isNotEmpty) {
           if ((guidCounts[vGuid] ?? 0) > 1) {
+            unavailable('Ambiguous Tally stock mapping');
             ambiguous++;
             continue;
           }
           match = uniqueByGuid[vGuid];
         } else if (vMappedName.isNotEmpty) {
           if ((nameCounts[vMappedName] ?? 0) > 1 || (variantMappedNameCounts[vMappedName] ?? 0) > 1) {
+            unavailable('Ambiguous Tally stock mapping');
             ambiguous++;
             continue;
           }
@@ -267,6 +277,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
         }
 
         if (match == null) {
+          unavailable('No matching Tally stock observation');
           unmatched++;
           continue;
         }
@@ -275,6 +286,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
           companyName: cfg.companyName,
           variantId: v.id,
           masterGuid: v.tallyGuid ?? match.guid,
+          sourceObservedAt: match.sourceObservedAt,
           rawSourceQty: match.rawBalance.isNotEmpty
               ? match.rawBalance
               : '${match.closingQty} ${match.unit ?? ''}'.trim(),
@@ -286,6 +298,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
           'variant_id': v.id,
           'master_guid': obs.masterGuid,
           'raw_source_balance': obs.rawSourceBalance,
+          'source_observed_at': obs.sourceObservedAt?.toUtc().toIso8601String(),
           'source_qty': obs.sourceQty,
           'source_unit': obs.sourceUnit,
           'target_unit': obs.targetUnit,
@@ -795,6 +808,11 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                         ),
                       ),
                       IconButton(
+                        icon: const Icon(Icons.fact_check_outlined),
+                        tooltip: 'Review Tally receipt allocations',
+                        onPressed: _loading || _syncing ? null : () => reviewReceiptReport(context),
+                      ),
+                      IconButton(
                         icon: const Icon(Icons.payments_outlined),
                         tooltip: 'Preview Payments from Tally (Preview Only)',
                         onPressed: _loading || _syncing
@@ -827,7 +845,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
                                           content: Text(
-                                            'Preview Only (no DB writes): ${res.checkedCount} checked — ${res.wouldMarkPaid} Paid, ${res.wouldMarkPartial} Partial.',
+                                            res.summary,
                                           ),
                                           backgroundColor: AppTheme.accentPrimary,
                                         ),

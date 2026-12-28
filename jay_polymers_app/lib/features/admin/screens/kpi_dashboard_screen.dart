@@ -165,7 +165,7 @@ class KpiDashboardScreen extends ConsumerWidget {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    'Preview Only (no DB writes): ${res.checkedCount} checked — ${res.wouldMarkPaid} Paid, ${res.wouldMarkPartial} Partial',
+                                    res.summary,
                                   ),
                                   backgroundColor: AppTheme.accentPrimary,
                                 ),

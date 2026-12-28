@@ -73,12 +73,12 @@ def main():
             return msg
 
         def sql(statement, db='test_p5'):
-            return run('psql.exe', '-d', db, '-Atq', '-v', 'ON_ERROR_STOP=1', stdin=statement)
+            return run('psql', '-d', db, '-Atq', '-v', 'ON_ERROR_STOP=1', stdin=statement)
 
         def assert_fails(statement, expected_substr, label):
             with tempfile.TemporaryFile(dir=tmp) as output:
                 res = subprocess.run(
-                    [str(bin_dir / 'psql.exe'), '-d', 'test_p5', '-Atq', '-v', 'ON_ERROR_STOP=1'],
+                    [str(bin_dir / 'psql'), '-d', 'test_p5', '-Atq', '-v', 'ON_ERROR_STOP=1'],
                     env=env,
                     input=statement,
                     stdout=output,
@@ -94,13 +94,13 @@ def main():
 
         pw = tmp / 'pw'
         pw.write_text(env['PGPASSWORD'], encoding='utf-8')
-        run('initdb.exe', '-D', str(data), '-U', env['PGUSER'], '-A', 'scram-sha-256', '--pwfile', str(pw), '-E', 'UTF8', '--no-locale')
-        run('pg_ctl.exe', '-D', str(data), '-o', f"-p {env['PGPORT']} -h 127.0.0.1", '-l', str(tmp / 'pg.log'), 'start')
+        run('initdb', '-D', str(data), '-U', env['PGUSER'], '-A', 'scram-sha-256', '--pwfile', str(pw), '-E', 'UTF8', '--no-locale')
+        run('pg_ctl', '-D', str(data), '-o', f"-p {env['PGPORT']} -h 127.0.0.1", '-l', str(tmp / 'pg.log'), 'start')
         try:
             sql('CREATE DATABASE test_p5;', db='postgres')
             sql(STUBS)
             for mig in sorted((ROOT / 'supabase' / 'migrations').glob('*.sql')):
-                run('psql.exe', '-d', 'test_p5', '-q', '-v', 'ON_ERROR_STOP=1', '-f', str(mig))
+                run('psql', '-d', 'test_p5', '-q', '-v', 'ON_ERROR_STOP=1', '-f', str(mig))
 
             admin_id = '11111111-1111-1111-1111-111111111111'
             cust_id = '22222222-2222-2222-2222-222222222222'
@@ -277,7 +277,7 @@ def main():
 
             print('ALL PHASE 5 POSTGRESQL CHECKS PASSED')
         finally:
-            run('pg_ctl.exe', '-D', str(data), '-m', 'immediate', 'stop')
+            run('pg_ctl', '-D', str(data), '-m', 'immediate', 'stop')
 
 
 if __name__ == '__main__':

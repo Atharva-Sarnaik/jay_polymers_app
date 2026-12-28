@@ -267,6 +267,8 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
                 ],
               ),
             ),
+          const Text('Submitting an order does not guarantee stock. Availability will be checked before dispatch.'),
+          const SizedBox(height: 8),
           AppPrimaryButton(
             label: settingsAsync.isLoading ? 'Loading Settings...' : 'Submit Order',
             icon: Icons.send_outlined,
