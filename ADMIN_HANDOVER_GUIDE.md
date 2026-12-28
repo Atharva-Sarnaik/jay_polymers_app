@@ -1,6 +1,6 @@
 # Jay Polymers — Admin & Accountant Self-Service Guide
 
-**Phase 0 is in progress.** Follow the [billing precautions](#4-billing-precautions-during-phase-0) before making changes.
+Use the [installation and rollout runbook](PHASE_10.md) and [operations recovery guide](PHASE_9.md). Keep live posting disabled until the staging checks and accounting approval are recorded.
 
 ---
 
@@ -46,10 +46,10 @@ From **Settings → Bulk Discount, GST & HSN Manager**:
 
 ---
 
-## 4. Billing precautions during Phase 0
+## 4. Billing precautions
 
 If the application is live, designate one authorized billing operator. Check the environment label, company and open financial period with the accountant. Confirm the actual Tally voucher and party before retrying a timeout. Hold uncertain transactions and continue with drafts and verified reprints only. Keep all offline data, including work on older installs.
 
 Pause scheduled payment updates, manual **Sync Payments**, destructive imports, auto-matching and bulk pushes until reviewed. A missing bill or a successful connection message cannot prove payment or company identity. The existing buttons are still present. These precautions require operational confirmation.
 
-Use the [isolated test company checklist](PHASE_0.md#tally-rehearsal) for rehearsals. Use the [developer setup](README.md#running-the-app) for builds. No production deployment or linked database push is part of Phase 0.
+Use the [isolated test company checklist](PHASE_0.md#tally-rehearsal) for rehearsals. Use the [developer setup](README.md#running-the-app) for builds. Review open cases under Operations Overview before resuming billing.

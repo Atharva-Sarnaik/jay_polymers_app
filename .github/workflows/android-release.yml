@@ -1,11 +1,6 @@
 name: Android OTA Release
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'jay_polymers_app/**'
-      - '.github/workflows/android-release.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -19,7 +14,13 @@ on:
           - patch
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
   build-and-publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: production-android
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -48,7 +49,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.38.5'
+          flutter-version: '3.50.4'
           channel: stable
 
       - uses: shorebirdtech/setup-shorebird@v1
@@ -71,7 +72,13 @@ jobs:
           EOF
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
+
+      - name: Validate production client configuration
+        env:
+          CLIENT_URL: ${{ vars.PRODUCTION_SUPABASE_URL }}
+          CLIENT_KEY: ${{ secrets.PRODUCTION_SUPABASE_ANON_KEY }}
+        run: dart tool/phase10_client_config.dart "$RUNNER_TEMP/client.json"
 
       - name: Determine release vs Shorebird patch
         id: plan
@@ -87,35 +94,29 @@ jobs:
             exit 0
           fi
 
-          RELEASES_OUT=$(shorebird releases list --json 2>&1 || true)
-          EXISTS=$(APP_VERSION="$APP_VERSION" python3 -c '
-          import json, os, sys
-          target = os.environ["APP_VERSION"]
-          found = False
-          for line in sys.stdin:
-              line = line.strip()
-              if line.startswith("{"):
-                  try:
-                      data = json.loads(line)
-                      releases = data.get("data", {}).get("releases", [])
-                      if any(r.get("version") == target for r in releases):
-                          found = True
-                  except Exception:
-                      pass
-          print("true" if found else "false")
-          ' <<< "$RELEASES_OUT")
-
-          if [ "$EXISTS" = "true" ]; then
+          shorebird releases list --json > "$RUNNER_TEMP/releases.json"
+          jq -e '.data.releases | type == "array"' "$RUNNER_TEMP/releases.json" >/dev/null
+          if jq -e --arg version "$APP_VERSION" 'any(.data.releases[]; .version == $version)' "$RUNNER_TEMP/releases.json" >/dev/null; then
             echo "action=patch" >> "$GITHUB_OUTPUT"
           else
             echo "action=release" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Verify signed release candidate before publishing
+        if: steps.plan.outputs.action == 'release'
+        env:
+          EXPECTED_CERT: ${{ vars.ANDROID_SIGNER_SHA256 }}
+          INSTALLED_VERSION: ${{ vars.ANDROID_INSTALLED_VERSION_CODE }}
+        run: |
+          flutter build apk --release --no-pub --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/client.json"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          python ../scripts/phase0/check_android.py --build-tools "$tools" --candidate build/app/outputs/flutter-apk/app-release.apk --signer "$EXPECTED_CERT" --previous-version "$INSTALLED_VERSION"
+
       - name: Build & publish Shorebird Android release APK
         if: steps.plan.outputs.action == 'release'
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-        run: shorebird release android --artifact apk --flutter-version=3.38.5 -- --no-tree-shake-icons
+        run: shorebird release android --artifact apk --flutter-version=3.50.4 -- --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/client.json"
 
       - name: Upload Shorebird release APK artifact
         if: steps.plan.outputs.action == 'release'
@@ -129,4 +130,4 @@ jobs:
         if: steps.plan.outputs.action == 'patch'
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-        run: shorebird patch android --release-version="${{ steps.plan.outputs.app_version }}" --track=stable -- --no-tree-shake-icons
+        run: shorebird patch android --release-version="${{ steps.plan.outputs.app_version }}" --track=stable -- --no-tree-shake-icons --dart-define-from-file="$RUNNER_TEMP/client.json"

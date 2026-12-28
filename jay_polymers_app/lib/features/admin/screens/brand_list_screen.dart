@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────────────────────
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../../core/supabase/admin_commands.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -123,7 +124,7 @@ class _BrandListScreenState extends ConsumerState<BrandListScreen> {
                 child: CircularProgressIndicator(color: AppTheme.accentPrimary),
               ),
               error: (e, _) => Center(
-                child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed)),
+                child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed)),
               ),
               data: (brands) {
                 if (brands.isEmpty) {
@@ -406,14 +407,14 @@ class _BrandDialogState extends State<_BrandDialog> {
       }
 
       if (widget.brand == null) {
-        await supabase.from('brands').insert({'name': _nameCtrl.text.trim(), 'logo_url': logoUrl});
+        await AdminCommands.saveBrand(null,_nameCtrl.text.trim(),logoUrl);
       } else {
-        await supabase.from('brands').update({'name': _nameCtrl.text.trim(), 'logo_url': logoUrl}).eq('id', widget.brand!.id);
+        await AdminCommands.saveBrand(widget.brand!.id,_nameCtrl.text.trim(),logoUrl);
       }
       widget.onSaved();
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]')));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

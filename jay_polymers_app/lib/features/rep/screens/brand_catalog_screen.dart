@@ -136,7 +136,7 @@ class _BrandCatalogScreenState extends ConsumerState<BrandCatalogScreen> {
           Expanded(
             child: brandsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
               data: (brands) {
                 if (brands.isEmpty) {
                   return const Center(

@@ -44,7 +44,7 @@ class _AccessErrorScreenState extends ConsumerState<AccessErrorScreen> {
       await ref.read(authProvider.notifier).refreshSession();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Invitation failed: $e');
+        setState(() => _error = 'Invitation unavailable. Ask the administrator to check it. [AUTH-01]');
       }
     } finally {
       if (mounted) setState(() => _redeeming = false);
@@ -62,7 +62,7 @@ class _AccessErrorScreenState extends ConsumerState<AccessErrorScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Could not refresh access: $e');
+        setState(() => _error = 'Access check unavailable. Reconnect and retry. [AUTH-02]');
       }
     }
   }

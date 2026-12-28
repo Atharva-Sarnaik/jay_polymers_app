@@ -1,12 +1,25 @@
 name: Flutter CI
 
 on:
+  workflow_call:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
 
 jobs:
+  edge-functions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check deployed handlers and retry the original PDF against a fake service
+        run: |
+          deno check supabase/functions/{generate-invoice,generate-chit,tally-worker-relay}/index.ts
+          deno test --allow-env=SUPABASE_URL,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY scripts/phase6/publish_test.ts
+
   analyze-and-test:
     runs-on: ubuntu-latest
     defaults:
@@ -33,12 +46,13 @@ jobs:
       - name: Baseline, Phase 1-8 regression, and isolated Tally controls
         run: |
           flutter test --no-pub test/phase0_config_test.dart
-          flutter test --no-pub --dart-define-from-file=config/test.example.json
+          flutter test --no-pub --dart-define-from-file=config/test.example.json --file-reporter json:regression.json
           flutter test --no-pub --dart-define-from-file=config/test.example.json tool/phase0/isolated_test.dart
           dart ../scripts/phase0/check_targets.dart
           python ../scripts/phase0/test_image_target.py
+          python ../scripts/phase0/test_retention.py
 
-      - name: Rehearse isolated database restore and Phase 1-8 PostgreSQL checks
+      - name: Rehearse isolated database restore and Phase 1-9 PostgreSQL checks
         run: |
           python ../scripts/phase0/rehearse.py --pg-bin "$(pg_config --bindir)"
           python ../scripts/phase1/verify_db_rls.py --pg-bin "$(pg_config --bindir)"
@@ -48,6 +62,14 @@ jobs:
           python ../scripts/phase6/verify_phase6.py --pg-bin "$(pg_config --bindir)"
       - name: Exercise upgrade checks with synthetic APK metadata
         run: python ../scripts/phase0/test_android.py
+
+      - name: Retain revision-specific test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-tests-${{ github.sha }}
+          path: jay_polymers_app/regression.json
+          if-no-files-found: error
 
   build-debug:
     strategy:

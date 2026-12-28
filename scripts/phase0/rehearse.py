@@ -105,6 +105,9 @@ def rehearse(bin_dir, tmp, verify_invoice=False):
             shutil.copyfile(ROOT / 'jay_polymers_app/build/phase0/sold.pdf', objects / 'sold.pdf')
         else:
             (objects / 'sold.pdf').write_bytes(b'Synthetic invoice attachment')
+        assets = (ROOT / 'scripts/sql/phase9_asset_review.sql').read_text(encoding='utf-8')
+        if sql(assets):
+            raise AssertionError('Issued documents appeared in the asset review')
         before = sql(SNAPSHOT)
         empty = sql("SELECT id FROM orders WHERE local_draft_id='empty';")
         report = (ROOT / 'scripts/sql/order_discrepancies.sql').read_text(encoding='utf-8')
@@ -151,6 +154,8 @@ def rehearse(bin_dir, tmp, verify_invoice=False):
         sql('CREATE DATABASE restored;')
         run('pg_restore', '-w', '-e', '-d', 'restored', tmp / 'copy.dump')
         shutil.copytree(tmp / 'backup', tmp / 'recovered')
+        if sql(assets, 'restored'):
+            raise AssertionError('Asset review changed after restore')
         if sql(SNAPSHOT, 'restored') != before:
             raise AssertionError('Restored data differs')
         for name in sql('SELECT name FROM storage.objects;', 'restored').splitlines():

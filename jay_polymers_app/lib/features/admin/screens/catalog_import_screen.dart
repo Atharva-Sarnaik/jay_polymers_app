@@ -63,7 +63,7 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
       message =
           "${count('ADD')} additions · ${count('UPDATE')} updates · ${count('UNCHANGED')} unchanged";
     } catch (e) {
-      message = 'Review blocked. $e';
+      message = 'Review blocked. Check the file format and selected brand. [CAT-01]';
       preview = null;
     } finally {
       if (mounted) setState(() => busy = false);
@@ -101,7 +101,7 @@ class _CatalogImportScreenState extends State<CatalogImportScreen> {
       batch = null;
     } catch (e) {
       message =
-          'Publication failed. Select the file again to refresh the preview. $e';
+          'Check the catalog before publishing again. [CAT-02]';
     } finally {
       if (mounted) {
         setState(() {

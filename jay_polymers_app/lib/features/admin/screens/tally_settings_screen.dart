@@ -106,7 +106,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
     try {
       res = await gateway.testConnection(effectiveCfg.companyName);
     } catch (e) {
-      res = TallyConnectionResult(connected: false, message: e.toString());
+      res = TallyConnectionResult(connected: false, message: 'Check the worker and company connection. [TLY-01]');
     }
     if (mounted) {
       setState(() {
@@ -156,7 +156,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
             content: Text(
               isStale
                   ? 'Another administrator updated Tally settings. Your unsaved edits are preserved—tap Reload to fetch latest.'
-                  : 'Error saving settings: $e',
+                  : 'Settings not confirmed. Reload before saving again. [CFG-01]',
             ),
             backgroundColor: AppTheme.errorRed,
             action: isStale
@@ -215,7 +215,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
           Expanded(
             child: configAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
               data: (cfg) {
                 if (cfg == null) {
                   return const Center(child: Text('No tally_config row found. Run migration 008.'));
@@ -343,7 +343,7 @@ class _TallySettingsScreenState extends ConsumerState<TallySettingsScreen> {
                                       } catch (e) {
                                         if (context.mounted) {
                                           ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed),
+                                            SnackBar(content: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]'), backgroundColor: AppTheme.errorRed),
                                           );
                                         }
                                       }

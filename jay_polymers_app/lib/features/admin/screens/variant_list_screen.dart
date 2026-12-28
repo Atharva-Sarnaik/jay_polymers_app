@@ -172,7 +172,7 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
           Expanded(
             child: variantsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
               data: (variants) {
                 if (variants.isEmpty) {
                   return Center(
@@ -456,7 +456,8 @@ class _VariantDialogState extends State<_VariantDialog> {
     setState(() => _loading = true);
     try {
       final mrp=double.tryParse(_mrpCtrl.text.trim());
-      if(mrp==null||!mrp.isFinite||mrp<0||_skuCtrl.text.trim().isEmpty||
+      if(mrp==null||!mrp.isFinite||mrp<0||
+        (_skuCtrl.text.trim().isEmpty && (widget.variant == null || widget.variant?.sku != null || mrp == 0))||
         (mrp==0 && _freeReason.text.trim().isEmpty)){
         throw const FormatException('Enter a verified SKU and a valid MRP. Free items require admin approval and a reason.');
       }
@@ -495,7 +496,7 @@ class _VariantDialogState extends State<_VariantDialog> {
       widget.onSaved();
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]')));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -559,7 +560,7 @@ class _VariantDialogState extends State<_VariantDialog> {
               ),
             ),
             const SizedBox(height: 12),
-            TextField(controller:_skuCtrl,readOnly:widget.variant?.sku!=null,decoration:const InputDecoration(labelText:'Verified SKU *')),
+            TextField(controller:_skuCtrl,readOnly:widget.variant?.sku!=null,decoration:InputDecoration(labelText:widget.variant != null && widget.variant?.sku == null ? 'Verified SKU (optional)' : 'Verified SKU *')),
             TextField(controller:_freeReason,decoration:const InputDecoration(labelText:'Admin reason for approved free items only')),
             TextField(controller: _nameCtrl, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14), decoration: const InputDecoration(labelText: 'Variant Name *')),
             const SizedBox(height: 12),

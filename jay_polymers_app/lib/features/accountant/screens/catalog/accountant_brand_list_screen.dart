@@ -58,7 +58,7 @@ class _AccountantBrandListScreenState extends ConsumerState<AccountantBrandListS
           Expanded(
             child: brandsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]')),
               data: (brands) {
                 if (brands.isEmpty) {
                   return Center(child: Text('No brands available', style: Theme.of(context).textTheme.bodyMedium));

@@ -72,7 +72,7 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
           Expanded(
             child: orderAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              error: (e, _) => Center(child: Text('Order unavailable. Refresh your order history.', style: const TextStyle(color: AppTheme.errorRed))),
               data: (order) {
                 if (order == null) return const Center(child: Text('Order not found'));
 
@@ -266,7 +266,7 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                           } catch (e) {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Error loading invoice: $e'), backgroundColor: AppTheme.errorRed),
+                                SnackBar(content: Text('Reprint unavailable. Check the original document.'), backgroundColor: AppTheme.errorRed),
                               );
                             }
                           }
@@ -345,7 +345,7 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                         } catch (e) {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Error reordering: $e'), backgroundColor: AppTheme.errorRed),
+                              SnackBar(content: Text('Check your cart before retrying this order.'), backgroundColor: AppTheme.errorRed),
                             );
                           }
                         }

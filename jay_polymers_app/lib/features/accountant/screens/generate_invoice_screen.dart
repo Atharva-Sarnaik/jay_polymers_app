@@ -1,9 +1,9 @@
 // ─────────────────────────────────────────────────────────────
 // generate_invoice_screen.dart — Accountant: generate GST invoice
 // ─────────────────────────────────────────────────────────────
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../../core/supabase/billing_commands.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
@@ -11,12 +11,8 @@ import 'package:intl/intl.dart';
 
 import '../../../core/config/app_settings_provider.dart';
 import '../../../core/router/app_router.dart';
-import '../../../core/supabase/storage_service.dart';
-import '../../../core/supabase/supabase_client.dart';
 import '../../../core/tally/tally_capability.dart';
 
-import '../../../core/tally/tally_gateway.dart';
-import '../../../core/tally/tally_invoice_pdf.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
@@ -44,140 +40,22 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
   Future<void> _generate(Order order, TallyCapabilityState capability) async {
     if (_generating) return;
     setState(() => _generating = true);
+    var recovery = 'Invoice issued. Reprint from the order without issuing again.';
     try {
-      Future<Map<String, dynamic>> reserve() async => Map<String, dynamic>.from(
-        await supabase.rpc(
-              'issue_invoice',
-              params: {
-                'p_order': order.id,
-                'p_revision': order.currentPriceRevision,
-                'p_mode': capability.issuerMode.name.toUpperCase(),
-                'p_version': capability.configVersion,
-              },
-            )
-            as Map,
-      );
-      var job = await reserve();
-      final snap = job['snapshot'] as Map<String, dynamic>;
-      final frozen = Order.fromJson(snap['order']);
-      final customer = Customer.fromJson(snap['customer']);
-      final settings = AppSettings.fromJson(snap['settings']);
-      final variants = <String, Variant>{
-        for (final l in snap['order']['order_line_items'])
-          l['variant_id'] as String: Variant.fromJson(l['variants']),
-      };
-      final tally = job['issuer'] == 'TALLY';
-      if (tally && job['state'] != 'PDF_PENDING') {
-        final cfg = capability.tallyConfig;
-        if (cfg == null ||
-            cfg.configVersion != job['config_version'] ||
-            cfg.companyName != job['company']) {
-          throw StateError(
-            'Original Tally configuration required for verification.',
-          );
-        }
-        final gateway = TallyGateway.forConfig(cfg);
-        if (gateway is! DirectTallyGateway) {
-          throw StateError('Tally posting route unavailable.');
-        }
-        if (job['state'] == 'CLAIMED') {
-          final token = job['token'];
-          if (token == null) {
-            throw StateError(
-              'Another invoice claim is active. Check again in two minutes.',
-            );
-          }
-          var crossed = false;
-          final result = await gateway.postSalesVoucher(
-            config: cfg,
-            order: frozen,
-            customer: customer,
-            lineItems: frozen.lineItems,
-            variantsById: variants,
-            sellerGstin: settings.sellerGstin,
-            authorizeSend: () async {
-              await supabase.rpc(
-                'invoice_event',
-                params: {
-                  'p_order': order.id,
-                  'p_action': 'SEND',
-                  'p_token': token,
-                },
-              );
-              crossed = true;
-            },
-          );
-          if (!crossed) {
-            throw StateError(
-              result.error ?? 'Could not authorize the voucher.',
-            );
-          }
-        }
-        Map<String, dynamic> evidence;
-        try {
-          evidence = await gateway.readInvoice(cfg.companyName, frozen);
-        } catch (e) {
-          evidence = {'error': e.toString()};
-        }
-        final stage = await supabase.rpc(
-          'invoice_event',
-          params: {
-            'p_order': order.id,
-            'p_action': 'READBACK',
-            'p_data': evidence,
-          },
-        );
-        if (stage == 'REVIEW') {
-          throw StateError(
-            'Accounting review required. Check the original voucher in Tally. No resend allowed.',
-          );
-        }
-        if (stage == 'READY') {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Voucher matches the original invoice.'),
-              ),
-            );
-          }
-          return;
-        }
-        job = await reserve();
+      final bytes = await BillingCommands.issue(order,capability);
+      if (!mounted) return;
+      if (bytes == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Voucher matches the original invoice.')));
+        return;
       }
-      if (job['state'] == 'PDF_PENDING') {
-        final bytes = await TallyInvoicePdf.build(
-          invoiceNumber: job['number'],
-          order: frozen,
-          customer: customer,
-          lineItems: frozen.lineItems,
-          variantsById: variants,
-          settings: settings,
-          invoiceDate: frozen.invoicedAt,
-          standalone: !tally,
-        );
-        final response = await supabase.functions.invoke(
-          'generate-invoice',
-          body: {
-            'order_id': order.id,
-            'revision': order.currentPriceRevision,
-            'job_id': job['id'],
-            'document': base64Encode(bytes),
-          },
-        );
-        if (response.status != 200) {
-          throw StateError('PDF pending. Retry publication.');
-        }
-      } else if (job['state'] != 'READY') {
-        throw StateError('Invoice pending.');
-      }
-      final bytes = await StorageService.downloadOrderInvoiceBytes(order.id);
       if (mounted) await Printing.layoutPdf(onLayout: (_) async => bytes);
       if (mounted) context.go(AppRoutes.accountantQueue);
     } catch (e) {
+      if (e is BillingFailure) recovery = e.recovery;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString()),
+            content: Text('$recovery Order ${order.id}'),
             backgroundColor: AppTheme.errorRed,
           ),
         );
@@ -210,7 +88,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
         ),
         error: (e, _) => Center(
           child: Text(
-            'Error: $e',
+            'Could not load the order. Refresh the queue.',
             style: const TextStyle(color: AppTheme.errorRed),
           ),
         ),

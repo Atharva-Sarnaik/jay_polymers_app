@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────────────────────
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../../core/supabase/admin_commands.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -166,7 +167,7 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
           Expanded(
             child: seriesAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
               data: (seriesList) => seriesList.isEmpty
                   ? Center(
                       child: Column(
@@ -469,29 +470,14 @@ class _SeriesDialogState extends State<_SeriesDialog> {
       }
 
       if (widget.series == null) {
-        await supabase.from('series').insert({
-          'brand_id': widget.brandId,
-          'name': _nameCtrl.text.trim(),
-          'hero_image_url': imageUrl,
-          'category': _category,
-        });
+        await AdminCommands.saveSeries(null,widget.brandId,_nameCtrl.text.trim(),imageUrl,_category);
       } else {
-        await supabase.from('series').update({
-          'name': _nameCtrl.text.trim(),
-          'hero_image_url': imageUrl,
-          'category': _category,
-        }).eq('id', widget.series!.id);
-        if (imageUrl != widget.series!.heroImageUrl) {
-          await supabase
-              .from('variants')
-              .update({'image_url': imageUrl})
-              .eq('series_id', widget.series!.id);
-        }
+        await AdminCommands.saveSeries(widget.series!.id,widget.brandId,_nameCtrl.text.trim(),imageUrl,_category);
       }
       widget.onSaved();
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]')));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

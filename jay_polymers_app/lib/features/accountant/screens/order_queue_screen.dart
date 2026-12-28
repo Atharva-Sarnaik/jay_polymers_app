@@ -50,20 +50,24 @@ final orderQueueFilterProvider = StateProvider<String>((ref) => 'All');
 class OrderQueueState {
   final List<Order> orders;
   final bool hasMore;
+  final bool pageFailed;
   final bool loadingMore;
 
   const OrderQueueState({
     required this.orders,
     this.hasMore = false,
+    this.pageFailed = false,
     this.loadingMore = false,
   });
 
   OrderQueueState copyWith({
     List<Order>? orders,
     bool? hasMore,
+    bool pageFailed = false,
     bool? loadingMore,
   }) =>
       OrderQueueState(
+        pageFailed: pageFailed,
         orders: orders ?? this.orders,
         hasMore: hasMore ?? this.hasMore,
         loadingMore: loadingMore ?? this.loadingMore,
@@ -74,6 +78,7 @@ class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
   static const int pageSize = 50;
   RealtimeChannel? _channel;
   Timer? _debounce;
+  int _generation = 0;
 
   String? _statusForFilter(String filter) {
     switch (filter) {
@@ -90,64 +95,41 @@ class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
     }
   }
 
-  Future<List<Order>> _fetchPage(String filter, int offset) async {
+  Future<List<Order>> _fetchPage(String filter, Order? last) async {
     final status = _statusForFilter(filter);
-    var filterQuery = supabase.from('orders').select('*, customers(name)');
-    final filtered = status != null
-        ? filterQuery.eq('status', status)
-        : filterQuery.neq('status', 'DRAFT');
-
-    final data = await filtered
-        .order('created_at', ascending: false)
-        .range(offset, offset + pageSize - 1);
-    final rows = (data as List).cast<Map<String, dynamic>>();
-    final repIds = rows
-        .map((r) => r['employee_id'] as String?)
-        .whereType<String>()
-        .toSet()
-        .toList();
-
-    final repNamesById = <String, String>{};
-    if (repIds.isNotEmpty) {
-      final repRes = await supabase.rpc('get_authorized_rep_names', params: {
-        'p_rep_ids': repIds,
-      });
-      for (final raw in (repRes as List)) {
-        final m = raw as Map<String, dynamic>;
-        final id = m['id'] as String?;
-        final name = m['full_name'] as String?;
-        if (id != null && name != null && name.trim().isNotEmpty) {
-          repNamesById[id] = name;
-        }
-      }
-    }
-
-    return rows.map((j) {
-      final empId = j['employee_id'] as String?;
-      final enriched = Map<String, dynamic>.from(j);
-      if (empId != null) {
-        enriched['profiles'] = {'full_name': repNamesById[empId] ?? 'Unavailable'};
-      }
-      return Order.fromJson(enriched);
-    }).toList();
+    final result = await supabase.rpc('accounting_queue_page', params: {
+      'p_status': status,
+      'p_before': last?.createdAt.toUtc().toIso8601String(),
+      'p_id': last?.id,
+      'p_limit': pageSize,
+    });
+    return (result as List).cast<Map<String, dynamic>>().map(Order.fromJson).toList();
   }
 
   void _ensureRealtimeListener() {
     if (_channel != null) return;
+    final lifecycle = AppLifecycleListener(onResume: refresh);
+    var disposed = false;
+    void scheduleRefresh() {
+      if (disposed) return;
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(milliseconds: 650), refresh);
+    }
     _channel = supabase.channel('order-queue-changes')
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'orders',
-        callback: (_) {
-          // Debounce rapid bursts so 1,000 simultaneous inserts trigger 1 refresh
-          _debounce?.cancel();
-          _debounce = Timer(const Duration(milliseconds: 650), refresh);
-        },
+        callback: (_) => scheduleRefresh(),
       )
-      ..subscribe();
+      ..subscribe((status, _) {
+        if (status == RealtimeSubscribeStatus.subscribed) scheduleRefresh();
+      });
 
     ref.onDispose(() {
+      disposed = true;
+      ++_generation;
+      lifecycle.dispose();
       _debounce?.cancel();
       if (_channel != null) {
         supabase.removeChannel(_channel!);
@@ -158,9 +140,10 @@ class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
 
   @override
   Future<OrderQueueState> build() async {
+    ++_generation;
     _ensureRealtimeListener();
     final filter = ref.watch(orderQueueFilterProvider);
-    final firstPage = await _fetchPage(filter, 0);
+    final firstPage = await _fetchPage(filter, null);
     return OrderQueueState(
       orders: firstPage,
       hasMore: firstPage.length >= pageSize,
@@ -168,9 +151,12 @@ class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
   }
 
   Future<void> refresh() async {
+    final request = ++_generation;
     final filter = ref.read(orderQueueFilterProvider);
+    ref.invalidate(pendingApprovalCountsProvider);
     try {
-      final firstPage = await _fetchPage(filter, 0);
+      final firstPage = await _fetchPage(filter, null);
+      if (request != _generation) return;
       state = AsyncData(
         OrderQueueState(
           orders: firstPage,
@@ -178,7 +164,7 @@ class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
         ),
       );
     } catch (e, st) {
-      state = AsyncError(e, st);
+      if (request == _generation) state = AsyncError(e, st);
     }
   }
 
@@ -186,10 +172,12 @@ class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
     final current = state.valueOrNull;
     if (current == null || current.loadingMore || !current.hasMore) return;
 
+    final request = _generation;
     state = AsyncData(current.copyWith(loadingMore: true));
     final filter = ref.read(orderQueueFilterProvider);
     try {
-      final next = await _fetchPage(filter, current.orders.length);
+      final next = await _fetchPage(filter, current.orders.last);
+      if (request != _generation || state.valueOrNull?.loadingMore != true) return;
       state = AsyncData(
         OrderQueueState(
           orders: [...current.orders, ...next],
@@ -198,7 +186,8 @@ class OrderQueueController extends AutoDisposeAsyncNotifier<OrderQueueState> {
         ),
       );
     } catch (_) {
-      state = AsyncData(current.copyWith(loadingMore: false));
+      if (request != _generation || state.valueOrNull?.loadingMore != true) return;
+      state = AsyncData(current.copyWith(loadingMore: false, pageFailed: true));
     }
   }
 }
@@ -292,7 +281,7 @@ class OrderQueueScreen extends ConsumerWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Error loading queue: $e', style: const TextStyle(color: AppTheme.errorRed)),
+                      const Text('Queue unavailable. Check your connection and retry.', style: const TextStyle(color: AppTheme.errorRed)),
                       const SizedBox(height: 12),
                       AppSecondaryButton(
                         label: 'Retry',
@@ -338,7 +327,7 @@ class OrderQueueScreen extends ConsumerWidget {
                               padding: const EdgeInsets.only(top: 12, bottom: 20),
                               child: Center(
                                 child: AppSecondaryButton(
-                                  label: queueState.loadingMore ? 'Loading...' : 'Load More Orders',
+                                  label: queueState.loadingMore ? 'Loading...' : queueState.pageFailed ? 'Retry loading orders' : 'Load More Orders',
                                   isLoading: queueState.loadingMore,
                                   onPressed: queueState.loadingMore
                                       ? null

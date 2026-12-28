@@ -2,8 +2,8 @@
 
 A cross-platform (Windows Desktop & Android Mobile) B2B Order Management and Catalog Application built for **Jay Polymers** (distributor of agricultural and industrial pipes, valves, fittings, and polymers brands like Kisan, Vectus, Finolex, Ashirvad, Kothari, and more).
 
-> **Phase 6–8 staging handoff**
-> Apply migrations 037–039 in staging and complete the isolated Tally and device checks before any Android OTA release. [Start with the release checklist](PHASE_6_8_RELEASE_CHECKLIST.md).
+> **Staging handoff**
+> Follow the [installation and rollout runbook](PHASE_10.md) through migration 040. The [staging checklist](PHASE_6_8_RELEASE_CHECKLIST.md) remains required before publication.
 
 ---
 
@@ -138,7 +138,7 @@ Replace the device placeholder with the ID from `flutter devices`. Use `config/s
 
 ### Database and maintenance
 
-Use an isolated project with all migrations 001–011 in order and independently configured Auth hooks, Storage and functions. The local [restore rehearsal](scripts/phase0/rehearse.py) uses synthetic fixtures and PostgreSQL stand-ins. It does not provision Supabase. This repository no longer ships a linked CLI project or a direct database uploader. Use the [read-only discrepancy query](scripts/sql/order_discrepancies.sql) for maintenance review.
+Use the [clean-install and upgrade runbook](PHASE_10.md) for all database, hook, Storage and function setup. The local [restore rehearsal](scripts/phase0/rehearse.py) uses PostgreSQL stand-ins. It does not provision Supabase. Use the [read-only discrepancy query](scripts/sql/order_discrepancies.sql) for maintenance review.
 
 Legacy Dart catalog scripts are restricted to a disposable local instance at `http://127.0.0.1:54321`. They read process variables `APP_ENV=local`, `SUPABASE_URL` and `SUPABASE_ANON_KEY`. Writers additionally require `JP_LOCAL_ADMIN_EMAIL` and `JP_LOCAL_ADMIN_PASSWORD` for a synthetic operator. Never provide credentials on the command line. Keep catalog imports paused on client projects.
 

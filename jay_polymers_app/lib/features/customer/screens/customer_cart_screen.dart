@@ -175,7 +175,7 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error submitting order: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(content: Text('Order status unknown. Check history and pending orders before retrying. [ORD-01]'), backgroundColor: AppTheme.errorRed),
         );
       }
     } finally {

@@ -389,6 +389,8 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
 
 ## Phase 9
 
+[Local implementation, evidence and open verification](PHASE_9.md)
+
 **Operations and scale** · [Phase instructions](PRODUCTION_PLAN.md#phase-9)
 
 - [ ] **[R01](AUDIT.md#L643) · P1 · DB** — Large datasets can silently disappear from business calculations
@@ -420,6 +422,8 @@ Local checks on the merged app (1.0.3) now cover 15 migrations, invoice PDF reco
   - **Verify** — A dry run excludes in-use assets, issued documents and unresolved local work. Restore the test backup, then verify the same record counts and document integrity.
 
 ## Phase 10
+
+[Installation, upgrade and release gates](PHASE_10.md)
 
 **Migration rehearsal and rollout** · [Phase instructions](PRODUCTION_PLAN.md#phase-10)
 

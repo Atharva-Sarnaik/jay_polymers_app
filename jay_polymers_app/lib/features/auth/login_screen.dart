@@ -49,11 +49,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (mounted) {
         setState(() => _error = e.message == 'Invalid login credentials'
             ? 'Invalid email or password. Please try again.'
-            : e.message);
+            : 'Sign-in unavailable. Check your connection and account status. [AUTH-03]');
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Invalid email or password. Please try again.');
+        setState(() => _error = 'Unable to reach the sign-in service. Check your connection. [AUTH-04]');
       }
     }
   }

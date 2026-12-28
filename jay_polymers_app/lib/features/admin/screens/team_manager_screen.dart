@@ -195,7 +195,7 @@ class TeamManagerScreen extends ConsumerWidget {
                     final pendingAsync = ref.watch(pendingEmployeesProvider);
                     return pendingAsync.when(
                       loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                      error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
                       data: (profiles) => profiles.isEmpty
                           ? const Center(child: Text('No pending employee requests', style: TextStyle(color: AppTheme.textMuted)))
                           : ListView.builder(
@@ -259,7 +259,7 @@ class TeamManagerScreen extends ConsumerWidget {
                     final disabledAsync = ref.watch(disabledStaffProvider);
                     return disabledAsync.when(
                       loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                      error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
                       data: (profiles) => profiles.isEmpty
                           ? const Center(child: Text('No disabled staff accounts', style: TextStyle(color: AppTheme.textMuted)))
                           : ListView.builder(
@@ -304,7 +304,7 @@ class TeamManagerScreen extends ConsumerWidget {
                     final invAsync = ref.watch(staffInvitationsProvider);
                     return invAsync.when(
                       loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                      error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
                       data: (invs) => invs.isEmpty
                           ? const Center(child: Text('No staff invitations sent yet.', style: TextStyle(color: AppTheme.textMuted)))
                           : ListView.builder(
@@ -452,7 +452,7 @@ class _EmployeeList extends StatelessWidget {
   Widget build(BuildContext context) {
     return asyncData.when(
       loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+      error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
       data: (profiles) => profiles.isEmpty
           ? const Center(child: Text('No active staff members in this role.', style: TextStyle(color: AppTheme.textMuted)))
           : ListView.builder(

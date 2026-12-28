@@ -174,7 +174,7 @@ Future<void> reviewReceiptReport(
     }
   } catch (e) {
     if (!context.mounted) return;
-    _message(context, 'Report could not be processed. $e');
+    _message(context, 'Report unavailable. Verify the company and report format. [PAY-01]');
   }
 }
 
@@ -247,7 +247,7 @@ class SettlementActions extends StatelessWidget {
       }
     } catch (e) {
       if (!context.mounted) return;
-      _message(context, 'Could not record action. $e');
+      _message(context, 'Result unknown. Check settlement history before retrying. [PAY-02]');
     }
   }
 
@@ -298,7 +298,7 @@ class SettlementActions extends StatelessWidget {
       );
     } catch (e) {
       if (!context.mounted) return;
-      _message(context, 'Could not load history. $e');
+      _message(context, 'History unavailable. Check your connection. [PAY-03]');
     }
   }
 

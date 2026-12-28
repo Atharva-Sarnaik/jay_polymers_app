@@ -142,7 +142,7 @@ class _VariantSearchScreenState extends ConsumerState<VariantSearchScreen> {
                     ),
                     error: (e, _) => Center(
                       child: Text(
-                        'Error: $e',
+                        'Unable to confirm the result. Refresh before trying again. [OPS-01]',
                         style: const TextStyle(color: AppTheme.errorRed),
                       ),
                     ),

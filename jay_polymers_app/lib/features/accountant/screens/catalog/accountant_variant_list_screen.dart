@@ -62,7 +62,7 @@ class _AccountantVariantListScreenState extends ConsumerState<AccountantVariantL
           Expanded(
             child: variantsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]')),
               data: (variants) {
                 if (variants.isEmpty) {
                   return Center(child: Text('No variants available', style: Theme.of(context).textTheme.bodyMedium));

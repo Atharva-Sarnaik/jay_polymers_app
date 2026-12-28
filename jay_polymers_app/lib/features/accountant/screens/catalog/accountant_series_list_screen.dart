@@ -69,7 +69,7 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
           Expanded(
             child: seriesAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]')),
               data: (seriesList) {
                 if (seriesList.isEmpty) {
                   return Center(child: Text('No series available', style: Theme.of(context).textTheme.bodyMedium));
@@ -251,7 +251,7 @@ class _SeriesDiscountDialogState extends State<_SeriesDiscountDialog> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Discount applied to $count variants!')));
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]')));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

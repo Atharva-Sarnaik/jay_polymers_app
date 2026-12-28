@@ -73,7 +73,7 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error loading catalog: $e'),
+            content: Text('Could not load catalog. Check your connection and refresh. [NET-01]'),
             backgroundColor: AppTheme.errorRed,
           ),
         );
@@ -102,7 +102,7 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Count unavailable. $e')));
+        ).showSnackBar(SnackBar(content: Text('Count unavailable. Refresh the preview. [CAT-03]')));
       }
     }
   }
@@ -147,7 +147,7 @@ class _BulkPricingScreenState extends ConsumerState<BulkPricingScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text('Check the current prices before retrying. [CAT-04]')));
       }
     } finally {
       if (mounted) setState(() => _applying = false);

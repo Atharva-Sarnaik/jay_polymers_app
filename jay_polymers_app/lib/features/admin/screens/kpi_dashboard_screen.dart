@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'operation_cases.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -85,6 +86,8 @@ class KpiSummary {
 }
 
 final kpiSummaryProvider = FutureProvider.autoDispose<KpiSummary>((ref) async {
+  final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(lifecycle.dispose);
   final res = await supabase.rpc('get_dashboard_summary');
   return KpiSummary.fromRpcJson(res as Map<String, dynamic>);
 });
@@ -135,6 +138,11 @@ class KpiDashboardScreen extends ConsumerWidget {
                 )),
                 Row(
                   children: [
+                    _ToolbarIconBtn(
+                      icon: Icons.assignment_late_outlined,
+                      tooltip: 'Review operations',
+                      onPressed: () => showDialog<void>(context: context, builder: (_) => const OperationCases()),
+                    ),
                     if (Responsive.isDesktop(context)) ...[
                       _ToolbarIconBtn(
                         icon: Icons.payments_outlined,
@@ -159,7 +167,7 @@ class KpiDashboardScreen extends ConsumerWidget {
                           if (context.mounted) {
                             if (res.error != null) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Preview failed: ${res.error}'), backgroundColor: AppTheme.errorRed),
+                                SnackBar(content: const Text('Preview unavailable. Check the worker connection.'), backgroundColor: AppTheme.errorRed),
                               );
                             } else {
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -189,7 +197,7 @@ class KpiDashboardScreen extends ConsumerWidget {
           Expanded(
             child: kpiAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error loading KPIs: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              error: (e, _) => Center(child: const Text('Dashboard unavailable. Refresh to try again.', style: const TextStyle(color: AppTheme.errorRed))),
               data: (kpi) => LayoutBuilder(
                 builder: (context, constraints) {
                   final pad = Responsive.pagePadding(context);

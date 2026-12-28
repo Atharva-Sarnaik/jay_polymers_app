@@ -120,7 +120,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = e.toString();
+          _error = 'Sync status unavailable. Check worker activity. [TLY-02]';
         });
       }
     }
@@ -382,7 +382,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Stock sync error: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(content: Text('Stock sync incomplete. Review mappings before retrying. [TLY-04]'), backgroundColor: AppTheme.errorRed),
         );
       }
     } finally {
@@ -432,7 +432,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Customer auto-match error: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(content: Text('Customer auto-match incomplete. Review mappings before retrying. [TLY-04]'), backgroundColor: AppTheme.errorRed),
         );
       }
     } finally {
@@ -520,7 +520,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
               'p_local_id': c.id,
               'p_master_name': c.name,
               'p_status': 'FAILED',
-              'p_detail': e.toString(),
+              'p_detail': 'Master setup could not be confirmed [TLY-03]',
             });
           } catch (_) {}
         }
@@ -592,7 +592,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Stock auto-match error: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(content: Text('Stock auto-match incomplete. Review mappings before retrying. [TLY-04]'), backgroundColor: AppTheme.errorRed),
         );
       }
     } finally {
@@ -680,7 +680,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
               'p_local_id': v.id,
               'p_master_name': v.name,
               'p_status': 'FAILED',
-              'p_detail': e.toString(),
+              'p_detail': 'Master setup could not be confirmed [TLY-03]',
             });
           } catch (_) {}
         }

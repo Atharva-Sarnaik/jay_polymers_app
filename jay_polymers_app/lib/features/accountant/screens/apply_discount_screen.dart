@@ -11,7 +11,7 @@ import '../../../core/config/app_settings_provider.dart';
 import '../../../core/pricing/money_engine.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/order_submission_service.dart';
-import '../../../core/supabase/supabase_client.dart';
+import '../../../core/supabase/billing_commands.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
@@ -150,16 +150,7 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                   })
               .toList();
 
-      await supabase.rpc(
-        'apply_discounts_atomic',
-        params: {
-          'p_order_id': widget.orderId,
-          'p_use_order_flat': _useOrderFlat,
-          'p_order_discount_pct': flatRate,
-          'p_line_discounts': lineDiscounts,
-          'p_expected_revision': order.currentPriceRevision,
-        },
-      );
+      await BillingCommands.discount(order, _useOrderFlat, flatRate, lineDiscounts);
       ref.invalidate(orderDetailProvider(widget.orderId));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -168,7 +159,7 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
         context.go(AppRoutes.accountantQueue);
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Discounts could not be confirmed. Refresh the order before retrying.'), backgroundColor: AppTheme.errorRed));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -184,7 +175,7 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
       backgroundColor: Colors.transparent,
       body: orderAsync.when(
         loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+        error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
         data: (order) {
           if (order == null) return const Center(child: Text('Order not found'));
 

@@ -1,6 +1,6 @@
 # 🏛️ Jay Polymers Order Management App — System Architecture & Developer Handover Guide
 
-> **Document Purpose**: This comprehensive guide serves as the single source of truth for the architecture, business domain, data models, state flows, and implementation details of the **Jay Polymers Order Management System**. It is structured to allow any incoming developer to immediately understand what has been built, how all components fit together, and how to continue extending the application.
+> Follow [Phase 10](PHASE_10.md) for installation and upgrades. [Phase 9](PHASE_9.md) describes the support queue and order timeline. Older diagrams below describe the original design.
 
 ---
 
@@ -340,7 +340,7 @@ c:\Users\Atharva Sarnaik\Desktop\POLYMERS APP\
 │   ├── split_by_brands.py           # Catalog splitting and fuzzy brand normalizer
 │   └── upload_catalog.js            # Retired direct upload entry point
 ├── supabase/                        # Backend assets
-│   ├── migrations/                  # 001_schema, 002_rls, 003_auth, 004_storage
+│   ├── migrations/                  # Ordered migrations 001 through 040
 │   └── functions/                   # Deno Edge Functions (generate-invoice, generate-chit)
 └── jay_polymers_app/                # Flutter frontend project
     ├── pubspec.yaml                 # Dependencies & Flutter configurations

@@ -135,10 +135,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       if (mounted) {
         context.go(AppRoutes.splash);
       }
-    } on AuthException catch (e) {
-      setState(() => _error = e.message);
+    } on AuthException {
+      setState(() => _error = 'Registration unavailable. Check your account details or contact the administrator. [AUTH-05]');
     } catch (e) {
-      setState(() => _error = 'Error: $e');
+      setState(() => _error = 'Unable to confirm the result. Refresh before trying again. [OPS-01]');
     } finally {
       if (mounted) setState(() => _loading = false);
     }

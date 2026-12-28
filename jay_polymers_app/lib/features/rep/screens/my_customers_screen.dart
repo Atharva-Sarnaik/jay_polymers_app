@@ -79,12 +79,20 @@ final myCustomersWithMetaProvider = FutureProvider.autoDispose<RepCustomersResul
   }
 
   try {
-    final data = await supabase
-        .from('customers')
-        .select()
-        .eq('lifecycle_state', 'ACTIVE')
-        .order('name');
-    final list = (data as List).map((j) => Customer.fromJson(j)).toList();
+    final list = <Customer>[];
+    String? cursor;
+    while (true) {
+      var query = supabase.from('customers').select().eq('lifecycle_state', 'ACTIVE');
+      if (cursor != null) query = query.gt('id', cursor);
+      final rows = await query.order('id').limit(200);
+      if (rows.isEmpty) break;
+      list.addAll(rows.map(Customer.fromJson));
+      cursor = list.last.id;
+    }
+    list.sort((a,b) {
+      final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return byName != 0 ? byName : a.id.compareTo(b.id);
+    });
     if (ownerId != null && ownerId.isNotEmpty) {
       try {
         await OfflineRepository.cacheCustomers(ownerUserId: ownerId, customers: list);
@@ -150,7 +158,7 @@ class MyCustomersScreen extends ConsumerWidget {
           Expanded(
             child: customersAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
               data: (result) {
                 final customers = result.customers;
                 return Column(
@@ -356,7 +364,7 @@ class MyCustomersScreen extends ConsumerWidget {
                   setState(() => loading = false);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Error creating customer: $e'), backgroundColor: AppTheme.errorRed),
+                      SnackBar(content: Text('Customer creation not confirmed. Search before retrying. [CUS-01]'), backgroundColor: AppTheme.errorRed),
                     );
                   }
                 }

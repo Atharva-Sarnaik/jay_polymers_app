@@ -61,13 +61,22 @@ android {
 
     buildTypes {
         release {
-            val hasReleaseKeystore = keystorePropertiesFile.exists() &&
-                keystoreProperties.getProperty("storeFile") != null
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+
+// Defer checks until a release is actually requested so debug builds remain keyless.
+tasks.matching { it.name == "preReleaseBuild" || it.name == "validateSigningRelease" }.configureEach {
+    doFirst {
+        check(listOf("storeFile", "keyAlias", "keyPassword", "storePassword").all {
+            !keystoreProperties.getProperty(it).isNullOrBlank()
+        }) { "Release signing requires android/key.properties and a managed keystore." }
+        val alias = keystoreProperties.getProperty("keyAlias")
+        val store = file(keystoreProperties.getProperty("storeFile"))
+        check(store.isFile && !store.name.equals("debug.keystore", ignoreCase = true) &&
+            !alias.equals("androiddebugkey", ignoreCase = true)) {
+            "Missing release keystore or debug signing identity configured."
         }
     }
 }

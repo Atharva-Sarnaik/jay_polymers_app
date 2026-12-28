@@ -101,6 +101,8 @@ def main():
             for mig in sorted((ROOT / 'supabase' / 'migrations').glob('*.sql')):
                 run('psql', '-d', 'test_p6', '-q', '-v', 'ON_ERROR_STOP=1', '-f', str(mig))
 
+            sql((ROOT / 'scripts/sql/phase9_checks.sql').read_text(encoding='utf-8'))
+            print('Phase 9 access, event and scale checks passed')
             admin_id = '11111111-1111-1111-1111-111111111111'
             cust_id = '22222222-2222-2222-2222-222222222222'
             brand_id = '33333333-3333-3333-3333-333333333333'

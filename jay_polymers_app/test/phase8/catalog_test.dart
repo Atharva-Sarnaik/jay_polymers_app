@@ -131,10 +131,12 @@ void main() {
   test(
     'All 21 bundled files parse with source identities and original conflicts',
     () {
-      final files = [
-        ...Directory('../data').listSync(recursive: true).whereType<File>(),
-        ...Directory('..').listSync().whereType<File>(),
-      ].where((file) => file.path.endsWith('.csv')).toList();
+      // Only the versioned supplier inputs belong to this regression fixture.
+      final report = jsonDecode(
+        File('../scripts/phase8/catalog_report.json').readAsStringSync(),
+      ) as List;
+      final files = report.map((entry) => File('../${entry['file']}')).toList();
+      expect(files.map((file) => file.path).toSet(), hasLength(21));
       expect(files, hasLength(21));
       for (final file in files) {
         final parsed = CatalogFile.parse(file.path, file.readAsBytesSync());

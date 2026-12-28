@@ -164,7 +164,7 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
             content: Text(
               isStale
                   ? 'Another administrator updated business settings. Your unsaved edits are preserved—tap Reload to fetch latest.'
-                  : 'Error saving settings: $e',
+                  : 'Settings not confirmed. Reload before saving again. [CFG-01]',
             ),
             backgroundColor: AppTheme.errorRed,
             action: isStale
@@ -224,7 +224,7 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
           Expanded(
             child: settingsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
               data: (s) {
                 _populate(s);
                 return SingleChildScrollView(

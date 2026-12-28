@@ -2,6 +2,7 @@
 // customer_manager_screen.dart — Admin: full customer CRUD
 // ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
+import '../../../core/supabase/admin_commands.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/supabase/supabase_client.dart';
@@ -146,7 +147,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                   // Tab 1: Self Registered
                   selfRegisteredAsync.when(
                     loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                    error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                    error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
                     data: (customers) => customers.isEmpty
                         ? const Center(child: Text('No self-registered customers yet.', style: TextStyle(color: AppTheme.textMuted)))
                         : ListView.builder(
@@ -164,7 +165,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                   // Tab 2: Rep Onboarded
                   repOnboardedAsync.when(
                     loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                    error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                    error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
                     data: (customers) => customers.isEmpty
                         ? const Center(child: Text('No customers added by Sales Reps yet.', style: TextStyle(color: AppTheme.textMuted)))
                         : ListView.builder(
@@ -184,7 +185,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                     final pendingAsync = ref.watch(pendingCustomersProvider);
                     return pendingAsync.when(
                       loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                      error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
                       data: (customers) => customers.isEmpty
                           ? const Center(child: Text('No pending customer requests', style: TextStyle(color: AppTheme.textMuted)))
                           : ListView.builder(
@@ -224,16 +225,13 @@ class CustomerManagerScreen extends ConsumerWidget {
                                       padding: const EdgeInsets.symmetric(horizontal: 14),
                                       onPressed: () async {
                                         try {
-                                          final res = await supabase.from('customers').update({
-                                            'is_active': true,
-                                            'lifecycle_state': 'ACTIVE',
-                                          }).eq('id', customers[i].id).select();
-                                          if (res.isNotEmpty && context.mounted) {
+                                          await AdminCommands.setActive(customers[i].id, true);
+                                          if (context.mounted) {
                                             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Customer approved successfully!')));
                                           }
                                         } catch (e) {
                                           if (context.mounted) {
-                                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error approving customer: $e')));
+                                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Approval not confirmed. Reload the customer list. [CUS-02]')));
                                           }
                                         }
                                         ref.invalidate(pendingCustomersProvider);
@@ -254,7 +252,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                     final reviewAsync = ref.watch(reviewRequiredCustomersProvider);
                     return reviewAsync.when(
                       loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                      error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
                       data: (customers) => customers.isEmpty
                           ? const Center(child: Text('No ambiguous or legacy accounts requiring review', style: TextStyle(color: AppTheme.textMuted)))
                           : ListView.builder(
@@ -321,7 +319,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                     final disabledAsync = ref.watch(disabledCustomersProvider);
                     return disabledAsync.when(
                       loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+                      error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
                       data: (customers) => customers.isEmpty
                           ? const Center(child: Text('No disabled customers', style: TextStyle(color: AppTheme.textMuted)))
                           : ListView.builder(
@@ -347,10 +345,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                                       label: 'Reactivate',
                                       height: 36,
                                       onPressed: () async {
-                                        await supabase.from('customers').update({
-                                          'is_active': true,
-                                          'lifecycle_state': 'ACTIVE',
-                                        }).eq('id', customers[i].id);
+                                        await AdminCommands.setActive(customers[i].id, true);
                                         ref.invalidate(disabledCustomersProvider);
                                         ref.invalidate(selfRegisteredCustomersProvider);
                                         ref.invalidate(repOnboardedCustomersProvider);
@@ -385,7 +380,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                         const SizedBox(height: 10),
                         invAsync.when(
                           loading: () => const Center(child: CircularProgressIndicator()),
-                          error: (e, _) => Text('Error loading invitations: $e', style: const TextStyle(color: AppTheme.errorRed)),
+                          error: (e, _) => Text('Could not load invitations. Check your connection and refresh. [NET-01]', style: const TextStyle(color: AppTheme.errorRed)),
                           data: (invs) => invs.isEmpty
                               ? const Text('No dealer invitations sent yet.', style: TextStyle(color: AppTheme.textMuted))
                               : Column(
@@ -426,7 +421,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                         const SizedBox(height: 10),
                         memAsync.when(
                           loading: () => const Center(child: CircularProgressIndicator()),
-                          error: (e, _) => Text('Error loading memberships: $e', style: const TextStyle(color: AppTheme.errorRed)),
+                          error: (e, _) => Text('Could not load memberships. Check your connection and refresh. [NET-01]', style: const TextStyle(color: AppTheme.errorRed)),
                           data: (mems) => mems.isEmpty
                               ? const Text('No dealer memberships found.', style: TextStyle(color: AppTheme.textMuted))
                               : Column(
@@ -516,10 +511,7 @@ class CustomerManagerScreen extends ConsumerWidget {
       ),
     );
     if (ok == true) {
-      await supabase.from('customers').update({
-        'is_active': false,
-        'lifecycle_state': 'DISABLED',
-      }).eq('id', id);
+      await AdminCommands.setActive(id, false);
       ref.invalidate(selfRegisteredCustomersProvider);
       ref.invalidate(repOnboardedCustomersProvider);
       ref.invalidate(disabledCustomersProvider);
@@ -777,14 +769,14 @@ class _CustomerDialogState extends State<_CustomerDialog> {
         'credit_limit': _unlimitedCredit ? 0 : parsedLimit,
       };
       if (widget.customer == null) {
-        await supabase.from('customers').insert(payload);
+        await AdminCommands.saveCustomer(null, payload);
       } else {
-        await supabase.from('customers').update(payload).eq('id', widget.customer!.id);
+        await AdminCommands.saveCustomer(widget.customer!.id, payload);
       }
       widget.onSaved();
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]')));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -889,7 +881,7 @@ class _AssignRepDialogState extends State<_AssignRepDialog> {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading reps: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(content: Text('Could not load reps. Check your connection and refresh. [NET-01]'), backgroundColor: AppTheme.errorRed),
         );
       }
     }
@@ -899,25 +891,17 @@ class _AssignRepDialogState extends State<_AssignRepDialog> {
     setState(() => _saving = true);
     try {
       if (assign) {
-        await supabase.from('employee_customer_assignments').insert({
-          'employee_id': repId,
-          'customer_id': widget.customer.id,
-          'assigned_by': supabase.auth.currentUser?.id,
-        });
+        await AdminCommands.assign(widget.customer.id, repId, true);
         _assignedRepIds.add(repId);
       } else {
-        await supabase
-            .from('employee_customer_assignments')
-            .delete()
-            .eq('employee_id', repId)
-            .eq('customer_id', widget.customer.id);
+        await AdminCommands.assign(widget.customer.id, repId, false);
         _assignedRepIds.remove(repId);
       }
       if (mounted) setState(() {});
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error updating assignment: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(content: Text('Assignment not confirmed. Reload the customer list. [CUS-03]'), backgroundColor: AppTheme.errorRed),
         );
       }
     } finally {

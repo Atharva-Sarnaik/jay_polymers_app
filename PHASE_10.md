@@ -1,0 +1,37 @@
+# Phase 10 installation, upgrade and release runbook
+
+Scope covers R06, R07 and R10 on cfe246c plus migration 040. Use an isolated staging project first. Production acceptance remains open.
+
+## Preparation
+
+1. Record the Git revision, database migration ledger, company identity, client package and version, signer fingerprint and connector version. Use Flutter 3.50.4, Dart 3.14.4 and JDK 17 as pinned in CI. Windows desktop builds require the Visual Studio C++ desktop tools. From jay_polymers_app run flutter pub get --enforce-lockfile. Never substitute an administrative key for a client key.
+2. **Clean install** starts on an empty Supabase project with Auth and Storage provisioned. Use a separate staging reference and the staging public key in config/staging.json. Confirm the project reference and environment before applying SQL. Apply every file in supabase/migrations in numeric order, 001 through 040, with stop-on-error. Run files separately so their transaction boundaries are preserved.
+3. **Upgrade** starts with a consistent backup of the database, Auth identities, private Storage objects and connector state. Preserve client drafts, leases and receipt mappings. Pause billing, imports and workers. Restore into staging first. Compare the applied migration ledger to Git and resolve drift before applying only missing files. From 036 apply 037, 038, 039 and 040. From 039 apply only 040. Never replay an applied migration to repair a failed check.
+4. In Supabase Auth enable the custom access token hook public.custom_access_token_hook. For an empty project create the intended administrator in Auth and run SELECT public.bootstrap_first_admin('<verified-auth-uuid>', '<verified-name>'); in the trusted SQL editor. On upgrade verify the existing active administrator. Never bootstrap from public signup metadata.
+5. Confirm the grants and policies with separate pending, disabled, buyer, rep, accountant and admin sessions. Check invoice and chit buckets remain private. Verify dealer A cannot retrieve dealer B's original. Run [publication verification](scripts/sql/phase9_order_publication.sql) and confirm one public.orders membership. Restore private files separately from object metadata and compare hashes against the backup.
+6. Deploy generate-chit, generate-invoice and tally-worker-relay from the same commit to the verified staging project. Keep server credentials in the function environment. Verify authenticated and unauthorized responses for each handler. The relay must validate worker credentials. Do not grant service-role access to a client.
+7. Follow [worker provisioning](PHASE_5.md) on the company Windows machine. Register a read-only worker for the isolated company, protect its token in OS-managed storage and verify loopback identity, heartbeat, claim, restart and revocation. Never enable voucher writes on the read-only worker. Confirm the approved posting route separately with accounting.
+
+## Verification and distribution
+
+Run the reusable [CI workflow](.github/workflows/ci.yml) on the proposed revision. It includes locked resolution, analysis, configured Flutter tests, isolated XML controls, Edge Function type checks, fake PDF retry, PostgreSQL migration and restore tests, Android checks and Windows startup. Archive the revision-specific regression report and job logs. The Phase 6 database runner invokes the Phase 7 and 8 checks and the Phase 9 scale and permission tests. The local disposable database scripts require PostgreSQL utilities including pg_config, initdb, pg_ctl, psql, pg_dump and pg_restore. Never point them at a running project.
+
+Build staging clients with flutter build windows --release --dart-define-from-file=config/staging.json and flutter build apk --release --dart-define-from-file=config/staging.json using an isolated signing configuration. On spare devices restore the backup, compare pending draft counts and original IDs, verify the order queue, inspect the same invoice and reconcile balances and stock. Complete the [accounting and device checklist](PHASE_6_8_RELEASE_CHECKLIST.md) and [operations checks](PHASE_9.md). Have a second operator repeat installation and rollback.
+
+The Android release workflow requires manual dispatch from main and successful CI. Configure required reviewers on the production environment. Provide PRODUCTION_SUPABASE_URL, ANDROID_SIGNER_SHA256 and ANDROID_INSTALLED_VERSION_CODE as GitHub variables. Use secrets PRODUCTION_SUPABASE_ANON_KEY, ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS and SHOREBIRD_TOKEN. The client key must be public. Record the installed signer and version from the verified client APK. Full releases preflight a signed candidate and require matching signer, production package and increasing version code. Verify the actual Shorebird artifact again before distribution. An OTA patch cannot change the signer or native code. Use a full release when native changes are present.
+
+For an incompatible or debug-signed installed app, stop. Keep its data intact. Rehearse export and recovery under a separate test identity and match every unresolved draft before changing package identity. Never uninstall as a troubleshooting shortcut. Preserve the previous Windows bundle, device store and versioned connector settings.
+
+## Emergency stop and recovery
+
+Stop issuing and syncing if any amount, identity, voucher or document differs. Preserve receipts, logs and original external records. Pause rollout and revoke the affected worker. Restore the last compatible client and connector only after testing schema compatibility. Reconcile externally committed transactions before considering a database restore. Compare order IDs, pending work, invoice hashes, stock and settlement totals against independent controls. Require the operator, business owner and accountant to sign off before restarting a pilot. Do not distribute the root APK or ZIP as evidence for this revision.
+
+## Local evidence on 2026-12-28
+
+The branch includes origin/main at cfe246c. The locked dependency install succeeded with the pinned Flutter 3.50.4 SDK and Dart 3.14.4. Analysis reported informational notices only. The configured Flutter suite passed 202 tests and the isolated suite passed three controls. Deno type-checked all three function entry points and passed the mocked PDF publication retry. Both workflow files parsed as YAML. The local database checks used PGlite with synthetic Auth and Storage stubs and SQLite in memory. They do not replace a real PostgreSQL backup restore, GitHub-hosted CI, signed device upgrades, Windows installation, isolated Tally acceptance or rollout approval. These gates remain open.
+
+## Linked project preflight on 2026-12-28
+
+The Supabase CLI dry run found 015 applied and 25 pending migrations, 016 through 040. All files exist. Apply the sequence in order after staging acceptance. Do not skip directly to 040 or mark migrations applied manually. Repeat the dry run with the final files at cutover.
+
+The private application snapshot and verified Storage copies cover business data and files. Auth IDs alone cannot restore accounts. A full database and Auth restore remains unverified. Production stays on hold. No migrations, functions or clients were deployed. Coordinate all three functions, the Auth hook, worker and compatible clients with the schema upgrade. Android 1.0.4+4 exceeds the reference APK version code 3. Compare against actual installed clients before release.

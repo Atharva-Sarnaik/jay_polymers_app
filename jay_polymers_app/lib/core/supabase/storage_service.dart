@@ -37,17 +37,17 @@ class StorageService {
     return supabase.storage.from(bucket).createSignedUrl(normalized, _shortLivedSeconds);
   }
 
-  /// Resolves an order-owned invoice path via `get_authorized_invoice_path`
+  /// Resolves an order-owned invoice path via `request_invoice_document`
   /// to prevent arbitrary storage path substitution, then downloads PDF bytes.
   static Future<Uint8List> downloadOrderInvoiceBytes(
     String orderId, {
     String? fallbackPathOrUrl,
   }) async {
     final resolved = await supabase.rpc(
-      'get_authorized_invoice_path',
+      'request_invoice_document',
       params: {'p_order_id': orderId},
     );
-    final path = resolved as String? ?? fallbackPathOrUrl;
+    final path = resolved as String?;
     if (path == null || path.isEmpty) {
       throw Exception('Invoice path not available for this order.');
     }

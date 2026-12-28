@@ -69,7 +69,7 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
         );
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]'), backgroundColor: AppTheme.errorRed));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -195,7 +195,7 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
           Expanded(
             child: historyAsync.when(
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-              error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+              error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
               data: (history) => history.isEmpty
                   ? Center(child: Text('No rates set yet — MRP will be shown at face value.', style: Theme.of(context).textTheme.bodyMedium))
                   : ListView.builder(

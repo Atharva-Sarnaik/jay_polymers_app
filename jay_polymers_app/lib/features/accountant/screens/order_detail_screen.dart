@@ -11,6 +11,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/config/app_settings_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/supabase/storage_service.dart';
+import '../../../core/supabase/billing_commands.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
@@ -53,12 +54,10 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
 
   Future<void> _generateChit(Order order) async {
     setState(() => _generatingChit = true);
+    var saved = false;
     try {
-      final resp = await supabase.functions.invoke('generate-chit', body: {'order_id': order.id});
-      if (resp.status != 200) throw Exception('Chit generation failed: ${resp.data}');
-      final chitUrl = resp.data['chit_url'] as String?;
-      if (chitUrl == null) throw Exception('No chit URL returned');
-
+      final chitUrl = await BillingCommands.createChit(order.id);
+      saved = true;
       ref.invalidate(orderDetailProvider(widget.orderId));
 
       if (mounted) {
@@ -69,7 +68,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved ? 'Chit saved. Reprint from this order.' : 'Check the order for a saved chit before retrying.'), backgroundColor: AppTheme.errorRed));
     } finally {
       if (mounted) setState(() => _generatingChit = false);
     }
@@ -83,7 +82,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       backgroundColor: Colors.transparent,
       body: orderAsync.when(
         loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppTheme.errorRed))),
+        error: (e, _) => Center(child: Text('Order unavailable. Refresh the queue.', style: const TextStyle(color: AppTheme.errorRed))),
         data: (order) {
           if (order == null) return const Center(child: Text('Order not found'));
           final lineItems = order.lineItems;
@@ -232,7 +231,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     } catch (e) {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Error loading chit: $e'), backgroundColor: AppTheme.errorRed),
+                          SnackBar(content: Text('Chit unavailable. Retry printing the saved chit.'), backgroundColor: AppTheme.errorRed),
                         );
                       }
                     }
@@ -272,7 +271,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     } catch (e) {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Error loading invoice: $e'), backgroundColor: AppTheme.errorRed),
+                          SnackBar(content: Text('Reprint unavailable. Check the original document.'), backgroundColor: AppTheme.errorRed),
                         );
                       }
                     }

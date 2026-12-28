@@ -60,10 +60,17 @@ if __name__ == '__main__':
     parser.add_argument('--build-tools', required=True, type=Path)
     parser.add_argument('--candidate', required=True, type=Path)
     parser.add_argument('--installed', type=Path, help='Existing client APK for upgrade review')
+    parser.add_argument('--signer', help='Verified installed release certificate SHA-256')
+    parser.add_argument('--previous-version', type=int)
     args = parser.parse_args()
     try:
         candidate = inspect_apk(args.build_tools, args.candidate)
         installed = inspect_apk(args.build_tools, args.installed) if args.installed else None
+        if args.signer is not None or args.previous_version is not None:
+            digest = (args.signer or '').lower().replace(':', '')
+            if installed or not re.fullmatch('[0-9a-f]{64}', digest) or not args.previous_version or args.previous_version < 1:
+                raise ValueError('Supply the installed production certificate and positive version code')
+            installed = Apk(PACKAGE, args.previous_version, frozenset([digest]), False)
         check(candidate, installed)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f'Android check stopped. {error}\n')
