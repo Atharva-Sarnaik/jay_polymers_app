@@ -1,5 +1,5 @@
--- Keep the customer projection and grants from 039. Match Variant.fromJson
--- in global search without exposing the underlying discount history.
+-- Keep the customer projection and columns from 042 (checkout_and_readback).
+-- Match Variant.fromJson in global search without exposing discount history.
 CREATE OR REPLACE VIEW public.variants_with_current_discount AS
 SELECT
   v.id,
@@ -17,7 +17,10 @@ SELECT
       THEN 0::NUMERIC(5,2)
     ELSE COALESCE(d.rate_pct, 0)::NUMERIC(5,2)
   END AS current_discount_rate,
-  COALESCE(NULLIF(trim(v.image_url), ''), NULLIF(trim(s.hero_image_url), '')) AS image_url
+  v.gst_rate_pct,
+  v.sku,
+  COALESCE(NULLIF(trim(v.image_url), ''), NULLIF(trim(s.hero_image_url), '')) AS image_url,
+  v.tally_unit
 FROM variants v
 LEFT JOIN series s ON s.id = v.series_id
 LEFT JOIN LATERAL (

@@ -1,6 +1,7 @@
 begin;
 
-CREATE OR REPLACE VIEW variants_with_current_discount AS
+DROP VIEW IF EXISTS variants_with_current_discount;
+CREATE VIEW variants_with_current_discount AS
 SELECT
   v.id,
   v.series_id,
@@ -27,6 +28,7 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) d ON TRUE
 WHERE is_active_user();
+GRANT SELECT ON variants_with_current_discount TO authenticated;
 
 -- Existing drafts and explicitly provisional offline orders retain their original protocol.
 -- A reviewed online draft is bound to every line and tax component across restarts.
