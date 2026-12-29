@@ -98,7 +98,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: matrix.target == 'apk'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -108,16 +108,19 @@ jobs:
           flutter-version: '3.50.4'
       - run: flutter pub get --enforce-lockfile
       - run: flutter build ${{ matrix.target }} --debug --no-pub --dart-define-from-file=config/test.example.json
+      - name: Install pinned Android verification tools
+        if: matrix.target == 'apk'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0"'
       - name: Check the Android test package and APK signature
         if: matrix.target == 'apk'
-        run: python3 ../scripts/phase0/check_android.py --build-tools "$ANDROID_HOME/build-tools" --candidate build/app/outputs/flutter-apk/app-debug.apk
+        run: python3 ../scripts/phase0/check_android.py --build-tools "$ANDROID_HOME/build-tools/36.1.0" --candidate build/app/outputs/flutter-apk/app-debug.apk
       - name: Verify isolated non-production Android release R8 build
         if: matrix.target == 'apk'
         run: |
           set -euo pipefail
           flutter build apk --release --dart-define-from-file=config/test.example.json
           git diff --exit-code -- pubspec.lock
-          python3 ../scripts/phase0/check_android.py --build-tools "$ANDROID_HOME/build-tools" --candidate build/app/outputs/flutter-apk/app-release.apk
+          python3 ../scripts/phase0/check_android.py --build-tools "$ANDROID_HOME/build-tools/36.1.0" --candidate build/app/outputs/flutter-apk/app-release.apk
       - name: Verify signed-out Windows startup
         if: matrix.target == 'windows'
         run: flutter test --no-pub -d windows --dart-define-from-file=config/test.example.json integration_test/phase0_startup_test.dart

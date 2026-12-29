@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -219,6 +220,13 @@ if __name__ == '__main__':
             installed = Apk(PACKAGE, args.previous_version, frozenset([digest]), False)
         check(candidate, installed)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
+        if os.environ.get('GITHUB_ACTIONS') == 'true':
+            message = _sanitize_error_detail(str(error)).replace('%', '%25')
+            print(f'::error title=Android APK verification::{message}')
+            summary = os.environ.get('GITHUB_STEP_SUMMARY')
+            if summary:
+                with open(summary, 'a', encoding='utf-8') as report:
+                    report.write(f'Android APK verification failed. {message}\n')
         parser.exit(1, f'Android check stopped. {error}\n')
     print(f'Checked {candidate.package}, version {candidate.version}.')
     if installed:
