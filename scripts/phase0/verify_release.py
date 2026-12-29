@@ -19,6 +19,7 @@ def verify(apk: Apk, expected: str, version: str) -> None:
 
 if __name__ == "__main__":
     path = Path(sys.argv[1])
-    tools = Path(os.environ["ANDROID_HOME"]) / "build-tools"
+    # Use the same apksigner output format verified by Android CI.
+    tools = Path(os.environ["ANDROID_HOME"]) / "build-tools" / "36.1.0"
     verify(inspect_apk(tools, path), os.environ["ANDROID_CERT_SHA256"], os.environ["APP_VERSION"])
     print("Production package, version code and certificate verified.")

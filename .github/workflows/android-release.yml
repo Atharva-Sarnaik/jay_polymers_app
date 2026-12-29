@@ -75,10 +75,13 @@ jobs:
               sys.exit("PROD_SUPABASE_URL must be a valid non-local HTTPS URL.")
           PY
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      - name: Install Android verification tools used by CI
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0"'
 
       - name: Resolve Flutter version input
         id: sdk
