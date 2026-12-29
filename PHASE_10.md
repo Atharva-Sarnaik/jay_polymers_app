@@ -1,6 +1,6 @@
 # Phase 10 installation, upgrade and release runbook
 
-Scope covers R06, R07 and R10 on 05a8d25 plus migration 041. Use an isolated staging project first. Production acceptance remains open.
+Scope covers R06, R07 and R10 on 05a8d25 plus migration 041. Use an isolated staging project first. The pre-launch database and functions are deployed. Client distribution remains open.
 
 ## Preparation
 
@@ -28,10 +28,16 @@ Stop issuing and syncing if any amount, identity, voucher or document differs. P
 
 ## Local evidence on 2026-12-28
 
-The branch includes origin/main at 05a8d25. The locked dependency install succeeded with the pinned Flutter 3.50.4 SDK and Dart 3.14.4. Analysis reported informational notices only. The configured Flutter suite passed 249 tests and the isolated suite passed three controls. Deno type-checked all three function entry points and passed the mocked PDF publication retry. Both workflow files parsed as YAML. Native PostgreSQL 17 passed the clean install, fixture restore, RLS, invoice, settlement, catalog, event and paging suites. The isolated Android debug APK passed the package and version check. These tests do not replace GitHub-hosted CI, signed device upgrades, Windows installation, isolated Tally acceptance or rollout approval. These gates remain open.
+The branch includes origin/main at 05a8d25. The locked dependency install succeeded with the pinned Flutter 3.50.4 SDK and Dart 3.14.4. Analysis reported informational notices only. The configured Flutter suite passed 249 tests and the isolated suite passed three controls. Deno type-checked all three function entry points and passed the mocked PDF publication retry. Both workflow files parsed as YAML. Native PostgreSQL 17 passed the clean install, fixture restore, RLS, invoice, settlement, catalog, event and paging suites. The isolated Android debug APK passed the package and version check. These tests do not replace GitHub-hosted CI, signed device upgrades, Windows installation or rollout approval. The project owner confirmed that a teammate completed end-to-end testing on the dummy Tally company. This was not a live accounting transaction.
 
 ## Linked project preflight on 2026-12-28
 
-The Supabase CLI dry run found 015 applied and 26 pending migrations, 016 through 041. All files exist. Apply the sequence in order after staging acceptance. Do not skip directly to 041 or mark migrations applied manually. Repeat the dry run with the final files at cutover.
+The Supabase CLI dry run found 015 applied and 26 pending migrations, 016 through 041. All files exist. The upgrade used an isolated local restore because there was no hosted staging project. Do not skip directly to 041 or mark migrations applied manually. Repeat the dry run with the final files at cutover.
 
-The private application snapshot and verified Storage copies cover business data and files. A separate private logical backup covers public, auth, storage and supabase_migrations. The local PostgreSQL 17 restore passed migrations 016 through 041 and the Phase 9 checks. Auth user, order, variant and Storage metadata counts matched before and after. The disposable restore omitted ownership, grants and provider-only pg_attver metadata, reused the public schema and included extensions in the search path. Verify managed permissions, Auth hooks, Storage file access, connector state and device drafts separately in staging. Production stays on hold. No migrations, functions or clients were deployed. Coordinate all three functions, the Auth hook, worker and compatible clients with the schema upgrade. Android 1.0.4+4 exceeds the reference APK version code 3. Compare against actual installed clients before release.
+The private application snapshot and verified Storage copies cover business data and files. A separate private logical backup covers public, auth, storage and supabase_migrations. The local PostgreSQL 17 restore passed migrations 016 through 041 and the Phase 9 checks. Auth user, order, variant and Storage metadata counts matched before and after. The disposable restore omitted ownership, grants and provider-only pg_attver metadata, reused the public schema and included extensions in the search path. Confirm the hosted Auth hook, file access, connector state and device drafts before client distribution. Android 1.0.4+4 exceeds the reference APK version code 3. Compare against actual installed clients before release.
+
+## Pre-launch deployment on 2026-12-29
+
+The linked project applied 016 through 020. Migration 021 stopped on an unavailable UUID function in the CLI search path. The ledger remained at 020. Four pending defaults in 021 and 022 now use pg_catalog.gen_random_uuid(). The local restore passed again with a public-only search path from 021 onward. Supabase then applied 021 through 041. A final dry run reported no pending migrations.
+
+The deployed generate-invoice and generate-chit handlers are version 6. The read-only tally-worker-relay is version 1. Each returned HTTP 401 for an anonymous request. The relay authenticates worker tokens itself. The live ledger, record counts, retained unpriced items, private document buckets, orders publication, staff role hook output and anonymous queue permissions passed checks. The dashboard and accounting queue returned results with a transaction-local admin claim. This does not test a fresh Auth sign-in or a signed device upgrade. No live invoices or Tally vouchers were created by these checks.
