@@ -106,6 +106,35 @@ def verify(sql, rpc, assert_fails, admin_id, cust_id, var_id, order):
     assert sql(f"select count(distinct d.variant_id) from discount_rate_history d join variants v on v.id=d.variant_id where v.series_id='{series}' and d.set_by='{admin_id}' and d.rate_pct=8.25") == "1431"
     assert sql("select count(*) from discount_rate_history d join variants v on v.id=d.variant_id where v.sku='INACTIVE-1'") == "0"
     assert run(dict(kind="discount", scope={"variant_id":sku}, rate=15)) == "1"
+    # Reproduce the customer series screen under the authenticated role.
+    # Roll back each case so catalog revisions and other fixtures stay intact.
+    def url(value):
+        return "NULL" if value is None else f"'{value}'"
+
+    for image, hero, expected in [
+        ("variant.jpg", "series.jpg", "variant.jpg"),
+        ("   ", "series.jpg", "series.jpg"),
+        (None, "series.jpg", "series.jpg"),
+        (None, None, None),
+    ]:
+        result = sql(f"""
+            begin;
+            insert into auth.users(id,email,raw_user_meta_data)
+              values ('{cust_id}','buyer@test.local','{{"full_name":"Buyer","skip_auto_customer":true}}')
+              on conflict do nothing;
+            insert into dealer_memberships(user_id,customer_id,lifecycle_state,is_primary)
+              values ('{cust_id}','{cust_id}','ACTIVE',true) on conflict do nothing;
+            update app_settings set customer_show_discounts=false;
+            update series set hero_image_url={url(hero)} where id='{series}';
+            update variants set image_url={url(image)} where id='{sku}';
+            set local request.jwt.claim.sub='{cust_id}';
+            set local request.jwt.claim.role='authenticated';
+            set local role authenticated;
+            select json_build_array(get_my_role(),image_url,current_discount_rate)
+              from variants_with_current_discount where id='{sku}' and is_active;
+            rollback;
+        """)
+        assert json.loads(result) == ["customer", expected, 0], result
     assert run(dict(kind="tax", scope=scope, gst=12, hsn="1234")) == "1431"
     for page in [0,1]:
         result = json.loads(sql(rpc(f"search_catalog('Pipetest',{page})")))
