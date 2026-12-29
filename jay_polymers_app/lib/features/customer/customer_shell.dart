@@ -32,11 +32,13 @@ class CustomerShell extends ConsumerWidget {
       const AppNavItem(AppRoutes.customerCatalog, Icons.storefront_outlined, Icons.storefront, 'Catalog'),
       const AppNavItem(AppRoutes.customerCart, Icons.shopping_cart_outlined, Icons.shopping_cart, 'Cart'),
       const AppNavItem(AppRoutes.customerOrders, Icons.receipt_long_outlined, Icons.receipt_long, 'My Orders'),
+      const AppNavItem(AppRoutes.customerBusinessDetails, Icons.business_outlined, Icons.business, 'Business'),
     ];
 
     int selectedIndex = 0;
     if (location.startsWith(AppRoutes.customerCart)) selectedIndex = 1;
     if (location.startsWith(AppRoutes.customerOrders)) selectedIndex = 2;
+    if (location.startsWith(AppRoutes.customerBusinessDetails)) selectedIndex = 3;
 
     // Require explicit dealer selection when multiple active dealer memberships exist
     if (membershipsAsync.hasValue &&

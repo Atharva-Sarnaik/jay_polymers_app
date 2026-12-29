@@ -166,4 +166,26 @@ abstract final class OperationsCommands {
       params: {'p_token': token},
     );
   }
+
+  static Future<Map<String, dynamic>> updateMyDealerBusinessDetails({
+    required String customerId,
+    required String gstRegistrationType,
+    String? gstin,
+    String? stateCode,
+    String? address,
+    String? phone,
+  }) async {
+    final res = await supabase.rpc(
+      'update_my_dealer_business_details',
+      params: {
+        'p_customer_id': customerId,
+        'p_gst_registration_type': gstRegistrationType,
+        'p_gstin': gstin,
+        'p_state_code': stateCode,
+        'p_address': address,
+        'p_phone': phone,
+      },
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
 }

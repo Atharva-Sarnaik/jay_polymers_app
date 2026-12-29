@@ -1,5 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:drift/native.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestClient;
 import 'package:jay_polymers_app/core/db/local_database.dart';
 import 'package:jay_polymers_app/core/db/offline_repository.dart';
 import 'package:jay_polymers_app/core/pricing/money_engine.dart';
@@ -33,6 +38,52 @@ void main() {
       );
     },
   );
+  test('allRows requests ascending key order across pages', () async {
+    final dataset = [
+      {'id': '00000000-0000-0000-0000-000000000003', 'name': 'Alpha'},
+      {'id': '00000000-0000-0000-0000-000000000001', 'name': 'Gamma'},
+      {'id': '00000000-0000-0000-0000-000000000002', 'name': 'Beta'},
+    ];
+    final seenOrders = <String?>[];
+    final seenCursors = <String?>[];
+    final httpClient = MockClient((req) async {
+      final order = req.url.queryParameters['order'];
+      final gtFilter = req.url.queryParameters['id'];
+      seenOrders.add(order);
+      seenCursors.add(gtFilter);
+
+      var rows = List<Map<String, dynamic>>.from(dataset);
+      if (gtFilter != null && gtFilter.startsWith('gt.')) {
+        final cursor = gtFilter.substring(3);
+        rows = rows.where((r) => (r['id'] as String).compareTo(cursor) > 0).toList();
+      }
+      final descending = order?.contains('.desc.') ?? false;
+      rows.sort((a, b) {
+        final cmp = (a['id'] as String).compareTo(b['id'] as String);
+        return descending ? -cmp : cmp;
+      });
+      // Force multi-page fetching (2 rows on page 1, 1 on page 2, 0 on page 3).
+      final page = rows.take(2).toList();
+      return http.Response(
+        jsonEncode(page),
+        200,
+        request: req,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final client = PostgrestClient('https://example.invalid/rest/v1', httpClient: httpClient);
+    final rows = await allRows(
+      client.from('brands').select().isFilter('archived_at', null),
+      sortBy: 'name',
+    );
+    expect(seenOrders, everyElement('id.asc.nullslast'));
+    expect(seenCursors, [
+      null,
+      'gt.00000000-0000-0000-0000-000000000002',
+      'gt.00000000-0000-0000-0000-000000000003',
+    ]);
+    expect(rows.map((r) => r['name']), ['Alpha', 'Beta', 'Gamma']);
+  });
   test('short API pages with ties still return the complete list', () async {
     final rows = await collectPages(
       (id) async => id == 'c'

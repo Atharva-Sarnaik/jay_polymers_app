@@ -84,7 +84,7 @@ final myCustomersWithMetaProvider = FutureProvider.autoDispose<RepCustomersResul
     while (true) {
       var query = supabase.from('customers').select().eq('lifecycle_state', 'ACTIVE');
       if (cursor != null) query = query.gt('id', cursor);
-      final rows = await query.order('id').limit(200);
+      final rows = await query.order('id', ascending: true).limit(200);
       if (rows.isEmpty) break;
       list.addAll(rows.map(Customer.fromJson));
       cursor = list.last.id;

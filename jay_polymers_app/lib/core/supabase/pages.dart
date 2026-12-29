@@ -40,7 +40,7 @@ Future<List<RowData>> allRows(
 }) => collectPages(
   (cursor) async {
     final page = cursor == null ? query : query.gt(key, cursor);
-    return await page.order(key).limit(250);
+    return await page.order(key, ascending: true).limit(250);
   },
   key: key,
   sortBy: sortBy,

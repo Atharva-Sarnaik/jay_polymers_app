@@ -43,6 +43,7 @@ import '../../features/accountant/screens/catalog/accountant_variant_list_screen
 import '../../features/customer/customer_shell.dart';
 import '../../features/customer/providers/customer_provider.dart';
 import '../../features/customer/screens/customer_brand_catalog_screen.dart';
+import '../../features/customer/screens/customer_business_details_screen.dart';
 import '../../features/customer/screens/customer_series_catalog_screen.dart';
 import '../../features/customer/screens/customer_variant_catalog_screen.dart';
 import '../../features/customer/screens/customer_cart_screen.dart';
@@ -110,6 +111,7 @@ class AppRoutes {
   static const customerOrders = '/customer/orders';
   static const customerOrderDetail = '/customer/orders/:orderId';
   static const customerSearch = '/customer/search';
+  static const customerBusinessDetails = '/customer/business-details';
 
 }
 
@@ -373,6 +375,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.customerOrderDetail,
             builder: (_, s) => CustomerOrderDetailScreen(orderId: s.pathParameters['orderId']!),
+          ),
+          GoRoute(
+            path: AppRoutes.customerBusinessDetails,
+            builder: (_, _) => const CustomerBusinessDetailsScreen(),
           ),
         ],
       ),

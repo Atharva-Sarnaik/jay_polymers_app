@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import '../../../core/auth/auth_provider.dart';
 import '../../../core/config/app_settings_provider.dart';
 import '../../../core/config/credit_limit_helper.dart';
+import '../../../core/config/gst_states.dart';
 import '../../../core/db/checkout_coordinator.dart';
 import '../../../core/db/offline_repository.dart';
 import '../../../core/pricing/money_engine.dart';
@@ -190,8 +191,21 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
       }
     } catch (e) {
       if (mounted) {
+        final info = describeCheckoutError(e);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().toLowerCase().contains('quote_changed') ? 'Price changed. Submit again to review the new total.' : 'Check history and pending orders before retrying. [ORD-01]'), backgroundColor: AppTheme.errorRed),
+          SnackBar(
+            content: Text(info.message),
+            backgroundColor: AppTheme.errorRed,
+            action: info.openBusinessDetails
+                ? SnackBarAction(
+                    label: 'Business Details',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      if (mounted) context.push(AppRoutes.customerBusinessDetails);
+                    },
+                  )
+                : null,
+          ),
         );
       }
     } finally {
@@ -205,6 +219,9 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
     final cartNotifier = ref.watch(cartProvider.notifier);
     final recoveryError = ref.watch(lastCartRecoveryErrorProvider);
     final settingsAsync = ref.watch(appSettingsProvider);
+    final currentCustomer = ref.watch(currentCustomerProvider).valueOrNull;
+    final needsTaxDetails =
+        currentCustomer != null && GstStates.needsDealerTaxDetails(currentCustomer);
     final settingsReady = settingsAsync is AsyncData<AppSettings> && settingsAsync.value.id.isNotEmpty;
     final totalMrp = cartNotifier.totalMrp;
     final showDiscounts = settingsReady && settingsAsync.value.customerShowDiscounts;
@@ -264,6 +281,40 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
               child: Text(
                 recoveryError,
                 style: const TextStyle(color: AppTheme.warningOrange, fontSize: 12, fontWeight: FontWeight.w500),
+              ),
+            ),
+          if (needsTaxDetails)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.statusPendingBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppTheme.warningOrange.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Add your GSTIN (or select Unregistered + state) in Business Details before submitting orders.',
+                    style: TextStyle(fontSize: 12, color: AppTheme.textPrimary),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () =>
+                          context.push(AppRoutes.customerBusinessDetails),
+                      icon: const Icon(Icons.business_outlined, size: 16),
+                      label: const Text('Open Business Details'),
+                    ),
+                  ),
+                ],
               ),
             ),
           if (settingsAsync.hasError)
