@@ -1,3 +1,4 @@
+import 'package:jay_polymers_app/core/supabase/operations_commands.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/approval_provider.dart';
 import '../../core/auth/auth_provider.dart';
 import '../../core/router/app_router.dart';
-import '../../core/supabase/supabase_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_buttons.dart';
 import '../../shared/widgets/app_card.dart';
@@ -39,7 +39,7 @@ class _AccessErrorScreenState extends ConsumerState<AccessErrorScreen> {
       _error = null;
     });
     try {
-      await supabase.rpc('accept_invitation_by_token', params: {'p_token': token});
+      await OperationsCommands.acceptInvitationByToken(token: token);
       ref.invalidate(approvalLifecycleProvider);
       await ref.read(authProvider.notifier).refreshSession();
     } catch (e) {

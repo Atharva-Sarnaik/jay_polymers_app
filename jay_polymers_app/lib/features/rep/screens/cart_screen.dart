@@ -1,3 +1,4 @@
+import '../../../core/db/checkout_review.dart';
 // ─────────────────────────────────────────────────────────────
 // cart_screen.dart — Rep: review order and submit
 // ─────────────────────────────────────────────────────────────
@@ -129,6 +130,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     setState(() => _submitting = true);
 
     try {
+      final review = ref.read(checkoutReviewProvider);
+      bool valid() => mounted && container.read(authProvider).user?.id == submittedUserId && activeCustomerNotifier.state?.id == submittedCustomerId;
       final outcome = await CheckoutCoordinator.execute(
         operation: checkoutOp,
         customer: customer,
@@ -141,6 +144,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           enforceCreditLimit: settings.enforceCreditLimit,
           cartPayablePaise: quote.payablePaise,
         ),
+        reviewQuote: review == null ? null : (draft,items) => review(context,customer.id,draft,items,valid),
         onlineSubmit: onlineSubmit,
         lookupReceipt: lookupReceipt,
         offlineSave: offlineSave,
@@ -175,7 +179,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Order status unknown. Check history and pending orders before retrying. [ORD-01]'), backgroundColor: AppTheme.errorRed),
+          SnackBar(content: Text(e.toString().toLowerCase().contains('quote_changed') ? 'Price changed. Submit again to review the new total.' : 'Check history and pending orders before retrying. [ORD-01]'), backgroundColor: AppTheme.errorRed),
         );
       }
     } finally {

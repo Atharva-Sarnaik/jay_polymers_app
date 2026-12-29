@@ -40,7 +40,27 @@ Future<void> main() async {
   );
 
   // Initialize local Drift database
-  await LocalDatabase.instance.init();
+  try {
+    await LocalDatabase.instance.init();
+  } catch (e) {
+    runApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Local storage unavailable\n$e',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
 
   runApp(const ProviderScope(child: JayPolymersApp()));
 }

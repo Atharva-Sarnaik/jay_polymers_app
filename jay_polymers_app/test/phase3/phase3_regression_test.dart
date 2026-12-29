@@ -1,3 +1,4 @@
+import 'package:jay_polymers_app/core/db/checkout_review.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:drift/native.dart';
@@ -186,6 +187,7 @@ void main() {
         activeCustomerProvider.overrideWith((ref) => a),
         appSettingsProvider.overrideWith((ref) async => const AppSettings(id: 's1', enforceCreditLimit: false)),
         isOnlineProvider.overrideWithValue(true),
+        checkoutReviewProvider.overrideWithValue(null), // This fixture supplies its own offline/test transport.
         repOnlineSubmitProvider.overrideWithValue(({required customerId, required localDraftId, required items}) {
           expect(customerId, 'dealer-A');
           expect(items.single.qty, 2);

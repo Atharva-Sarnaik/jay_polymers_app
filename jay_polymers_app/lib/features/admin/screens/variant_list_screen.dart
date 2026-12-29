@@ -1,3 +1,4 @@
+import '../../../core/supabase/pages.dart';
 // ─────────────────────────────────────────────────────────────
 // variant_list_screen.dart — Admin: manage variants within a series
 // ─────────────────────────────────────────────────────────────
@@ -17,19 +18,7 @@ import '../../../shared/widgets/catalog_helpers.dart';
 import '../../../shared/widgets/product_thumbnail.dart';
 
 final variantsForSeriesProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
-  final data = await supabase
-      .from('variants')
-      .select('*, series(hero_image_url), variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
-      .eq('series_id', seriesId).isFilter('archived_at',null)
-      .order('name');
-
-  return (data as List).map((j) {
-    final rates = (j['discount_rate_history'] as List? ?? []);
-    rates.sort((a, b) => b['effective_from'].compareTo(a['effective_from']));
-    final currentRate = rates.isNotEmpty ? (rates.first['rate_pct'] as num).toDouble() : 0.0;
-    j['current_discount_rate'] = currentRate;
-    return Variant.fromJson(j);
-  }).toList();
+  return (await seriesVariants(seriesId,activeOnly:false)).map(Variant.fromJson).toList();
 });
 
 class VariantListScreen extends ConsumerStatefulWidget {

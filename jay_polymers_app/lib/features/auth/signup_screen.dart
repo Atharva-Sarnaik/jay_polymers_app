@@ -1,3 +1,4 @@
+import 'package:jay_polymers_app/core/supabase/operations_commands.dart';
 // ─────────────────────────────────────────────────────────────
 // signup_screen.dart — Account registration screen
 // ─────────────────────────────────────────────────────────────
@@ -91,7 +92,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
       if (res.session != null) {
         if (inviteToken.isNotEmpty) {
-          await supabase.rpc('accept_invitation_by_token', params: {'p_token': inviteToken});
+          await OperationsCommands.acceptInvitationByToken(token: inviteToken);
           await ref.read(authProvider.notifier).refreshSession();
         } else {
           await supabase.rpc('register_customer_account', params: {

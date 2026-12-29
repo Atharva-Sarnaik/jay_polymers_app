@@ -1,3 +1,4 @@
+import '../../../core/supabase/pages.dart';
 import '../../../core/catalog/catalog_commands.dart';
 // ─────────────────────────────────────────────────────────────
 // discount_rate_screen.dart — Admin: set standard discount per variant
@@ -13,11 +14,12 @@ import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
 
 final discountHistoryProvider = FutureProvider.autoDispose.family<List<DiscountRateEntry>, String>((ref, variantId) async {
-  final data = await supabase
-      .from('discount_rate_history')
+  final data = await allRows(supabase
+      .from('discount_schedule')
       .select()
       .eq('variant_id', variantId)
-      .order('effective_from', ascending: false);
+      );
+  data.sort((a,b)=>DateTime.parse(b['effective_from']).compareTo(DateTime.parse(a['effective_from'])));
   return (data as List).map((j) => DiscountRateEntry.fromJson(j)).toList();
 });
 
@@ -203,7 +205,7 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
                       itemCount: history.length,
                       itemBuilder: (_, i) {
                         final h = history[i];
-                        final isCurrent = i == 0;
+                        final isCurrent = h.rateState=='Current';
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: AppCard(
@@ -230,7 +232,7 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
                                   ),
                                 )),
                               ),
-                              title: Text(isCurrent ? 'Current Rate' : 'Previous Rate',
+                              title: Text('${h.rateState} Rate',
                                   style: TextStyle(
                                     color: isCurrent ? AppTheme.textPrimary : AppTheme.textSecondary,
                                     fontSize: 14,

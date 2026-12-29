@@ -1,3 +1,5 @@
+import 'package:jay_polymers_app/core/supabase/operations_commands.dart';
+import '../../../core/supabase/pages.dart';
 // ─────────────────────────────────────────────────────────────
 // team_manager_screen.dart — Admin: manage team & staff requests
 // ─────────────────────────────────────────────────────────────
@@ -23,27 +25,27 @@ class EmployeeProfile {
 }
 
 final repsProvider = FutureProvider.autoDispose<List<EmployeeProfile>>((ref) async {
-  final data = await supabase.from('profiles').select().eq('role', 'employee').eq('lifecycle_state', 'ACTIVE').order('full_name');
+  final data = await allRows(supabase.from('profiles').select().eq('role', 'employee').eq('lifecycle_state', 'ACTIVE'),sortBy:'full_name');
   return (data as List).map((j) => EmployeeProfile.fromJson(j)).toList();
 });
 
 final accountantsProvider = FutureProvider.autoDispose<List<EmployeeProfile>>((ref) async {
-  final data = await supabase.from('profiles').select().eq('role', 'accountant').eq('lifecycle_state', 'ACTIVE').order('full_name');
+  final data = await allRows(supabase.from('profiles').select().eq('role', 'accountant').eq('lifecycle_state', 'ACTIVE'),sortBy:'full_name');
   return (data as List).map((j) => EmployeeProfile.fromJson(j)).toList();
 });
 
 final adminsProvider = FutureProvider.autoDispose<List<EmployeeProfile>>((ref) async {
-  final data = await supabase.from('profiles').select().eq('role', 'admin').eq('lifecycle_state', 'ACTIVE').order('full_name');
+  final data = await allRows(supabase.from('profiles').select().eq('role', 'admin').eq('lifecycle_state', 'ACTIVE'),sortBy:'full_name');
   return (data as List).map((j) => EmployeeProfile.fromJson(j)).toList();
 });
 
 final pendingEmployeesProvider = FutureProvider.autoDispose<List<EmployeeProfile>>((ref) async {
-  final data = await supabase.from('profiles').select().eq('lifecycle_state', 'PENDING').order('full_name');
+  final data = await allRows(supabase.from('profiles').select().eq('lifecycle_state', 'PENDING'),sortBy:'full_name');
   return (data as List).map((j) => EmployeeProfile.fromJson(j)).toList();
 });
 
 final disabledStaffProvider = FutureProvider.autoDispose<List<EmployeeProfile>>((ref) async {
-  final data = await supabase.from('profiles').select().eq('lifecycle_state', 'DISABLED').order('full_name');
+  final data = await allRows(supabase.from('profiles').select().eq('lifecycle_state', 'DISABLED'),sortBy:'full_name');
   return (data as List).map((j) => EmployeeProfile.fromJson(j)).toList();
 });
 
@@ -122,19 +124,19 @@ class TeamManagerScreen extends ConsumerWidget {
                     return _EmployeeList(
                       asyncData: asyncData,
                       onRoleChanged: (p, newRole) async {
-                        await supabase.rpc('manage_staff_account', params: {
-                          'p_target_user_id': p.id,
-                          'p_action': 'SET_ROLE',
-                          'p_new_role': newRole,
-                        });
+                        await OperationsCommands.manageStaffAccount(
+                          targetUserId: p.id,
+                          action: 'SET_ROLE',
+                          newRole: newRole,
+                        );
                         ref.invalidate(repsProvider);
                         ref.invalidate(accountantsProvider);
                       },
                       onDeactivate: (p) async {
-                        await supabase.rpc('manage_staff_account', params: {
-                          'p_target_user_id': p.id,
-                          'p_action': 'DISABLE',
-                        });
+                        await OperationsCommands.manageStaffAccount(
+                          targetUserId: p.id,
+                          action: 'DISABLE',
+                        );
                         ref.invalidate(repsProvider);
                         ref.invalidate(accountantsProvider);
                         ref.invalidate(pendingEmployeesProvider);
@@ -146,19 +148,19 @@ class TeamManagerScreen extends ConsumerWidget {
                     return _EmployeeList(
                       asyncData: asyncData,
                       onRoleChanged: (p, newRole) async {
-                        await supabase.rpc('manage_staff_account', params: {
-                          'p_target_user_id': p.id,
-                          'p_action': 'SET_ROLE',
-                          'p_new_role': newRole,
-                        });
+                        await OperationsCommands.manageStaffAccount(
+                          targetUserId: p.id,
+                          action: 'SET_ROLE',
+                          newRole: newRole,
+                        );
                         ref.invalidate(repsProvider);
                         ref.invalidate(accountantsProvider);
                       },
                       onDeactivate: (p) async {
-                        await supabase.rpc('manage_staff_account', params: {
-                          'p_target_user_id': p.id,
-                          'p_action': 'DISABLE',
-                        });
+                        await OperationsCommands.manageStaffAccount(
+                          targetUserId: p.id,
+                          action: 'DISABLE',
+                        );
                         ref.invalidate(repsProvider);
                         ref.invalidate(accountantsProvider);
                         ref.invalidate(pendingEmployeesProvider);
@@ -170,20 +172,20 @@ class TeamManagerScreen extends ConsumerWidget {
                     return _EmployeeList(
                       asyncData: asyncData,
                       onRoleChanged: (p, newRole) async {
-                        await supabase.rpc('manage_staff_account', params: {
-                          'p_target_user_id': p.id,
-                          'p_action': 'SET_ROLE',
-                          'p_new_role': newRole,
-                        });
+                        await OperationsCommands.manageStaffAccount(
+                          targetUserId: p.id,
+                          action: 'SET_ROLE',
+                          newRole: newRole,
+                        );
                         ref.invalidate(repsProvider);
                         ref.invalidate(accountantsProvider);
                         ref.invalidate(adminsProvider);
                       },
                       onDeactivate: (p) async {
-                        await supabase.rpc('manage_staff_account', params: {
-                          'p_target_user_id': p.id,
-                          'p_action': 'DISABLE',
-                        });
+                        await OperationsCommands.manageStaffAccount(
+                          targetUserId: p.id,
+                          action: 'DISABLE',
+                        );
                         ref.invalidate(repsProvider);
                         ref.invalidate(accountantsProvider);
                         ref.invalidate(adminsProvider);
@@ -238,10 +240,10 @@ class TeamManagerScreen extends ConsumerWidget {
                                       height: 36,
                                       padding: const EdgeInsets.symmetric(horizontal: 14),
                                       onPressed: () async {
-                                        await supabase.rpc('manage_staff_account', params: {
-                                          'p_target_user_id': profiles[i].id,
-                                          'p_action': 'APPROVE',
-                                        });
+                                        await OperationsCommands.manageStaffAccount(
+                                          targetUserId: profiles[i].id,
+                                          action: 'APPROVE',
+                                        );
                                         ref.invalidate(pendingEmployeesProvider);
                                         ref.invalidate(repsProvider);
                                         ref.invalidate(accountantsProvider);
@@ -284,10 +286,10 @@ class TeamManagerScreen extends ConsumerWidget {
                                       label: 'Reactivate',
                                       height: 36,
                                       onPressed: () async {
-                                        await supabase.rpc('manage_staff_account', params: {
-                                          'p_target_user_id': profiles[i].id,
-                                          'p_action': 'REACTIVATE',
-                                        });
+                                        await OperationsCommands.manageStaffAccount(
+                                          targetUserId: profiles[i].id,
+                                          action: 'REACTIVATE',
+                                        );
                                         ref.invalidate(disabledStaffProvider);
                                         ref.invalidate(repsProvider);
                                         ref.invalidate(accountantsProvider);
@@ -334,7 +336,7 @@ class TeamManagerScreen extends ConsumerWidget {
                                           label: 'Revoke',
                                           height: 32,
                                           onPressed: () async {
-                                            await supabase.rpc('revoke_staff_invitation', params: {'p_invitation_id': inv['id']});
+                                            await OperationsCommands.revokeStaffInvitation(invitationId: inv['id']);
                                             ref.invalidate(staffInvitationsProvider);
                                           },
                                         ),
@@ -395,12 +397,12 @@ class TeamManagerScreen extends ConsumerWidget {
               height: 36,
               onPressed: () async {
                 if (emailCtrl.text.trim().isEmpty || nameCtrl.text.trim().isEmpty) return;
-                final res = await supabase.rpc('invite_staff_member', params: {
-                  'p_email': emailCtrl.text.trim(),
-                  'p_full_name': nameCtrl.text.trim(),
-                  'p_role': selectedRole,
-                  'p_expires_hours': 72,
-                });
+                final res = await OperationsCommands.inviteStaffMember(
+                  email: emailCtrl.text.trim(),
+                  fullName: nameCtrl.text.trim(),
+                  role: selectedRole,
+                  expiresHours: 72,
+                );
                 ref.invalidate(staffInvitationsProvider);
                 if (ctx.mounted) {
                   Navigator.pop(ctx);

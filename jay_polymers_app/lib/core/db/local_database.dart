@@ -234,7 +234,9 @@ class LocalDatabase {
   static final LocalDatabase instance = LocalDatabase._();
 
   AppDatabase? _db;
+  File? _activeFile;
   bool get isInitialized => _db != null;
+  File? get activeDatabaseFile => _activeFile;
   AppDatabase get db {
     final current = _db;
     if (current == null) {
@@ -248,6 +250,7 @@ class LocalDatabase {
   Future<void> closeAndReset() async {
     final current = _db;
     _db = null;
+    _activeFile = null;
     if (current != null) {
       await current.close();
     }
@@ -347,11 +350,128 @@ class LocalDatabase {
     return tmp.rename(backup.path);
   }
 
+  /// Probes whether native SQLite can actually create, write, and close a DB file in [dir].
+  /// Removes the temporary probe file (and any SQLite sidecars) immediately afterward.
+  static Future<bool> probeSqliteDirectoryWritable(Directory dir) async {
+    File? probe;
+    _RawSqliteRunner? runner;
+    try {
+      await dir.create(recursive: true);
+      final stamp = '${DateTime.now().microsecondsSinceEpoch}_$pid';
+      probe = File(p.join(dir.path, '.jp_sqlite_probe_$stamp.tmp'));
+      runner = _RawSqliteRunner(NativeDatabase(probe));
+      await runner.ensureOpen();
+      await runner.customStatement('CREATE TABLE IF NOT EXISTS _probe (k INTEGER PRIMARY KEY)');
+      await runner.customStatement('DROP TABLE _probe');
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (runner != null) {
+        try {
+          await runner.close();
+        } catch (_) {}
+      }
+      if (probe != null) {
+        for (final path in [probe.path, '${probe.path}-wal', '${probe.path}-shm', '${probe.path}-journal']) {
+          final f = File(path);
+          if (await f.exists()) {
+            try {
+              await f.delete();
+            } catch (_) {}
+          }
+        }
+      }
+    }
+  }
+
+  /// Resolves a durable, SQLite-writable database path while preserving any existing DB.
+  ///
+  /// 1. Existing database files are NEVER abandoned or duplicated (checked in order:
+  ///    [documentsDir], [supportDir], [fallbackDir]).
+  /// 2. For brand-new installs, prefers [supportDir] when [preferSupportDir] is true
+  ///    (Windows default, avoiding OneDrive-redirected `Documents` reparse points and
+  ///    Controlled Folder Access) and [documentsDir] otherwise (Android/mobile convention).
+  /// 3. Falls back through remaining candidates only after an actual SQLite open+write probe.
+  static Future<File> resolveDatabaseFile({
+    required Directory documentsDir,
+    required Directory supportDir,
+    Directory? fallbackDir,
+    required String databaseName,
+    required bool preferSupportDir,
+    Future<bool> Function(Directory dir)? probeWritable,
+  }) async {
+    final existingOrder = <Directory>[
+      documentsDir,
+      supportDir,
+      if (fallbackDir != null) fallbackDir,
+    ];
+    for (final dir in existingOrder) {
+      final candidate = File(p.join(dir.path, databaseName));
+      if (await candidate.exists()) {
+        return candidate;
+      }
+    }
+
+    final createOrder = <Directory>[
+      if (preferSupportDir) ...[
+        supportDir,
+        documentsDir,
+      ] else ...[
+        documentsDir,
+        supportDir,
+      ],
+      if (fallbackDir != null) fallbackDir,
+    ];
+
+    final seenPaths = <String>{};
+    final probe = probeWritable ?? probeSqliteDirectoryWritable;
+    final attempted = <String>[];
+    for (final dir in createOrder) {
+      final normalized = p.normalize(dir.path).toLowerCase();
+      if (!seenPaths.add(normalized)) continue;
+      attempted.add(dir.path);
+      if (await probe(dir)) {
+        return File(p.join(dir.path, databaseName));
+      }
+    }
+
+    throw StateError(
+      'Unable to open a writable SQLite storage directory for $databaseName. '
+      'Tried: ${attempted.join(", ")}.',
+    );
+  }
+
+  static Directory? _windowsLocalFallbackDir() {
+    if (!Platform.isWindows) return null;
+    final localAppData = Platform.environment['LOCALAPPDATA']?.trim();
+    if (localAppData == null || localAppData.isEmpty) return null;
+    return Directory(p.join(localAppData, 'JayPolymersOMS'));
+  }
+
   Future<void> init() async {
-    final dbFolder = await getApplicationDocumentsDirectory();
-    final file = File(p.join(dbFolder.path, AppConfig.target.databaseName));
+    final documentsDir = await getApplicationDocumentsDirectory();
+    final supportDir = await getApplicationSupportDirectory();
+    final fallbackDir = _windowsLocalFallbackDir();
+    final file = await resolveDatabaseFile(
+      documentsDir: documentsDir,
+      supportDir: supportDir,
+      fallbackDir: fallbackDir,
+      databaseName: AppConfig.target.databaseName,
+      preferSupportDir: Platform.isWindows,
+    );
+    await file.parent.create(recursive: true);
     await createPreUpgradeBackup(file);
-    db = AppDatabase(NativeDatabase(file));
+    final database = AppDatabase(NativeDatabase(file));
+    try {
+      // Eagerly open & verify schema on startup instead of failing lazily on first cart write.
+      await database.customSelect('SELECT 1').get();
+    } catch (_) {
+      await database.close();
+      rethrow;
+    }
+    _activeFile = file;
+    db = database;
   }
 }
 

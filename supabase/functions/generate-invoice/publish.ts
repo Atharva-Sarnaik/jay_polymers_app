@@ -33,6 +33,7 @@ export async function publishDocument(req: Request) {
     })
     if (
       error || !job || job.id !== job_id ||
+      (job.snapshot?.requires_day === true && !job.snapshot?.ledger_day) ||
       !['PDF_PENDING', 'READY'].includes(job.state)
     ) {
       return reply(409, { error: 'No confirmed invoice for this revision' })

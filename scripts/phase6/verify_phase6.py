@@ -146,6 +146,37 @@ def main():
                   commit;
                 """)
             sql("update app_settings set require_chit_before_invoice=false,seller_gstin='27ABCDE1234F1Z5',seller_address='Mumbai';")
+
+            buyer='eeeeeeee-bbbb-4444-8888-000000000001'
+            cart=json.dumps([dict(variant_id=var_id,qty=1)])
+            setup = f'''
+            begin;
+            insert into auth.users(id,email,raw_user_meta_data) values('{buyer}','buyer@test.local','{{"full_name":"Test Buyer","skip_auto_customer":true}}');
+            update app_settings set round_off_enabled=false,customer_show_discounts=false,enforce_pkg_multiples=false,seller_state_code='27',customer_self_order_enabled=true;
+            update variants set gst_rate_pct=12 where id='{var_id}'; update customers set is_unlimited_credit=true,state_code='27' where id='{cust_id}';
+            insert into dealer_memberships(user_id,customer_id,lifecycle_state,is_primary) values('{buyer}','{cust_id}','ACTIVE',false);
+            insert into discount_rate_history(variant_id,rate_pct,effective_from,created_at) values('{var_id}',10,now()-interval '1 day',now());
+            set local request.jwt.claim.sub='{buyer}'; set local request.jwt.claim.role='authenticated';set local role authenticated;
+
+            select current_discount_rate,gst_rate_pct,preview_order_quote('{cust_id}','{cart}') ? 'lines',preview_order_quote('{cust_id}','{cart}')->>'taxable_paise' from variants_with_current_discount where id='{var_id}';
+            select approve_checkout('{cust_id}','audit-draft','{cart}',preview_order_quote('{cust_id}','{cart}')->>'quote_version');
+            '''
+            submit=f"select submit_order_atomic('{cust_id}','{cart}','audit-draft')->>'payable_paise'; rollback;"
+            observed=sql(setup+submit).split()
+            assert sql(setup+"select count(*) from discount_schedule; rollback;").split()[-1]=='0'
+            assert observed==['0.00|12.00|f|9000','10080'],observed
+            assert_fails(setup+f"reset role; update variants set mrp=101 where id='{var_id}'; set local role authenticated;"+submit,'QUOTE_CHANGED','quote binding')
+            # A changed item identity with the same payable also requires reapproval.
+            assert_fails(setup+f"reset role; update variants set name='Replacement' where id='{var_id}'; set local role authenticated;"+submit,'QUOTE_CHANGED','same total changed line')
+            schedule=sql(setup+f'''
+              reset role;
+              insert into discount_rate_history(variant_id,rate_pct,effective_from,created_at)
+                values('{var_id}',20,now()+interval '1 day',now());
+              {as_admin}
+              select rate_state from discount_schedule where variant_id='{var_id}' order by effective_from;
+              rollback;
+            ''')
+            assert schedule.split()[-2:]==['Current','Scheduled'],schedule
             seed(order)
             version = sql('select config_version from tally_config')
             def rpc(expr):
@@ -174,7 +205,17 @@ def main():
             assert_fails(rpc(issue),'ledger GUID','missing buyer mapping')
             assert sql('select count(*) from invoice_jobs')=='0'
             sql(f"update customers set tally_guid='guid-c1' where id='{cust_id}'")
-            claims = race(issue)
+            profile=json.dumps(dict(bank='Test Bank',account='00123',holder='Test',upi='test@example'))
+            sql(rpc(f"invoice_print_profile('27ABCDE1234F1Z5','{profile}','{{}}')"))
+            assert_fails(rpc(f"invoice_print_profile('27ABCDE1234F1Z5','{profile}','{{}}')"),'Refresh','stale payment profile')
+            print_issue=f"reserve_invoice_day('{order}',1,'TALLY',{version},jsonb_build_object('delivery','D9','opening','999','credit','888'))"
+            claims = race(print_issue)
+            for reserved in claims:
+                assert reserved['snapshot']['requires_day'] is True
+                assert not {'opening','credit'}.intersection(reserved['snapshot']['print'])
+                assert reserved['snapshot']['print']['delivery']=='D9'
+                assert reserved['snapshot']['print']['account']=='00123'
+            assert json.loads(sql(rpc(print_issue.replace('D9','D10'))))['snapshot']['print']['delivery']=='D9'
             assert len({j['id'] for j in claims})==1
             job, = [j for j in claims if j['token']]
             sql("update invoice_jobs set expires_at=now()-interval '1 second'")
@@ -208,10 +249,18 @@ def main():
             def verify(**changes):
                 payload = json.dumps({**evidence,**changes})
                 return sql(rpc(f"invoice_event('{order}','READBACK',null,'{payload}')"))
+            sql('update tally_config set company_name=company_name')
+            current=sql('select config_version from tally_config')
+            assert str(json.loads(sql(rpc(f"issue_invoice('{order}',1,'TALLY',{current})")))['config_version'])==current
+            assert_fails(f"begin; update tally_config set company_name='Other'; {as_admin} select invoice_event('{order}','READBACK',null,'{json.dumps(evidence)}'); rollback;",'Issuer changed','changed route after send')
             for bad in [dict(number=''),dict(number='TALLY-1'),dict(party='Other'),dict(bill='wrong'),
                         dict(reference=ref[:12]),dict(taxes={}),dict(lines=[]),dict(amount=11801)]:
                 assert verify(**bad)=='REVIEW'
             assert verify()=='PDF_PENDING'
+            resume=f"reserve_invoice_day('{order}',1,'TALLY',{current},'{{}}')"
+            pending=json.loads(sql(rpc(resume)))
+            assert pending['state']=='PDF_PENDING' and pending['token'] is None
+            assert str(pending['config_version'])==current and pending['evidence']==evidence
             assert sql("select invoice_bill_reference from orders")==ref
             assert_fails(rpc(send),'lease','duplicate send')
             assert_fails(rpc(send),'lease','repost')
@@ -219,24 +268,40 @@ def main():
             assert_fails(publish,'not ready','missing object')
             path = f"invoices/{order}_{job['id']}.pdf"
             sql(f"insert into storage.objects values(gen_random_uuid(),'invoices','{path}')")
+            assert_fails(publish,'Verified invoice day required','missing day')
+            ledger_day=dict(date=evidence['date'],company='Sandbox Co',company_guid='test-company',ledger_guid='guid-c1',
+                            voucher_guid='guid-1',invoice=11800,opening=10000,debit=23600,credit=3000,closing=30600)
+            def freeze(**changes):
+                data=json.dumps({**ledger_day,**changes})
+                return rpc(f"freeze_invoice_day('{order}','{job['id']}',{current},'{data}')")
+            for invalid in [dict(closing=0),dict(voucher_guid='wrong'),dict(date='19990101'),dict(ledger_guid='other'),dict(invoice=0)]:
+                assert_fails(freeze(**invalid),'could not be verified','invalid ledger')
+            frozen=json.loads(sql(freeze()))
+            assert json.loads(sql(rpc(resume)))['snapshot']['ledger_day']==frozen
+            assert frozen['closing']==30600 and json.loads(sql(freeze(credit=6000,closing=27600)))==frozen
             assert sql(publish)==sql(publish)==path
             assert_fails(f"update orders set status='SUBMITTED' where id='{order}'",'frozen','reopen')
             assert_fails(f"delete from order_line_items where order_id='{order}'",'frozen','delete')
+            assert sql(rpc(f"invoice_event('{order}','READBACK',null,jsonb_build_object('error','timeout'))"))=='UNAVAILABLE'
+            assert sql("select invoice_stage from orders")=='READY'
             assert verify(number='OTHER')=='REVIEW'
             assert sql("select invoice_number from orders")=='V-123'
             sql("alter sequence invoice_number_seq restart with 99999")
             for n in range(99999,100002):
                 assert sql("select generate_invoice_number()").endswith(str(n))
             assert verify()=='READY'
+            assert sql(rpc(f"jsonb_array_length(complete_order_timeline('{order}'))=(select count(*) from order_timeline('{order}'))"))=='t'
             standalone = '77777777-7777-7777-7777-777777777777'
             seed(standalone)
             sql(f"update tally_config set issuer_mode='STANDALONE',is_enabled=false,standalone_authorized_by='{admin_id}'")
             version = sql('select config_version from tally_config')
-            reserve = f"issue_invoice('{standalone}',1,'STANDALONE',{version})"
+            reserve = f"reserve_invoice_day('{standalone}',1,'STANDALONE',{version},jsonb_build_object('opening','-75','credit','20'))"
             sql("update app_settings set seller_address=''")
             assert_fails(rpc(reserve),'seller','missing profile')
             sql("update app_settings set seller_address='Original',invoice_prefix='TEST'")
             jobs=race(reserve)
+            assert all('requires_day' not in j['snapshot'] and j['snapshot']['print']['opening']=='-75'
+                       and j['snapshot']['print']['credit']=='20' for j in jobs)
             assert all(j['state']=='PDF_PENDING' and j['token'] is None for j in jobs)
             number, = {j['number'] for j in jobs}
             assert number.startswith('TEST-') and number.endswith('100002')

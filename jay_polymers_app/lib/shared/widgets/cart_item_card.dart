@@ -15,6 +15,7 @@ class CartItemCard extends StatelessWidget {
   final ValueChanged<int> onQtyChanged;
   final VoidCallback onRemove;
   final bool useStdStep;
+  final bool showDiscounts;
 
   const CartItemCard({
     super.key,
@@ -23,12 +24,13 @@ class CartItemCard extends StatelessWidget {
     required this.onQtyChanged,
     required this.onRemove,
     this.useStdStep = true,
+    this.showDiscounts = true,
   });
 
   @override
   Widget build(BuildContext context) {
     final v = item.variant;
-    final hasDiscount = v.currentDiscountRate > 0;
+    final hasDiscount = showDiscounts && v.currentDiscountRate > 0;
     final unitNet = hasDiscount ? v.discountedMrp : v.mrp;
     final lineTotal = unitNet * item.qty;
     final step = useStdStep && v.stdPkgQty > 0 ? v.stdPkgQty : 1;

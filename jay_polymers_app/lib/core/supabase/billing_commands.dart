@@ -13,6 +13,22 @@ final class BillingFailure implements Exception {
 }
 
 abstract final class BillingCommands {
+  static Future<Map<String, String>> profile(
+    String gstin, {
+    Map<String, String>? save,
+    Map<String, String>? expected,
+  }) async {
+    final result = await supabase.rpc(
+      'invoice_print_profile',
+      params: {
+        'p_gstin': gstin,
+        if (save != null) 'p_save': save,
+        if (expected != null) 'p_expected': expected,
+      },
+    );
+    return Map<String, String>.from(result as Map);
+  }
+
   static Future<String> createChit(String orderId) async {
     final response = await supabase.functions.invoke(
       'generate-chit',
@@ -44,17 +60,19 @@ abstract final class BillingCommands {
   /// Null indicates a completed voucher verification with no print request.
   static Future<Uint8List?> issue(
     Order order,
-    TallyCapabilityState capability,
-  ) async {
+    TallyCapabilityState capability, {
+    Map<String, String> details = const {},
+  }) async {
     var recovery =
         'Refresh the order and verify the original invoice before retrying.';
     try {
       Future<Map<String, dynamic>> reserve() async => Map<String, dynamic>.from(
         await supabase.rpc(
-              'issue_invoice',
+              'reserve_invoice_day',
               params: {
                 'p_order': order.id,
                 'p_revision': order.currentPriceRevision,
+                'p_details': details,
                 'p_mode': capability.issuerMode.name.toUpperCase(),
                 'p_version': capability.configVersion,
               },
@@ -122,7 +140,7 @@ abstract final class BillingCommands {
         try {
           evidence = await gateway.readInvoice(cfg.companyName, frozen);
         } catch (e) {
-          evidence = {'error': e.toString()};
+          evidence = {'error': 'readback unavailable'};
         }
         final stage = await supabase.rpc(
           'invoice_event',
@@ -132,6 +150,11 @@ abstract final class BillingCommands {
             'p_data': evidence,
           },
         );
+        if (stage == 'UNAVAILABLE') {
+          recovery =
+              'Tally verification unavailable. Retry verification only. No voucher was resent.';
+          throw BillingFailure(recovery);
+        }
         if (stage == 'REVIEW') {
           throw StateError(
             'Accounting review required. Check the original voucher in Tally. No resend allowed.',
@@ -141,6 +164,38 @@ abstract final class BillingCommands {
         job = await reserve();
       }
       if (job['state'] == 'PDF_PENDING') {
+        final snapshot = job['snapshot'] as Map<String, dynamic>;
+        var day = snapshot['ledger_day'] as Map<String, dynamic>?;
+        if (tally && snapshot['requires_day'] == true && day == null) {
+          recovery =
+              'Voucher confirmed. Check Tally balances and retry the PDF. Do not repost.';
+          final cfg = capability.tallyConfig;
+          if (cfg == null ||
+              cfg.companyName != job['company'] ||
+              cfg.configVersion != job['config_version']) {
+            throw BillingFailure(recovery);
+          }
+          final gateway = TallyGateway.forConfig(cfg);
+          if (gateway is! DirectTallyGateway) throw BillingFailure(recovery);
+          final observed = await gateway.readLedgerDay(
+            cfg.companyName,
+            snapshot['customer']['tally_guid'],
+            job['evidence'],
+          );
+          // Another device may already have frozen the original statement.
+          day = Map<String, dynamic>.from(
+            await supabase.rpc(
+                  'freeze_invoice_day',
+                  params: {
+                    'p_order': order.id,
+                    'p_job': job['id'],
+                    'p_version': cfg.configVersion,
+                    'p_day': observed,
+                  },
+                )
+                as Map,
+          );
+        }
         recovery =
             'Invoice reserved. Resume PDF publication for this order only.';
         final bytes = await TallyInvoicePdf.build(
@@ -152,6 +207,8 @@ abstract final class BillingCommands {
           settings: settings,
           invoiceDate: frozen.invoicedAt,
           standalone: !tally,
+          ledgerDay: day,
+          details: Map<String, String>.from(snap['print'] as Map? ?? const {}),
         );
         final response = await supabase.functions.invoke(
           'generate-invoice',

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'export_context.dart';
+import 'ledger_day.dart';
 import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -391,6 +392,46 @@ class TallyClient {
         );
       }
     }
+  }
+
+  static Future<Map<String, dynamic>> readLedgerDay(
+    String host, String company, String? expectedGuid, String ledgerGuid,
+    Map<String, dynamic> evidence,
+  ) async {
+    final date = evidence['date'] as String;
+    final party = evidence['party'] as String;
+    if (company != evidence['company'] || !RegExp(r'^\d{8}$').hasMatch(date)) {
+      throw const FormatException('Invoice scope mismatch');
+    }
+    final co = openCompanies(await _postXml(host, openCompaniesXml)).single;
+    if (co.name != company || co.guid.isEmpty ||
+        ((expectedGuid ?? '').isNotEmpty && expectedGuid != co.guid)) {
+      throw const FormatException('Original company required');
+    }
+    Future<XmlDocument> exportDay(bool ledger) async {
+      const balances = '<TYPE>Ledger</TYPE><CHILDOF>Sundry Debtors</CHILDOF><BELONGSTO>Yes</BELONGSTO>'
+          '<FETCH>NAME,GUID,OPENINGBALANCE,CLOSINGBALANCE</FETCH></COLLECTION>';
+      const entries = '<TYPE>Voucher</TYPE><FETCH>DATE,GUID,REFERENCE,VOUCHERNUMBER,VOUCHERTYPENAME,'
+          'ISCANCELLED,ISOPTIONAL,LEDGERENTRIES.*</FETCH><FILTER>DayFilter</FILTER></COLLECTION>'
+          r'<SYSTEM TYPE="Formulae" NAME="DayFilter">$Date = ##SVFromDate</SYSTEM>';
+      final doc = await _postXml(host, """
+<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>JPDay</ID></HEADER>
+<BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT>
+<SVCURRENTCOMPANY>${escapeXml(company)}</SVCURRENTCOMPANY>
+<SVFROMDATE TYPE="Date">$date</SVFROMDATE><SVTODATE TYPE="Date">$date</SVTODATE>
+</STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="JPDay" ISMODIFY="No">
+${ledger ? balances : entries}
+</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>""");
+      _validateResponseEnvelope(doc, expectedCompany: company,
+          expectedCompanyGuid: co.guid, requireCompanyEvidence: true);
+      return doc;
+    }
+    final before = ledgerBalances(await exportDay(true), party, ledgerGuid);
+    final vouchers = await exportDay(false);
+    if (before != ledgerBalances(await exportDay(true), party, ledgerGuid)) {
+      throw const FormatException('Ledger changed during verification');
+    }
+    return reconcileLedgerDay(vouchers, before, co.guid, ledgerGuid, evidence);
   }
 
   static String escapeXml(String input) {

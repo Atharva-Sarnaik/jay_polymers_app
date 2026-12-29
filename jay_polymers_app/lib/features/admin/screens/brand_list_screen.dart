@@ -1,3 +1,4 @@
+import '../../../core/supabase/pages.dart';
 // ─────────────────────────────────────────────────────────────
 // brand_list_screen.dart — Admin: manage brands
 // ─────────────────────────────────────────────────────────────
@@ -22,7 +23,7 @@ import '../../../shared/widgets/catalog_helpers.dart';
 // ── Provider ─────────────────────────────────────────────────
 
 final brandsProvider = FutureProvider.autoDispose<List<Brand>>((ref) async {
-  final data = await supabase.from('brands').select().isFilter('archived_at',null).order('name');
+  final data = await allRows(supabase.from('brands').select().isFilter('archived_at',null),sortBy:'name');
   return (data as List).map((j) => Brand.fromJson(j)).toList();
 });
 

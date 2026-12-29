@@ -1,3 +1,5 @@
+import 'package:jay_polymers_app/core/supabase/operations_commands.dart';
+import '../../../core/supabase/pages.dart';
 // ─────────────────────────────────────────────────────────────
 // customer_manager_screen.dart — Admin: full customer CRUD
 // ─────────────────────────────────────────────────────────────
@@ -13,63 +15,50 @@ import '../../../shared/widgets/app_buttons.dart';
 import '../../../shared/widgets/status_badge.dart';
 
 final selfRegisteredCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
-  try {
-    final data = await supabase
+  final data = await allRows(supabase
         .from('customers')
         .select()
         .eq('lifecycle_state', 'ACTIVE')
         .filter('created_by_employee_id', 'is', null)
-        .order('name');
+        ,sortBy:'name');
     return (data as List).map((j) => Customer.fromJson(j)).toList();
-  } catch (e) {
-    final data = await supabase
-        .from('customers')
-        .select()
-        .eq('lifecycle_state', 'ACTIVE')
-        .order('name');
-    return (data as List).map((j) => Customer.fromJson(j)).toList();
-  }
 });
 
 final repOnboardedCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
-  try {
-    final data = await supabase
+  final data = await allRows(supabase
         .from('customers')
         .select('*, profiles:created_by_employee_id(full_name)')
         .eq('lifecycle_state', 'ACTIVE')
         .not('created_by_employee_id', 'is', null)
-        .order('name');
+        ,sortBy:'name');
     return (data as List).map((j) => Customer.fromJson(j)).toList();
-  } catch (e) {
-    return [];
-  }
 });
 
 final pendingCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
-  final data = await supabase
+  final data = await allRows(supabase
       .from('customers')
       .select()
       .eq('lifecycle_state', 'PENDING')
       .eq('review_required', false)
-      .order('name');
+      ,sortBy:'name');
   return (data as List).map((j) => Customer.fromJson(j)).toList();
 });
 
 final reviewRequiredCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
-  final data = await supabase
+  final data = await allRows(supabase
       .from('customers')
       .select()
       .eq('review_required', true)
-      .order('name');
+      ,sortBy:'name');
   return (data as List).map((j) => Customer.fromJson(j)).toList();
 });
 
 final disabledCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) async {
-  final data = await supabase
+  final data = await allRows(supabase
       .from('customers')
       .select()
       .eq('lifecycle_state', 'DISABLED')
-      .order('name');
+      ,sortBy:'name');
   return (data as List).map((j) => Customer.fromJson(j)).toList();
 });
 
@@ -147,7 +136,11 @@ class CustomerManagerScreen extends ConsumerWidget {
                   // Tab 1: Self Registered
                   selfRegisteredAsync.when(
                     loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                    error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
+                    error: (e, _) => Center(child: TextButton.icon(
+                      onPressed: () => ref.invalidate(selfRegisteredCustomersProvider),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Customer list unavailable. Retry'),
+                    )),
                     data: (customers) => customers.isEmpty
                         ? const Center(child: Text('No self-registered customers yet.', style: TextStyle(color: AppTheme.textMuted)))
                         : ListView.builder(
@@ -165,7 +158,11 @@ class CustomerManagerScreen extends ConsumerWidget {
                   // Tab 2: Rep Onboarded
                   repOnboardedAsync.when(
                     loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
-                    error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
+                    error: (e, _) => Center(child: TextButton.icon(
+                      onPressed: () => ref.invalidate(repOnboardedCustomersProvider),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Customer list unavailable. Retry'),
+                    )),
                     data: (customers) => customers.isEmpty
                         ? const Center(child: Text('No customers added by Sales Reps yet.', style: TextStyle(color: AppTheme.textMuted)))
                         : ListView.builder(
@@ -283,11 +280,11 @@ class CustomerManagerScreen extends ConsumerWidget {
                                         label: 'Disable',
                                         height: 34,
                                         onPressed: () async {
-                                          await supabase.rpc('review_legacy_customer', params: {
-                                            'p_customer_id': c.id,
-                                            'p_decision': 'DISABLE',
-                                            'p_note': 'Disabled from Review Queue',
-                                          });
+                                          await OperationsCommands.reviewLegacyCustomer(
+                                            customerId: c.id,
+                                            decision: 'DISABLE',
+                                            note: 'Disabled from Review Queue',
+                                          );
                                           ref.invalidate(reviewRequiredCustomersProvider);
                                           ref.invalidate(disabledCustomersProvider);
                                         },
@@ -297,11 +294,11 @@ class CustomerManagerScreen extends ConsumerWidget {
                                         label: 'Approve',
                                         height: 34,
                                         onPressed: () async {
-                                          await supabase.rpc('review_legacy_customer', params: {
-                                            'p_customer_id': c.id,
-                                            'p_decision': 'APPROVE',
-                                            'p_note': 'Approved from Review Queue',
-                                          });
+                                          await OperationsCommands.reviewLegacyCustomer(
+                                            customerId: c.id,
+                                            decision: 'APPROVE',
+                                            note: 'Approved from Review Queue',
+                                          );
                                           ref.invalidate(reviewRequiredCustomersProvider);
                                           ref.invalidate(selfRegisteredCustomersProvider);
                                         },
@@ -406,7 +403,7 @@ class CustomerManagerScreen extends ConsumerWidget {
                                               label: 'Revoke',
                                               height: 32,
                                               onPressed: () async {
-                                                await supabase.rpc('revoke_dealer_invitation', params: {'p_invitation_id': inv['id']});
+                                                await OperationsCommands.revokeDealerInvitation(invitationId: inv['id']);
                                                 ref.invalidate(dealerInvitationsProvider);
                                               },
                                             ),
@@ -447,10 +444,10 @@ class CustomerManagerScreen extends ConsumerWidget {
                                               label: 'Revoke Link',
                                               height: 32,
                                               onPressed: () async {
-                                                await supabase.rpc('revoke_dealer_membership', params: {
-                                                  'p_membership_id': m['id'],
-                                                  'p_reason': 'Revoked by administrator',
-                                                });
+                                                await OperationsCommands.revokeDealerMembership(
+                                                  membershipId: m['id'],
+                                                  reason: 'Revoked by administrator',
+                                                );
                                                 ref.invalidate(dealerMembershipsProvider);
                                               },
                                             ),
@@ -560,11 +557,11 @@ class CustomerManagerScreen extends ConsumerWidget {
                   height: 36,
                   onPressed: () async {
                     if (selectedCustomerId == null || emailCtrl.text.trim().isEmpty) return;
-                    final res = await supabase.rpc('create_dealer_invitation', params: {
-                      'p_customer_id': selectedCustomerId,
-                      'p_email': emailCtrl.text.trim(),
-                      'p_expires_hours': 72,
-                    });
+                    final res = await OperationsCommands.createDealerInvitation(
+                      customerId: selectedCustomerId,
+                      email: emailCtrl.text.trim(),
+                      expiresHours: 72,
+                    );
                     ref.invalidate(dealerInvitationsProvider);
                     if (ctx.mounted) {
                       Navigator.pop(ctx);
@@ -857,16 +854,16 @@ class _AssignRepDialogState extends State<_AssignRepDialog> {
 
   Future<void> _load() async {
     try {
-      final repsRes = await supabase
+      final repsRes = await allRows(supabase
           .from('profiles')
           .select('id, full_name')
           .eq('role', 'employee')
           .eq('is_active', true)
-          .order('full_name');
-      final assignedRes = await supabase
+          ,sortBy:'full_name');
+      final assignedRes = await allRows(supabase
           .from('employee_customer_assignments')
           .select('employee_id')
-          .eq('customer_id', widget.customer.id);
+          .eq('customer_id', widget.customer.id),key:'employee_id');
 
       if (mounted) {
         setState(() {

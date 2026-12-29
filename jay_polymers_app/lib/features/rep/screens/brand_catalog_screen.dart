@@ -1,3 +1,4 @@
+import '../../../core/supabase/pages.dart';
 // ─────────────────────────────────────────────────────────────
 // brand_catalog_screen.dart — Rep: pick a brand
 // ─────────────────────────────────────────────────────────────
@@ -36,10 +37,10 @@ final brandsForRepProvider = FutureProvider.autoDispose<List<Brand>>((ref) async
 
   if (!isOnline) return loadCached();
   try {
-    final data = await supabase.from('brands').select().isFilter('archived_at',null).order('name');
+    final data = await allRows(supabase.from('brands').select().isFilter('archived_at',null),sortBy:'name');
     final list = (data as List).map((j) => Brand.fromJson(j)).toList();
     try {
-      await OfflineRepository.cacheBrands(list, ownerUserId: ownerId);
+      if (ownerId != null) await OfflineRepository.cacheBrands(list, ownerUserId: ownerId);
     } catch (_) {}
     return list;
   } catch (_) {

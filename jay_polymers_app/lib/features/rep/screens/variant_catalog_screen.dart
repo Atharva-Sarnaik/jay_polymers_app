@@ -1,3 +1,4 @@
+import '../../../core/supabase/pages.dart';
 // ─────────────────────────────────────────────────────────────
 // variant_catalog_screen.dart — Rep: pick variants and set qty
 // ─────────────────────────────────────────────────────────────
@@ -11,7 +12,7 @@ import '../../../core/auth/auth_provider.dart';
 import '../../../core/db/offline_repository.dart';
 import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/router/app_router.dart';
-import '../../../core/supabase/supabase_client.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
 import '../../../shared/models/models.dart';
@@ -28,7 +29,7 @@ final variantsForSeriesRepProvider = FutureProvider.autoDispose.family<List<Vari
     if (ownerId == null || ownerId.isEmpty) return const [];
     final fresh = await OfflineRepository.isCacheFresh(
       ownerUserId: ownerId,
-      resource: 'brands',
+      resource: 'variants:$seriesId',
       maxAge: OfflineRepository.defaultOfflineAccessWindow,
     );
     if (!fresh) return const [];
@@ -37,24 +38,9 @@ final variantsForSeriesRepProvider = FutureProvider.autoDispose.family<List<Vari
 
   if (!isOnline) return loadCached();
   try {
-    final data = await supabase
-        .from('variants')
-        .select('*, series(hero_image_url), variant_spec_attributes(*), discount_rate_history(rate_pct, effective_from)')
-        .eq('series_id', seriesId)
-        .eq('is_active', true)
-        .order('name');
-
-    final nowIso = DateTime.now().toUtc().toIso8601String();
-    final list = (data as List).map((j) {
-      final rates = (j['discount_rate_history'] as List? ?? [])
-          .where((r) => ((r['effective_from'] as String?) ?? '').compareTo(nowIso) <= 0)
-          .toList();
-      rates.sort((a, b) => (b['effective_from'] as String).compareTo(a['effective_from'] as String));
-      j['current_discount_rate'] = rates.isNotEmpty ? (rates.first['rate_pct'] as num).toDouble() : 0.0;
-      return Variant.fromJson(j);
-    }).toList();
+    final list = await seriesVariants(seriesId).then((rows)=>rows.map(Variant.fromJson).toList());
     try {
-      await OfflineRepository.cacheVariants(list);
+      if(ownerId!=null) await OfflineRepository.cacheVariants(list,seriesId:seriesId,ownerUserId:ownerId);
     } catch (_) {}
     return list;
   } catch (_) {

@@ -402,6 +402,12 @@ class DirectTallyGateway implements TallyGateway {
     this.expectedCompanyGuid,
   });
 
+  Future<Map<String, dynamic>> readLedgerDay(String company, String ledgerGuid,
+      Map<String, dynamic> evidence) {
+    _requireAllowed(company);
+    return TallyClient.readLedgerDay(host, company, expectedCompanyGuid, ledgerGuid, evidence);
+  }
+
   Future<Map<String, dynamic>> readInvoice(String company, Order order) async {
     _requireAllowed(company);
     Map<String, dynamic>? result;

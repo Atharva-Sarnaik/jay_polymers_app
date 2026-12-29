@@ -42,7 +42,7 @@ class _OperationCasesState extends State<OperationCases> {
   }
 
   void _history(String id) {
-    final events = supabase.rpc('order_timeline', params: {'p_order': id});
+    final events = supabase.rpc('complete_order_timeline', params: {'p_order': id});
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(

@@ -1,3 +1,4 @@
+import '../../../core/db/checkout_review.dart';
 // ─────────────────────────────────────────────────────────────
 // customer_cart_screen.dart — Customer: review order and submit
 // ─────────────────────────────────────────────────────────────
@@ -142,6 +143,9 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
     setState(() => _submitting = true);
 
     try {
+      final review = ref.read(checkoutReviewProvider);
+      bool valid() => mounted && container.read(authProvider).user?.id == submittedUserId &&
+            container.read(currentCustomerProvider).valueOrNull?.id == submittedDealerId;
       final outcome = await CheckoutCoordinator.execute(
         operation: checkoutOp,
         customer: customer,
@@ -154,6 +158,7 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
           enforceCreditLimit: settings.enforceCreditLimit,
           cartPayablePaise: quote.payablePaise,
         ),
+        reviewQuote: review == null ? null : (draft,items) => review(context,customer.id,draft,items,valid),
         onlineSubmit: onlineSubmit,
         lookupReceipt: lookupReceipt,
         offlineSave: offlineSave,
@@ -186,7 +191,7 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Order status unknown. Check history and pending orders before retrying. [ORD-01]'), backgroundColor: AppTheme.errorRed),
+          SnackBar(content: Text(e.toString().toLowerCase().contains('quote_changed') ? 'Price changed. Submit again to review the new total.' : 'Check history and pending orders before retrying. [ORD-01]'), backgroundColor: AppTheme.errorRed),
         );
       }
     } finally {
@@ -202,7 +207,8 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
     final settingsAsync = ref.watch(appSettingsProvider);
     final settingsReady = settingsAsync is AsyncData<AppSettings> && settingsAsync.value.id.isNotEmpty;
     final totalMrp = cartNotifier.totalMrp;
-    final totalDiscounted = cartNotifier.totalAfterDiscount;
+    final showDiscounts = settingsReady && settingsAsync.value.customerShowDiscounts;
+    final totalDiscounted = showDiscounts ? cartNotifier.totalAfterDiscount : totalMrp;
 
     final totalQty = cart.fold<int>(0, (s, i) => s + i.qty);
 
@@ -367,6 +373,7 @@ class _CustomerCartScreenState extends ConsumerState<CustomerCartScreen> {
                       ),
                       ...cart.map(
                         (item) => CartItemCard(
+                          showDiscounts: showDiscounts,
                           item: item,
                           currencyFmt: _currencyFmt,
                           useStdStep: false,

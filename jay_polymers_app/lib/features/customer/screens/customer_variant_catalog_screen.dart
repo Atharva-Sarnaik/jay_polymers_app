@@ -1,3 +1,4 @@
+import '../../../core/supabase/pages.dart';
 // ─────────────────────────────────────────────────────────────
 // customer_variant_catalog_screen.dart — Customer: pick variants and set qty
 // ─────────────────────────────────────────────────────────────
@@ -20,12 +21,12 @@ import '../../rep/providers/cart_provider.dart';
 final variantsForSeriesCustomerProvider = FutureProvider.autoDispose.family<List<Variant>, String>((ref, seriesId) async {
   // Query customer-safe projection (masks discounts when customer_show_discounts is FALSE
   // and avoids exposing internal discount_rate_history).
-  final data = await supabase
+  final data = await allRows(supabase
       .from('variants_with_current_discount')
       .select('*')
       .eq('series_id', seriesId)
       .eq('is_active', true)
-      .order('name');
+      ,sortBy:'name');
 
   return (data as List).map((j) => Variant.fromJson(j as Map<String, dynamic>)).toList();
 });

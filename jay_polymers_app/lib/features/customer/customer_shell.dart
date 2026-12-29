@@ -1,3 +1,4 @@
+import 'package:jay_polymers_app/core/supabase/operations_commands.dart';
 // ─────────────────────────────────────────────────────────────
 // customer_shell.dart — Responsive layout for Customer
 // ─────────────────────────────────────────────────────────────
@@ -8,7 +9,6 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/approval_provider.dart';
 import '../../core/auth/auth_provider.dart';
 import '../../core/router/app_router.dart';
-import '../../core/supabase/supabase_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/models/models.dart';
 import '../../shared/widgets/adaptive_shell.dart';
@@ -267,7 +267,7 @@ class CustomerShell extends ConsumerWidget {
               final tok = ctrl.text.trim();
               if (tok.isEmpty) return;
               try {
-                await supabase.rpc('accept_invitation_by_token', params: {'p_token': tok});
+                await OperationsCommands.acceptInvitationByToken(token: tok);
                 ref.invalidate(activeDealerMembershipsProvider);
                 ref.invalidate(currentCustomerProvider);
                 ref.invalidate(approvalLifecycleProvider);

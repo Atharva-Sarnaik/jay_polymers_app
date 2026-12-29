@@ -1,3 +1,4 @@
+import '../../../core/supabase/pages.dart';
 // ─────────────────────────────────────────────────────────────
 // series_catalog_screen.dart — Rep: pick a series within a brand
 // ─────────────────────────────────────────────────────────────
@@ -28,7 +29,7 @@ final seriesForBrandRepProvider = FutureProvider.autoDispose.family<List<Series>
     if (ownerId == null || ownerId.isEmpty) return const [];
     final fresh = await OfflineRepository.isCacheFresh(
       ownerUserId: ownerId,
-      resource: 'brands',
+      resource: 'series:$brandId',
       maxAge: OfflineRepository.defaultOfflineAccessWindow,
     );
     if (!fresh) return const [];
@@ -37,10 +38,10 @@ final seriesForBrandRepProvider = FutureProvider.autoDispose.family<List<Series>
 
   if (!isOnline) return loadCached();
   try {
-    final data = await supabase.from('series').select().isFilter('archived_at',null).eq('brand_id', brandId).order('name');
+    final data = await allRows(supabase.from('series').select().isFilter('archived_at',null).eq('brand_id', brandId),sortBy:'name');
     final list = (data as List).map((j) => Series.fromJson(j)).toList();
     try {
-      await OfflineRepository.cacheSeries(list);
+      if(ownerId!=null) await OfflineRepository.cacheSeries(list,brandId:brandId,ownerUserId:ownerId);
     } catch (_) {}
     return list;
   } catch (_) {

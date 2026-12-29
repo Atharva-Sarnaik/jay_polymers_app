@@ -408,7 +408,12 @@ class OfflineRepository {
 
   // ── Catalog & Dealer Caching (O05) ────────────────────────────
 
-  static Future<void> cacheBrands(List<Brand> brands, {String? ownerUserId}) async {
+  static Future<void> cacheBrands(List<Brand> brands, {required String ownerUserId}) async {
+    await _db.transaction(() async {
+    await _db.customStatement('DELETE FROM local_brands',[]);
+    // Catalog rows are shared. Invalidate prior readers before marking this snapshot fresh.
+    await _db.customStatement('DELETE FROM local_cache_metadata WHERE resource=?',['brands']);
+
     await _db.batch((batch) {
       batch.insertAllOnConflictUpdate(
         _db.localBrands,
@@ -422,9 +427,8 @@ class OfflineRepository {
             .toList(),
       );
     });
-    if (ownerUserId != null) {
-      await _recordCacheFreshness(ownerUserId, 'brands');
-    }
+    await _recordCacheFreshness(ownerUserId, 'brands');
+    });
   }
 
   static Future<List<Brand>> getCachedBrands() async {
@@ -441,7 +445,12 @@ class OfflineRepository {
         .toList();
   }
 
-  static Future<void> cacheSeries(List<Series> seriesList) async {
+  static Future<void> cacheSeries(List<Series> seriesList, {required String brandId, required String ownerUserId}) async {
+    await _db.transaction(() async {
+    await _db.customStatement('DELETE FROM local_series WHERE brand_id=?',[brandId]);
+    // Catalog rows are shared. Invalidate prior readers before marking this snapshot fresh.
+    await _db.customStatement('DELETE FROM local_cache_metadata WHERE resource=?',['series:$brandId']);
+
     await _db.batch((batch) {
       batch.insertAllOnConflictUpdate(
         _db.localSeries,
@@ -455,6 +464,8 @@ class OfflineRepository {
                 ))
             .toList(),
       );
+    });
+    await _recordCacheFreshness(ownerUserId, 'series:$brandId');
     });
   }
 
@@ -474,7 +485,12 @@ class OfflineRepository {
         .toList();
   }
 
-  static Future<void> cacheVariants(List<Variant> variants, {int? policyVersion}) async {
+  static Future<void> cacheVariants(List<Variant> variants, {required String seriesId, required String ownerUserId,int? policyVersion}) async {
+    await _db.transaction(() async {
+    await _db.customStatement('DELETE FROM local_variants WHERE series_id=?',[seriesId]);
+    // Catalog rows are shared. Invalidate prior readers before marking this snapshot fresh.
+    await _db.customStatement('DELETE FROM local_cache_metadata WHERE resource=?',['variants:$seriesId']);
+
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
       for (final v in variants) {
@@ -510,6 +526,8 @@ class OfflineRepository {
         );
       }
     });
+    await _recordCacheFreshness(ownerUserId, 'variants:$seriesId');
+    });
   }
 
   static Future<List<Variant>> getCachedVariants(String seriesId) async {
@@ -543,6 +561,8 @@ class OfflineRepository {
     final env = AppConfig.target.environment;
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
+      // Only replace this owner's complete, successfully fetched assignment set.
+      await _db.customStatement('DELETE FROM local_customers WHERE environment=? AND owner_user_id=?',[env,ownerUserId]);
       for (final c in customers) {
         await _db.customStatement(
           '''
@@ -572,8 +592,8 @@ class OfflineRepository {
           ],
         );
       }
+      await _recordCacheFreshness(ownerUserId, 'customers', policyVersion: policyVersion);
     });
-    await _recordCacheFreshness(ownerUserId, 'customers', policyVersion: policyVersion);
   }
 
   static Future<List<Customer>> getCachedCustomers({
@@ -750,6 +770,17 @@ class OfflineRepository {
       throw StateError('Order "$localId" failed durable readback verification after persistence.');
     }
     return readBack;
+  }
+
+  // Only a definitive quote rejection can be re-approved from the same cart.
+  static Future<void> renewRejectedQuote(OfflineOrderRecord prior, int payable) async {
+    await _db.customStatement(
+      "UPDATE local_orders SET expected_payable_paise=?, sync_state=?, last_error=NULL "
+      "WHERE id=? AND owner_user_id=? AND environment=? AND sync_state=? AND pending_sync=1 "
+      "AND claim_generation=? AND last_error=? AND instr(lower(last_error),'quote_changed')>0",
+      [payable, OfflineSyncStates.queued, prior.id, prior.ownerUserId, AppConfig.target.environment,
+       OfflineSyncStates.needsReview, prior.claimGeneration, prior.lastError],
+    );
   }
 
   static Future<OfflineOrderBundle?> getOrderBundle(String localId) async {

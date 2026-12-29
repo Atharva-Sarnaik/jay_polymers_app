@@ -1,3 +1,4 @@
+import '../../../core/supabase/pages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -50,22 +51,8 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<List<Variant>> _fetchAllActiveVariants() async {
-    const pageSize = 1000;
-    int offset = 0;
-    final all = <Variant>[];
-    while (true) {
-      final batch = await supabase
-          .from('variants')
-          .select()
-          .eq('is_active', true)
-          .order('name')
-          .range(offset, offset + pageSize - 1);
-      final rows = batch as List;
-      all.addAll(rows.map((j) => Variant.fromJson(j as Map<String, dynamic>)));
-      if (rows.length < pageSize) break;
-      offset += pageSize;
-    }
-    return all;
+    final rows=await allRows(supabase.from('variants').select().eq('is_active',true),sortBy:'name');
+    return rows.map(Variant.fromJson).toList();
   }
 
   TallyCapabilityState _capability() {
@@ -98,7 +85,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     });
 
     try {
-      final custRes = await supabase.from('customers').select().eq('is_active', true).order('name');
+      final custRes = await allRows(supabase.from('customers').select().eq('is_active', true),sortBy:'name');
       final allVariants = await _fetchAllActiveVariants();
 
       final gateway = TallyGateway.forConfig(cfg);

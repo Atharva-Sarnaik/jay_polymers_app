@@ -195,12 +195,14 @@ class DiscountRateEntry {
   final String variantId;
   final double ratePct;
   final DateTime effectiveFrom;
+  final String rateState;
 
   const DiscountRateEntry({
     required this.id,
     required this.variantId,
     required this.ratePct,
     required this.effectiveFrom,
+    this.rateState="Previous",
   });
 
   factory DiscountRateEntry.fromJson(Map<String, dynamic> j) => DiscountRateEntry(
@@ -208,6 +210,7 @@ class DiscountRateEntry {
         variantId: j['variant_id'] as String,
         ratePct: (j['rate_pct'] as num).toDouble(),
         effectiveFrom: DateTime.parse(j['effective_from'] as String),
+        rateState:j['rate_state'] as String? ?? 'Previous',
       );
 }
 

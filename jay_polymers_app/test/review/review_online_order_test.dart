@@ -1,3 +1,4 @@
+import 'package:jay_polymers_app/core/db/checkout_review.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -126,6 +127,7 @@ void main() {
         activeDealerMembershipsProvider.overrideWith((ref) async => [customer]),
         appSettingsProvider.overrideWith((ref) async => settings),
         isOnlineProvider.overrideWithValue(true),
+        checkoutReviewProvider.overrideWithValue(null), // This fixture supplies its own offline/test transport.
         customerOnlineSubmitProvider.overrideWithValue(({
           required customerId,
           required localDraftId,

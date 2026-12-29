@@ -1,3 +1,4 @@
+import '../../../shared/widgets/invoice_details_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -264,6 +265,13 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
                               ),
                               const SizedBox(height: 12),
                               TextField(controller: _addressCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Seller Address')),
+                              const SizedBox(height: 12),
+                              if (isAdmin)
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.account_balance_outlined),
+                                  onPressed: () => editPaymentProfile(context,s.sellerGstin),
+                                  label: const Text('Invoice bank, UPI QR & UDYAM'),
+                                ),
                               const SizedBox(height: 12),
                               TextField(controller: _termsCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Invoice Footer Terms')),
                             ],

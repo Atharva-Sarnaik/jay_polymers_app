@@ -1,7 +1,9 @@
+import '../../../core/supabase/supabase_client.dart';
+import 'package:jay_polymers_app/core/supabase/operations_commands.dart';
+import '../../../core/supabase/pages.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import '../../../core/supabase/supabase_client.dart';
 import '../../../shared/models/models.dart';
 
 int parseReceiptPaise(String text) {
@@ -118,18 +120,14 @@ Future<void> reviewReceiptReport(
     if (raw.startsWith('{')) {
       final report = jsonDecode(raw) as Map<String, dynamic>;
       id =
-          await supabase.rpc(
-                'stage_receipts',
-                params: {
-                  'p_company': report['company'],
-                  'p_year': report['fiscal_year'],
-                  'p_revision': report['revision'],
-                  'p_coverage': report['coverage'],
-                  'p_complete': report['complete'],
-                  'p_rows': report['rows'],
-                },
-              )
-              as String;
+          await OperationsCommands.stageReceipts(
+                  company: report['company'],
+                  year: report['fiscal_year'],
+                  revision: report['revision'],
+                  coverage: report['coverage'],
+                  complete: report['complete'],
+                  rows: report['rows'],
+                );
     } else {
       id = raw;
     }
@@ -161,10 +159,7 @@ Future<void> reviewReceiptReport(
       'Apply verified report',
     );
     if (decision == null) return;
-    await supabase.rpc(
-      'review_receipts',
-      params: {'p_run': id, 'p_reason': decision['Verification reason']},
-    );
+    await OperationsCommands.reviewReceipts(run: id, reason: decision['Verification reason']);
     if (context.mounted) {
       onChanged?.call();
       _message(
@@ -212,29 +207,23 @@ class SettlementActions extends StatelessWidget {
     if (values == null) return;
     try {
       if (finance) {
-        await supabase.rpc(
-          'record_manual_allocation',
-          params: {
-            'p_order': order.id,
-            'p_kind': kind,
-            'p_source': values['Allocation ID'],
-            'p_paise':
+        await OperationsCommands.recordManualAllocation(
+            order: order.id,
+            kind: kind,
+            source: values['Allocation ID'],
+            paise:
                 parseReceiptPaise(values['Amount (₹)']!) *
                 (kind == 'REVERSAL' ? -1 : 1),
-            'p_original': values['Original receipt ID'],
-            'p_reason': values[reason],
-          },
-        );
+            original: values['Original receipt ID'],
+            reason: values[reason],
+          );
       } else {
-        await supabase.rpc(
-          'fulfil_order',
-          params: {
-            'p_order': order.id,
-            'p_revision': order.currentPriceRevision,
-            'p_action': kind,
-            'p_reason': values[reason],
-          },
-        );
+        await OperationsCommands.fulfilOrder(
+            order: order.id,
+            revision: order.currentPriceRevision,
+            action: kind,
+            reason: values[reason],
+          );
       }
       if (context.mounted) {
         refresh();
@@ -254,14 +243,14 @@ class SettlementActions extends StatelessWidget {
   Future<void> _history(BuildContext context) async {
     try {
       final entries = <Map<String, dynamic>>[
-        ...await supabase
+        ...await allRows(supabase
             .from('settlement_events')
             .select()
-            .eq('order_id', order.id),
-        ...await supabase
+            .eq('order_id', order.id)),
+        ...await allRows(supabase
             .from('fulfilment_events')
             .select()
-            .eq('order_id', order.id),
+            .eq('order_id', order.id)),
       ]..sort((a, b) => b['recorded_at'].compareTo(a['recorded_at']));
       if (!context.mounted) return;
       await showDialog<void>(

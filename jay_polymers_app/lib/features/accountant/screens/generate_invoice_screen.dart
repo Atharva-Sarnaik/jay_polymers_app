@@ -1,3 +1,4 @@
+import '../../../shared/widgets/invoice_details_dialog.dart';
 // ─────────────────────────────────────────────────────────────
 // generate_invoice_screen.dart — Accountant: generate GST invoice
 // ─────────────────────────────────────────────────────────────
@@ -30,6 +31,13 @@ class GenerateInvoiceScreen extends ConsumerStatefulWidget {
 }
 
 class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
+  Map<String,String> _printDetails = {};
+  @override
+  void didUpdateWidget(covariant GenerateInvoiceScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.orderId!=widget.orderId) _printDetails={};
+  }
+
   bool _generating = false;
   final _currencyFmt = NumberFormat.currency(
     locale: 'en_IN',
@@ -42,7 +50,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
     setState(() => _generating = true);
     var recovery = 'Invoice issued. Reprint from the order without issuing again.';
     try {
-      final bytes = await BillingCommands.issue(order,capability);
+      final bytes = await BillingCommands.issue(order,capability,details:_printDetails);
       if (!mounted) return;
       if (bytes == null) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Voucher matches the original invoice.')));
@@ -341,6 +349,20 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                       ),
 
                       const SizedBox(height: 20),
+                      if (order.invoiceStage == null && order.tallySyncStatus != 'POSTED')
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.local_shipping_outlined),
+                          label: Text(_printDetails.isEmpty
+                            ? (isTallyMode ? 'Delivery & references (automatic balance)'
+                                : 'Delivery, references & balance (optional)')
+                            : 'Edit invoice details (${_printDetails.length})'),
+                          onPressed: _generating ? null : () async {
+                            final result = await invoiceDetailsDialog(context, _printDetails, automatic: isTallyMode);
+                            if (mounted && result!=null && order.id==widget.orderId) {
+                              setState(()=>_printDetails=result);
+                            }
+                          },
+                        ),
                       if (capability.hasError)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 12),
