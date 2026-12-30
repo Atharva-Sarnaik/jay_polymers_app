@@ -192,8 +192,16 @@ def main():
               update app_settings set default_gst_rate_pct=12,require_chit_before_invoice=true;
             """)
             sql(f"update variants set tally_stock_item_name=null,tally_guid=null where id='{var_id}'")
+            # Local PostgreSQL lacks Supabase's safeupdate hook. Also check the
+            # deployed function body so unqualified updates cannot regress.
+            bump=sql("select lower(prosrc) from pg_proc where oid='public.catalog_bump()'::regprocedure")
+            assert 'where singleton is true' in ' '.join(bump.split()), bump
+            revision="select revision from catalog_revision where singleton"
+            before=int(sql(revision))
             link=f"map_variant_tally_stock_item('{var_id}','Pipe 1',{version},'Sandbox Co','guid-v1')"
             assert json.loads(sql(rpc(link).replace(admin_id,accountant)))['updated_count']==1
+            assert int(sql(revision))==before+1
+            assert_fails("begin; delete from catalog_revision where singleton; update variants set mrp=mrp where id='"+var_id+"'; rollback;",'revision row is missing','missing catalog counter')
             sql(f"update variants set tally_stock_item_name=null,tally_guid=null where id='{var_id}'")
             row=dict(id=var_id,version=int(sql(f"select catalog_version from variants where id='{var_id}'")),
                      item='Pipe 1',guid='guid-v1',unit='Nos')

@@ -91,6 +91,38 @@ void main() {
       expect(calls, 2);
     },
   );
+  test(
+    'Supabase safe update rejection stops once and identifies migration 048',
+    () async {
+      const error = PostgrestException(
+        message: 'UPDATE requires a WHERE clause',
+        code: '21000',
+      );
+      var calls = 0;
+      await expectLater(
+        saveStockLinks(
+          [
+            {'id': 'a'},
+            {'id': 'b'},
+          ],
+          (links) async {
+            calls++;
+            throw error;
+          },
+          (_) => fail('No save confirmed'),
+        ),
+        throwsA(same(error)),
+      );
+      expect(calls, 1);
+      expect(stockMatchError(error), contains('048'));
+      expect(
+        stockMatchError(
+          const PostgrestException(message: 'different error', code: '21000'),
+        ),
+        isNot(contains('048')),
+      );
+    },
+  );
   test('migration guidance does not expose database details', () {
     final msg = stockMatchError(
       const PostgrestException(message: 'secret row', code: 'PGRST202'),

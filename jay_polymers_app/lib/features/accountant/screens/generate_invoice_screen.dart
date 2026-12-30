@@ -1,3 +1,6 @@
+import '../../../core/supabase/pages.dart';
+import '../../../core/tally/stock_auto_match.dart';
+import '../../../core/tally/tally_gateway.dart';
 import '../../../shared/widgets/invoice_details_dialog.dart';
 // ─────────────────────────────────────────────────────────────
 // generate_invoice_screen.dart — Accountant: generate GST invoice
@@ -79,6 +82,46 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
     symbol: '₹',
     decimalDigits: 2,
   );
+
+  bool _matching = false;
+  Future<void> _matchOrder(Order order, TallyConfig cfg) async {
+    if (_matching || _generating) return;
+    setState(() => _matching = true);
+    var message = '';
+    var currentItem = '';
+    try {
+      final rows = await allRows(supabase.from('variants').select()
+          .eq('is_active', true));
+      final items = await TallyGateway.forConfig(cfg).fetchStockItems(cfg.companyName);
+      final ids = order.lineItems.map((line) => line.variantId).toSet();
+      // Check duplicates across the full catalog before restricting writes.
+      final links = planStockLinks(rows.map(Variant.fromJson).toList(), items)
+          .where((link) => ids.contains(link['id'])).toList();
+      if (!mounted || widget.orderId != order.id) return;
+      final saved = await saveStockLinks(links, (batch) async {
+        if (!mounted || widget.orderId != order.id) throw StateError('Order changed');
+        currentItem = batch.length == 1 ? batch.single['item'] as String : '';
+        return await supabase.rpc('match_tally_stock_batch', params: {
+          'p_matches': batch,
+          'p_expected_config_version': cfg.configVersion,
+          'p_expected_company_name': cfg.companyName,
+        });
+      }, (_) {});
+      message = 'Saved $saved exact links. Review any remaining items in Tally Sync.';
+    } catch (error) {
+      message = '$currentItem ${stockMatchError(error)}'.trim();
+    } finally {
+      if (mounted) {
+        setState(() => _matching = false);
+        if (widget.orderId == order.id) {
+          ref.invalidate(invoiceTallyMappingCheckProvider(order.id));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(message), duration: const Duration(seconds: 12),
+          ));
+        }
+      }
+    }
+  }
 
   Future<void> _generate(Order order, TallyCapabilityState capability) async {
     if (_generating) return;
@@ -462,6 +505,8 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                           final isAdmin = ref.watch(roleProvider) == AppRole.admin;
                           final settings = capability.appSettings;
                           final missing = <String>[];
+                          var hasMissingItems = false;
+                          var checkingLinks = false;
                           final showPreflight =
                               order.invoiceStage == null &&
                               order.tallySyncStatus != 'POSTED' &&
@@ -496,9 +541,12 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                                   tallyConfig.companyName.trim().isEmpty) {
                                 missing.add('Tally Company, Sales Voucher Type, or Sales Ledger is blank (Tally Settings).');
                               }
-                              final mapCheck = ref
-                                  .watch(invoiceTallyMappingCheckProvider(order.id))
-                                  .valueOrNull;
+                              final check = ref.watch(invoiceTallyMappingCheckProvider(order.id));
+                              checkingLinks = check.isLoading || check.hasError;
+                              if (check.hasError) {
+                                missing.add('Could not verify Tally links. Refresh before posting.');
+                              }
+                              final mapCheck = check.valueOrNull;
                               if (mapCheck != null) {
                                 if (!mapCheck.dealerMapped) {
                                   missing.add(
@@ -506,6 +554,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                                   );
                                 }
                                 if (mapCheck.unmappedItems.isNotEmpty) {
+                                  hasMissingItems = true;
                                   final preview = mapCheck.unmappedItems.take(5).join(', ');
                                   final extra = mapCheck.unmappedItems.length > 5
                                       ? ' (+${mapCheck.unmappedItems.length - 5} more)'
@@ -533,7 +582,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                               (order.invoiceStage != 'READY' ||
                                   order.tallySyncStatus == 'POSTED');
                           final canClick =
-                              !_generating &&
+                              !_generating && !_matching && !checkingLinks && !hasMissingItems &&
                               (needsPdfRecovery ||
                                   (capability.canIssueInvoice &&
                                       (isEligible || canResume)));
@@ -617,6 +666,12 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                                             child: const Text('Business Settings'),
                                           ),
                                           if (isTallyMode) ...[
+                                            if (hasMissingItems && tallyConfig != null && capability.canMatchMasters)
+                                              TextButton(
+                                                onPressed: _matching || checkingLinks || _generating
+                                                    ? null : () => _matchOrder(order, tallyConfig),
+                                                child: Text(_matching ? 'Matching…' : 'Match this order'),
+                                              ),
                                             TextButton(
                                               onPressed: () async {
                                                 await context.push(

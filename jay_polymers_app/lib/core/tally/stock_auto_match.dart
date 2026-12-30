@@ -93,6 +93,12 @@ String stockMatchError(Object error) {
     if (code == 'PGRST202' || code == '42883' || code == 'PGRST203') {
       return 'Stock mapping function unavailable. Apply migration 047 and refresh the API schema. [$code]';
     }
+    if (code == '21000' &&
+        error.message.toLowerCase().contains(
+          'update requires a where clause',
+        )) {
+      return 'Supabase blocked the catalog revision update [21000]. Ask the database owner to apply migration 048, then refresh and retry.';
+    }
     if (code == '42501' || error.message.toLowerCase().contains('forbidden')) {
       return 'Check accountant or admin access and mapping permissions. [$code]';
     }
