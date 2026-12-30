@@ -347,6 +347,7 @@ void main() {
       ProviderScope(
         overrides: [
           orderDetailProvider(order.id).overrideWith((ref) async => order),
+          roleProvider.overrideWith((ref) => AppRole.accountant),
           tallyConfigProvider.overrideWith((ref) => future.future),
           appSettingsProvider.overrideWith((ref) async => validSettings),
         ],
@@ -378,6 +379,7 @@ void main() {
       ProviderScope(
         overrides: [
           orderDetailProvider(order.id).overrideWith((ref) async => order),
+          roleProvider.overrideWith((ref) => AppRole.accountant),
           tallyConfigProvider.overrideWith((ref) async => tallyCfg),
           appSettingsProvider.overrideWith((ref) async => validSettings),
         ],
@@ -497,6 +499,7 @@ void main() {
       ProviderScope(
         overrides: [
           orderDetailProvider(order.id).overrideWith((ref) async => order),
+          roleProvider.overrideWith((ref) => AppRole.accountant),
           tallyConfigProvider.overrideWith((ref) async => standaloneCfg),
           appSettingsProvider.overrideWith((ref) async => validSettings),
         ],
@@ -703,6 +706,7 @@ void main() {
       ProviderScope(
         overrides: [
           orderDetailProvider('ord-rec-1').overrideWith((ref) async => postedPendingPdf),
+          roleProvider.overrideWith((ref) => AppRole.accountant),
           tallyConfigProvider.overrideWith((ref) async => cfg),
           appSettingsProvider.overrideWith((ref) async => settings),
         ],

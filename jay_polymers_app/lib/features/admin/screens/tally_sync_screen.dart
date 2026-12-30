@@ -1,3 +1,4 @@
+import '../../../core/tally/stock_auto_match.dart';
 import '../../../core/supabase/pages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +38,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   String? _loadedCompanyName;
   final _variantSearchCtrl = TextEditingController();
   String _variantQuery = '';
+  bool _unmappedVariantsOnly = false;
 
   @override
   void initState() {
@@ -532,56 +534,38 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     final cap = _capability();
     if (!cap.canMatchMasters) return;
     setState(() => _syncing = true);
-    int matched = 0;
-    int skippedAmbiguous = 0;
+    var saved = 0;
     try {
       final bound = _requireLoadedConfig(cap);
-      final localNameCounts = <String, int>{};
-      for (final v in _variants) {
-        final key = v.name.trim().toLowerCase();
-        localNameCounts[key] = (localNameCounts[key] ?? 0) + 1;
-      }
-      for (final v in _variants) {
-        if (v.tallyStockItemName != null && v.tallyStockItemName!.isNotEmpty) continue;
-        final decision = TallyMasterMatcher.matchVariant(
-          variant: v,
-          items: _tallyItems,
-          localDuplicateNameCount: localNameCounts[v.name.trim().toLowerCase()] ?? 1,
-        );
-        if (!decision.isAutoLinkSafe) {
-          if (decision.confidence == MatchConfidence.ambiguous ||
-              decision.confidence == MatchConfidence.conflict) {
-            skippedAmbiguous++;
-          }
-          continue;
-        }
-        final item = decision.candidate!;
-        final mapRes = await supabase.rpc('map_variant_tally_stock_item', params: {
-          'p_variant_id': v.id,
-          'p_stock_item_name': item.name,
+      final links = planStockLinks(_variants, _tallyItems);
+      final pending = _variants.where((v) => (v.tallyStockItemName ?? '').trim().isEmpty).length;
+      await saveStockLinks(links, (batch) async {
+        if (!mounted) throw StateError('Screen closed');
+        _requireLoadedConfig(_capability());
+        return await supabase.rpc('match_tally_stock_batch', params: {
+          'p_matches': batch,
           'p_expected_config_version': bound.version,
           'p_expected_company_name': bound.company,
-          'p_guid': item.guid,
         });
-        if (((mapRes as Map)['updated_count'] as num?)?.toInt() == 1) {
-          matched++;
-        }
-      }
+      }, (count) => saved = count);
+      if (!mounted) return;
       await _loadAll();
-      if (mounted) {
-        final msg = skippedAmbiguous > 0
-            ? 'Auto-matched $matched stock item(s); skipped $skippedAmbiguous ambiguous match(es) for manual selection.'
-            : 'Auto-matched $matched stock item(s)!';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg), backgroundColor: AppTheme.statusSuccess),
-        );
-      }
+      if (!mounted || _error != null) return;
+      final remaining = _variants.where((v) => (v.tallyStockItemName ?? '').trim().isEmpty).length;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Saved $saved of $pending pending links. $remaining unmapped. '
+            'Review duplicate names, units, HSN and existing links before manual mapping.'),
+      ));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Stock auto-match incomplete. Review mappings before retrying. [TLY-04]'), backgroundColor: AppTheme.errorRed),
-        );
-      }
+      if (!mounted) return;
+      final reason = stockMatchError(e);
+      await _loadAll();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 12),
+        content: Text('Auto-Match stopped. $saved confirmed. $reason'),
+        backgroundColor: AppTheme.errorRed,
+      ));
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
@@ -699,27 +683,54 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       nameOf: (l) => l.name,
     );
     if (res == null || res.action == ManualMappingAction.cancel) return;
-    final bound = _requireLoadedConfig(_capability());
-    if (res.action == ManualMappingAction.unlink) {
-      await supabase.rpc('unlink_customer_tally_ledger', params: {
+    try {
+      final bound = _requireLoadedConfig(_capability());
+      if (res.action == ManualMappingAction.unlink) {
+        await supabase.rpc('unlink_customer_tally_ledger', params: {
+          'p_customer_id': c.id,
+          'p_expected_config_version': bound.version,
+          'p_expected_company_name': bound.company,
+          'p_reason': 'Manual unlink from Tally Master Sync',
+        });
+        await _loadAll();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Unlinked ledger for ${c.name}.')),
+          );
+        }
+        return;
+      }
+      if (res.selected == null) return;
+      final ledger = res.selected!;
+      final rpcRes = await supabase.rpc('map_customer_tally_ledger', params: {
         'p_customer_id': c.id,
+        'p_ledger_name': ledger.name,
         'p_expected_config_version': bound.version,
         'p_expected_company_name': bound.company,
-        'p_reason': 'Manual unlink from Tally Master Sync',
-      });
+        'p_guid': ledger.guid,
+      }) as Map;
+      if ((rpcRes['updated_count'] as num?)?.toInt() != 1) {
+        throw StateError('Mapping RPC updated ${rpcRes['updated_count']} rows.');
+      }
       await _loadAll();
-      return;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Mapped ${c.name} → ${ledger.name}'),
+            backgroundColor: AppTheme.statusSuccess,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not save ledger mapping: $e'),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+      }
     }
-    if (res.selected == null) return;
-    final ledger = res.selected!;
-    await supabase.rpc('map_customer_tally_ledger', params: {
-      'p_customer_id': c.id,
-      'p_ledger_name': ledger.name,
-      'p_expected_config_version': bound.version,
-      'p_expected_company_name': bound.company,
-      'p_guid': ledger.guid,
-    });
-    await _loadAll();
   }
 
   Future<void> _pickManualStockItem(Variant v) async {
@@ -733,27 +744,54 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       nameOf: (i) => i.name,
     );
     if (res == null || res.action == ManualMappingAction.cancel) return;
-    final bound = _requireLoadedConfig(_capability());
-    if (res.action == ManualMappingAction.unlink) {
-      await supabase.rpc('unlink_variant_tally_stock_item', params: {
+    try {
+      final bound = _requireLoadedConfig(_capability());
+      if (res.action == ManualMappingAction.unlink) {
+        await supabase.rpc('unlink_variant_tally_stock_item', params: {
+          'p_variant_id': v.id,
+          'p_expected_config_version': bound.version,
+          'p_expected_company_name': bound.company,
+          'p_reason': 'Manual unlink from Tally Master Sync',
+        });
+        await _loadAll();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Unlinked stock item for ${v.name}.')),
+          );
+        }
+        return;
+      }
+      if (res.selected == null) return;
+      final item = res.selected!;
+      final rpcRes = await supabase.rpc('map_variant_tally_stock_item', params: {
         'p_variant_id': v.id,
+        'p_stock_item_name': item.name,
         'p_expected_config_version': bound.version,
         'p_expected_company_name': bound.company,
-        'p_reason': 'Manual unlink from Tally Master Sync',
-      });
+        'p_guid': item.guid,
+      }) as Map;
+      if ((rpcRes['updated_count'] as num?)?.toInt() != 1) {
+        throw StateError('Mapping RPC updated ${rpcRes['updated_count']} rows.');
+      }
       await _loadAll();
-      return;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Mapped ${v.name} → ${item.name}'),
+            backgroundColor: AppTheme.statusSuccess,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not save stock item mapping: $e'),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+      }
     }
-    if (res.selected == null) return;
-    final item = res.selected!;
-    await supabase.rpc('map_variant_tally_stock_item', params: {
-      'p_variant_id': v.id,
-      'p_stock_item_name': item.name,
-      'p_expected_config_version': bound.version,
-      'p_expected_company_name': bound.company,
-      'p_guid': item.guid,
-    });
-    await _loadAll();
   }
 
   @override
@@ -951,11 +989,26 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                     // Tab 2: Variants
                     Builder(
                       builder: (context) {
-                        final filteredVariants = _variantQuery.isEmpty
-                            ? _variants
-                            : _variants
-                                .where((v) => v.name.toLowerCase().contains(_variantQuery.toLowerCase()))
-                                .toList();
+                        final mappedCount = _variants
+                            .where((v) =>
+                                v.tallyStockItemName != null &&
+                                v.tallyStockItemName!.trim().isNotEmpty)
+                            .length;
+                        final unmappedCount = _variants.length - mappedCount;
+                        final filteredVariants = _variants.where((v) {
+                          if (_unmappedVariantsOnly &&
+                              v.tallyStockItemName != null &&
+                              v.tallyStockItemName!.trim().isNotEmpty) {
+                            return false;
+                          }
+                          if (_variantQuery.isNotEmpty &&
+                              !v.name
+                                  .toLowerCase()
+                                  .contains(_variantQuery.toLowerCase())) {
+                            return false;
+                          }
+                          return true;
+                        }).toList();
                         return Column(
                           children: [
                             Padding(
@@ -984,7 +1037,17 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                               child: Wrap(
                                 spacing: 10,
                                 runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
+                                  FilterChip(
+                                    label: Text('Unmapped ($unmappedCount)'),
+                                    selected: _unmappedVariantsOnly,
+                                    onSelected: (v) => setState(() => _unmappedVariantsOnly = v),
+                                  ),
+                                  Text(
+                                    'Mapped: $mappedCount / ${_variants.length}',
+                                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                  ),
                                   AppSecondaryButton(
                                     label: 'Auto-Match (${_tallyItems.length} in Tally)',
                                     icon: Icons.auto_fix_high_rounded,
@@ -1065,8 +1128,10 @@ class ManualMappingResult<T> {
   const ManualMappingResult({required this.action, this.selected});
 }
 
-/// Safe manual mapping dialog (`T12`): handles deleted/renamed entries explicitly,
-/// never throws when saving without a valid selection, and offers audited Unlink.
+/// Safe manual mapping dialog (`T12`): searchable picker (handles 2,000+ Tally
+/// items and duplicate names without Dropdown assertions), handles deleted/renamed
+/// entries explicitly, never throws when saving without a valid selection, and offers
+/// audited Unlink.
 Future<ManualMappingResult<T>?> showManualMappingDialog<T>({
   required BuildContext context,
   required String title,
@@ -1076,79 +1141,136 @@ Future<ManualMappingResult<T>?> showManualMappingDialog<T>({
   required String Function(T) nameOf,
 }) {
   final hasCurrent = currentName != null && currentName.trim().isNotEmpty;
-  final currentPresent = hasCurrent && options.any((o) => nameOf(o) == currentName);
-  String? selected = currentPresent ? currentName : null;
+  final currentIdx = hasCurrent
+      ? options.indexWhere((o) => nameOf(o) == currentName)
+      : -1;
+  int? selectedIdx = currentIdx >= 0 ? currentIdx : null;
+  String search = '';
 
   return showDialog<ManualMappingResult<T>>(
     context: context,
     builder: (_) => StatefulBuilder(
-      builder: (ctx, setDlgState) => AlertDialog(
-        title: Text(title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (hasCurrent && !currentPresent)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  'Existing mapping "$currentName" is missing or renamed in Tally. Select a replacement or unlink.',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.warningOrange, fontWeight: FontWeight.w600),
+      builder: (ctx, setDlgState) {
+        final q = search.trim().toLowerCase();
+        final matches = <int>[
+          for (var i = 0; i < options.length; i++)
+            if (q.isEmpty || nameOf(options[i]).toLowerCase().contains(q)) i,
+        ];
+        return AlertDialog(
+          title: Text(title),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (hasCurrent && currentIdx < 0)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      'Existing mapping "$currentName" is missing or renamed in Tally. Select a replacement or unlink.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.warningOrange,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                TextField(
+                  decoration: InputDecoration(
+                    labelText: 'Search $fieldLabel (${options.length})',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setDlgState(() => search = v),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 260,
+                  child: matches.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No matching Tally entry.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: matches.length,
+                          itemBuilder: (_, rowIdx) {
+                            final idx = matches[rowIdx];
+                            final label = nameOf(options[idx]);
+                            final isSelected = selectedIdx == idx;
+                            return ListTile(
+                              dense: true,
+                              selected: isSelected,
+                              leading: Icon(
+                                isSelected
+                                    ? Icons.radio_button_checked
+                                    : Icons.radio_button_off,
+                                size: 18,
+                                color: isSelected
+                                    ? AppTheme.accentPrimary
+                                    : AppTheme.textMuted,
+                              ),
+                              title: Text(
+                                label,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                              onTap: () =>
+                                  setDlgState(() => selectedIdx = idx),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            if (hasCurrent)
+              TextButton(
+                onPressed: () => Navigator.pop(
+                  ctx,
+                  ManualMappingResult<T>(action: ManualMappingAction.unlink),
+                ),
+                child: const Text(
+                  'Unlink',
+                  style: TextStyle(color: AppTheme.errorRed),
                 ),
               ),
-            DropdownButtonFormField<String>(
-              initialValue: selected,
-              isExpanded: true,
-              decoration: InputDecoration(labelText: fieldLabel),
-              items: options
-                  .map((o) => DropdownMenuItem(value: nameOf(o), child: Text(nameOf(o))))
-                  .toList(),
-              onChanged: (v) => setDlgState(() => selected = v),
-            ),
-          ],
-        ),
-        actions: [
-          if (hasCurrent)
             TextButton(
               onPressed: () => Navigator.pop(
                 ctx,
-                ManualMappingResult<T>(action: ManualMappingAction.unlink),
+                ManualMappingResult<T>(action: ManualMappingAction.cancel),
               ),
-              child: const Text('Unlink', style: TextStyle(color: AppTheme.errorRed)),
+              child: const Text('Cancel'),
             ),
-          TextButton(
-            onPressed: () => Navigator.pop(
-              ctx,
-              ManualMappingResult<T>(action: ManualMappingAction.cancel),
-            ),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (selected == null) {
+            ElevatedButton(
+              onPressed: () {
+                if (selectedIdx == null ||
+                    selectedIdx! < 0 ||
+                    selectedIdx! >= options.length) {
+                  Navigator.pop(
+                    ctx,
+                    ManualMappingResult<T>(action: ManualMappingAction.cancel),
+                  );
+                  return;
+                }
                 Navigator.pop(
                   ctx,
-                  ManualMappingResult<T>(action: ManualMappingAction.cancel),
+                  ManualMappingResult<T>(
+                    action: ManualMappingAction.save,
+                    selected: options[selectedIdx!],
+                  ),
                 );
-                return;
-              }
-              final match = options.where((o) => nameOf(o) == selected).firstOrNull;
-              if (match == null) {
-                Navigator.pop(
-                  ctx,
-                  ManualMappingResult<T>(action: ManualMappingAction.cancel),
-                );
-                return;
-              }
-              Navigator.pop(
-                ctx,
-                ManualMappingResult<T>(action: ManualMappingAction.save, selected: match),
-              );
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
     ),
   );
 }

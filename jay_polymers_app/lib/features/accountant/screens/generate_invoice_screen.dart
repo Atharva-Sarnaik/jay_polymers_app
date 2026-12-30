@@ -11,7 +11,9 @@ import 'package:printing/printing.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/config/app_settings_provider.dart';
+import '../../../core/auth/auth_provider.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/supabase/supabase_client.dart';
 import '../../../core/tally/tally_capability.dart';
 
 import '../../../core/theme/app_theme.dart';
@@ -20,6 +22,39 @@ import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
 import '../../admin/screens/tally_settings_screen.dart';
 import 'order_detail_screen.dart';
+
+/// Lightweight read-only check of Tally master mappings for this order.
+final invoiceTallyMappingCheckProvider = FutureProvider.autoDispose
+    .family<({bool dealerMapped, List<String> unmappedItems}), String>((
+      ref,
+      orderId,
+    ) async {
+      final data = await supabase
+          .from('orders')
+          .select('''
+            customers(tally_ledger_name),
+            order_line_items(variants(name, tally_stock_item_name))
+          ''')
+          .eq('id', orderId)
+          .maybeSingle();
+      if (data == null) {
+        return (dealerMapped: true, unmappedItems: const <String>[]);
+      }
+      final cust = data['customers'] as Map<String, dynamic>?;
+      final ledger = (cust?['tally_ledger_name'] as String? ?? '').trim();
+      final items = (data['order_line_items'] as List<dynamic>? ?? const []);
+      final unmapped = <String>[];
+      for (final raw in items) {
+        final line = raw as Map<String, dynamic>;
+        final v = line['variants'] as Map<String, dynamic>?;
+        final name = (v?['name'] as String? ?? 'Unknown item').trim();
+        final stock = (v?['tally_stock_item_name'] as String? ?? '').trim();
+        if (stock.isEmpty && !unmapped.contains(name)) {
+          unmapped.add(name);
+        }
+      }
+      return (dealerMapped: ledger.isNotEmpty, unmappedItems: unmapped);
+    });
 
 class GenerateInvoiceScreen extends ConsumerStatefulWidget {
   final String orderId;
@@ -424,13 +459,66 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                         ),
                       Builder(
                         builder: (context) {
+                          final isAdmin = ref.watch(roleProvider) == AppRole.admin;
+                          final settings = capability.appSettings;
+                          final missing = <String>[];
+                          final showPreflight =
+                              order.invoiceStage == null &&
+                              order.tallySyncStatus != 'POSTED' &&
+                              order.status != 'INVOICED' &&
+                              order.status != 'SENT_TO_CUSTOMER';
+                          final requireChit =
+                              settings?.requireChitBeforeInvoice ?? true;
+                          if (showPreflight) {
+                            if (settings != null && settings.id.isNotEmpty) {
+                              if (settings.companyName.trim().isEmpty) {
+                                missing.add('Company Name is missing (Business Settings).');
+                              }
+                              if (settings.sellerGstin.trim().isEmpty) {
+                                missing.add('Seller GSTIN is missing (Business Settings).');
+                              }
+                              if (settings.sellerAddress.trim().isEmpty) {
+                                missing.add('Seller Address is missing (Business Settings).');
+                              }
+                            }
+                            if (requireChit &&
+                                (order.chitPdfUrl == null ||
+                                    order.chitPdfUrl!.trim().isEmpty)) {
+                              missing.add('Warehouse chit must be generated before invoicing.');
+                            }
+                            if (isTallyMode && tallyConfig != null) {
+                              if (tallyConfig.workerModeEnabled ||
+                                  tallyConfig.directClientTallyDisabled) {
+                                missing.add('Direct Tally posting is disabled in Tally Settings.');
+                              }
+                              if (tallyConfig.salesVoucherType.trim().isEmpty ||
+                                  tallyConfig.salesLedgerName.trim().isEmpty ||
+                                  tallyConfig.companyName.trim().isEmpty) {
+                                missing.add('Tally Company, Sales Voucher Type, or Sales Ledger is blank (Tally Settings).');
+                              }
+                              final mapCheck = ref
+                                  .watch(invoiceTallyMappingCheckProvider(order.id))
+                                  .valueOrNull;
+                              if (mapCheck != null) {
+                                if (!mapCheck.dealerMapped) {
+                                  missing.add(
+                                    'Dealer "${order.customerName ?? ''}" has no Tally Ledger Name mapped (Tally Sync).',
+                                  );
+                                }
+                                if (mapCheck.unmappedItems.isNotEmpty) {
+                                  final preview = mapCheck.unmappedItems.take(5).join(', ');
+                                  final extra = mapCheck.unmappedItems.length > 5
+                                      ? ' (+${mapCheck.unmappedItems.length - 5} more)'
+                                      : '';
+                                  missing.add(
+                                    'Unmapped Tally stock item(s): $preview$extra (Tally Sync).',
+                                  );
+                                }
+                              }
+                            }
+                          }
                           final needsPdfRecovery =
                               order.invoiceStage == 'PDF_PENDING';
-                          final requireChit =
-                              capability
-                                  .appSettings
-                                  ?.requireChitBeforeInvoice ??
-                              true;
                           final isEligible =
                               order.lineItems.isNotEmpty &&
                               order.status != 'INVOICED' &&
@@ -466,6 +554,111 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (missing.isNotEmpty)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.statusPendingBg,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: AppTheme.warningOrange.withValues(alpha: 0.45),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Row(
+                                        children: [
+                                          Icon(
+                                            Icons.checklist_rounded,
+                                            color: AppTheme.warningOrange,
+                                            size: 18,
+                                          ),
+                                          SizedBox(width: 8),
+                                          Text(
+                                            'Complete these before generating invoice:',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.textPrimary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      for (final m in missing)
+                                        Padding(
+                                          padding: const EdgeInsets.only(bottom: 3),
+                                          child: Text(
+                                            '• $m',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      const SizedBox(height: 4),
+                                      Wrap(
+                                        spacing: 8,
+                                        children: [
+                                          TextButton(
+                                            onPressed: () async {
+                                              await context.push(
+                                                isAdmin
+                                                    ? AppRoutes.adminSettings
+                                                    : AppRoutes.accountantSettings,
+                                              );
+                                              if (mounted) {
+                                                ref.invalidate(appSettingsProvider);
+                                                ref.invalidate(invoiceTallyMappingCheckProvider(order.id));
+                                              }
+                                            },
+                                            child: const Text('Business Settings'),
+                                          ),
+                                          if (isTallyMode) ...[
+                                            TextButton(
+                                              onPressed: () async {
+                                                await context.push(
+                                                  isAdmin
+                                                      ? AppRoutes.adminTallySettings
+                                                      : AppRoutes.accountantTallySettings,
+                                                );
+                                                if (mounted) {
+                                                  ref.invalidate(tallyConfigProvider);
+                                                  ref.invalidate(invoiceTallyMappingCheckProvider(order.id));
+                                                }
+                                              },
+                                              child: const Text('Tally Settings'),
+                                            ),
+                                            TextButton(
+                                              onPressed: () async {
+                                                await context.push(
+                                                  isAdmin
+                                                      ? AppRoutes.adminTallySync
+                                                      : AppRoutes.accountantTallySync,
+                                                );
+                                                if (mounted) {
+                                                  ref.invalidate(invoiceTallyMappingCheckProvider(order.id));
+                                                }
+                                              },
+                                              child: const Text('Tally Sync'),
+                                            ),
+                                          ],
+                                          TextButton.icon(
+                                            onPressed: () {
+                                              ref.invalidate(appSettingsProvider);
+                                              ref.invalidate(tallyConfigProvider);
+                                              ref.invalidate(invoiceTallyMappingCheckProvider(order.id));
+                                            },
+                                            icon: const Icon(Icons.refresh_rounded, size: 15),
+                                            label: const Text('Refresh'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               if (needsPdfRecovery)
                                 Container(
                                   margin: const EdgeInsets.only(bottom: 12),

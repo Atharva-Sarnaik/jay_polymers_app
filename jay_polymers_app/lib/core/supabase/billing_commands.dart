@@ -57,6 +57,40 @@ abstract final class BillingCommands {
     );
   }
 
+  /// Maps known pre-send `reserve_invoice_day` / `issue_invoice` failures to
+  /// clear actionable guidance. Post-reservation errors keep safe recovery text.
+  static String? describeReserveError(Object error) {
+    final lower = error.toString().toLowerCase();
+    if (lower.contains('tally route or master setup required')) {
+      return 'Tally setup incomplete: map the dealer’s Tally Ledger Name and every item’s Tally Stock Item Name in Tally Sync, and verify Company Name, Sales Voucher Type, and Sales Ledger in Tally Settings.';
+    }
+    if (lower.contains('incomplete seller profile')) {
+      return 'Seller profile incomplete: fill Company Name, Seller GSTIN, and Seller Address in Business Settings.';
+    }
+    if (lower.contains('order not ready for issuance')) {
+      return 'Order is not ready for invoicing: generate the warehouse chit first (if required), confirm discounts/tax are saved, and refresh the order.';
+    }
+    if (lower.contains('stale order')) {
+      return 'This order was updated elsewhere. Refresh the order before generating the invoice.';
+    }
+    if (lower.contains('customer inactive or credit exceeded')) {
+      return 'Dealer account is inactive or exceeds its configured credit limit.';
+    }
+    if (lower.contains('issuer not authorized or stale')) {
+      return 'Invoice / Tally mode configuration changed or is unauthorized. Refresh Tally Settings and try again.';
+    }
+    if (lower.contains('original tally route required')) {
+      return 'Tally configuration changed after reservation. Restore the original Tally route before verifying or finishing.';
+    }
+    if (lower.contains('invalid invoice print details')) {
+      return 'Invalid delivery or reference details. Check field lengths and try again.';
+    }
+    if (lower.contains('forbidden')) {
+      return 'Only active Admin or Accountant accounts can issue invoices.';
+    }
+    return null;
+  }
+
   /// Null indicates a completed voucher verification with no print request.
   static Future<Uint8List?> issue(
     Order order,
@@ -66,19 +100,27 @@ abstract final class BillingCommands {
     var recovery =
         'Refresh the order and verify the original invoice before retrying.';
     try {
-      Future<Map<String, dynamic>> reserve() async => Map<String, dynamic>.from(
-        await supabase.rpc(
-              'reserve_invoice_day',
-              params: {
-                'p_order': order.id,
-                'p_revision': order.currentPriceRevision,
-                'p_details': details,
-                'p_mode': capability.issuerMode.name.toUpperCase(),
-                'p_version': capability.configVersion,
-              },
-            )
-            as Map,
-      );
+      Future<Map<String, dynamic>> reserve() async {
+        try {
+          return Map<String, dynamic>.from(
+            await supabase.rpc(
+                  'reserve_invoice_day',
+                  params: {
+                    'p_order': order.id,
+                    'p_revision': order.currentPriceRevision,
+                    'p_details': details,
+                    'p_mode': capability.issuerMode.name.toUpperCase(),
+                    'p_version': capability.configVersion,
+                  },
+                )
+                as Map,
+          );
+        } catch (e) {
+          final friendly = describeReserveError(e);
+          if (friendly != null) throw BillingFailure(friendly);
+          rethrow;
+        }
+      }
       var job = await reserve();
       final snap = job['snapshot'] as Map<String, dynamic>;
       final frozen = Order.fromJson(snap['order']);
@@ -230,6 +272,8 @@ abstract final class BillingCommands {
       final bytes = await StorageService.downloadOrderInvoiceBytes(order.id);
 
       return bytes;
+    } on BillingFailure {
+      rethrow;
     } catch (_) {
       throw BillingFailure(recovery);
     }

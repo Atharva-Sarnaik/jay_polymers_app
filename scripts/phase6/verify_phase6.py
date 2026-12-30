@@ -191,6 +191,35 @@ def main():
                 on conflict (id) do update set role='accountant',is_active=true,lifecycle_state='ACTIVE';
               update app_settings set default_gst_rate_pct=12,require_chit_before_invoice=true;
             """)
+            sql(f"update variants set tally_stock_item_name=null,tally_guid=null where id='{var_id}'")
+            link=f"map_variant_tally_stock_item('{var_id}','Pipe 1',{version},'Sandbox Co','guid-v1')"
+            assert json.loads(sql(rpc(link).replace(admin_id,accountant)))['updated_count']==1
+            sql(f"update variants set tally_stock_item_name=null,tally_guid=null where id='{var_id}'")
+            row=dict(id=var_id,version=int(sql(f"select catalog_version from variants where id='{var_id}'")),
+                     item='Pipe 1',guid='guid-v1',unit='Nos')
+            def batch(rows,company='Sandbox Co'):
+                return rpc(f"match_tally_stock_batch('{json.dumps(rows)}',{version},'{company}')").replace(admin_id,accountant)
+            assert_fails(batch([row],'Other'),'configuration','wrong company')
+            assert_fails(batch([row]).replace(accountant,cust_id),'accounting role','non-accountant')
+            for bad in [[row,row],[dict(row,unit='Box')],[dict(row,version=0)],[dict(row,item='Pipe 2')]]:
+                assert sql(batch(bad))=='0'
+            assert sql(batch([row]))=='1'
+            assert sql(batch([row]))=='0'
+            # Check the real batch size, then roll back the temporary catalog.
+            bulk=sql(f"""
+              begin;
+              insert into variants(series_id,name,mrp)
+                select '{series_id}', 'Batch item '||n, 10 from generate_series(1,2314) n;
+              grant select on variants to authenticated;
+              {as_admin.replace(admin_id,accountant)}
+              with page as (
+                select id,catalog_version as version,name as item,id::text as guid,tally_unit as unit
+                from variants where name like 'Batch item %' order by id limit 100
+              ) select match_tally_stock_batch(jsonb_agg(page),{version},'Sandbox Co') from page;
+              select count(*) from variants where name like 'Batch item %' and tally_stock_item_name=name;
+              rollback;
+            """)
+            assert bulk.splitlines()==['100','100'],bulk
             assert sql('select invoice_default_gst()::int')=='12'
             assert_fails(rpc(issue),'not ready','mandatory chit')
             sql("update app_settings set require_chit_before_invoice=false")
