@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:jay_polymers_app/core/auth/auth_provider.dart';
 import 'package:jay_polymers_app/core/config/app_config.dart';
 import 'package:jay_polymers_app/core/config/app_settings_provider.dart';
 import 'package:jay_polymers_app/core/tally/tally_client.dart';
@@ -170,6 +171,10 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              roleProvider.overrideWith((ref) => AppRole.accountant),
+              invoiceTallyMappingCheckProvider(order.id).overrideWith(
+                (ref) async => (dealerMapped: true, unmappedItems: const <String>[]),
+              ),
               orderDetailProvider(order.id).overrideWith((ref) async => order),
               tallyConfigProvider.overrideWith((ref) async => config),
               appSettingsProvider.overrideWith(

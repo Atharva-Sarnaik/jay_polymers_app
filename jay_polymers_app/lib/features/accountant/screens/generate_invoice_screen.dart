@@ -306,6 +306,24 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                                               color: AppTheme.textSecondary,
                                             ),
                                           ),
+                                          if (item.stockNotice == 'SHORT')
+                                            const Text(
+                                              '⚠ Stock short at order time',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppTheme.errorRed,
+                                              ),
+                                            )
+                                          else if (item.stockNotice == 'UNKNOWN')
+                                            const Text(
+                                              'Stock unverified at order time',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppTheme.warningOrange,
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -625,12 +643,14 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                                             size: 18,
                                           ),
                                           SizedBox(width: 8),
-                                          Text(
-                                            'Complete these before generating invoice:',
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppTheme.textPrimary,
+                                          Expanded(
+                                            child: Text(
+                                              'Complete these before generating invoice:',
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppTheme.textPrimary,
+                                              ),
                                             ),
                                           ),
                                         ],

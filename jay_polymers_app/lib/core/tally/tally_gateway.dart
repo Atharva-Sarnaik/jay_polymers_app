@@ -230,12 +230,18 @@ class WorkerTallyGateway implements TallyGateway {
   Future<List<TallyLedger>> fetchLedgers(String companyName) async {
     final res = await _runReadOnlyJob('FETCH_LEDGERS', companyName);
     final raw = res['ledgers'] as List? ?? const [];
-    return raw.whereType<Map>().map((m) => TallyLedger(
-          name: (m['name'] as String?) ?? '',
-          guid: m['guid'] as String?,
-          gstin: m['gstin'] as String?,
-          phone: m['phone'] as String?,
-        )).where((l) => l.name.isNotEmpty).toList();
+    return raw.whereType<Map>().map((m) {
+      final rawBw = m['bill_wise'];
+      // Preserve explicit boolean only; missing/non-boolean stays null (unverified).
+      final bool? billWiseStatus = rawBw is bool ? rawBw : null;
+      return TallyLedger(
+        name: (m['name'] as String?) ?? '',
+        guid: m['guid'] as String?,
+        gstin: m['gstin'] as String?,
+        billWiseStatus: billWiseStatus,
+        phone: m['phone'] as String?,
+      );
+    }).where((l) => l.name.isNotEmpty).toList();
   }
 
   @override

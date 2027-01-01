@@ -115,3 +115,100 @@ String stockMatchError(Object error) {
   }
   return 'Check the connection and refresh before retrying. [${error.runtimeType}]';
 }
+
+/// Result of planning safe new Tally stock item creates (`Fix 5`).
+/// Skips (with zero outbound creates) any variant that shares a normalized name
+/// with another active catalog variant, matches any existing Tally stock item,
+/// or collides with an already-mapped name/GUID.
+class StockCreatePlan {
+  final List<Variant> toCreate;
+  final List<({Variant variant, String reason})> skipped;
+
+  const StockCreatePlan({required this.toCreate, required this.skipped});
+}
+
+StockCreatePlan planSafeStockCreates(
+  List<Variant> allVariants,
+  List<TallyStockItem> tallyItems, {
+  Iterable<String>? restrictToVariantIds,
+}) {
+  final scope = restrictToVariantIds?.toSet();
+  final localNameCounts = <String, int>{};
+  final takenNames = <String>{};
+  final takenGuids = <String>{};
+  final tallyByNormName = <String, List<TallyStockItem>>{};
+
+  for (final item in tallyItems) {
+    final k = _key(item.name);
+    if (k.isNotEmpty) {
+      (tallyByNormName[k] ??= []).add(item);
+    }
+  }
+
+  for (final v in allVariants) {
+    final k = _key(v.name);
+    if (k.isNotEmpty) {
+      localNameCounts[k] = (localNameCounts[k] ?? 0) + 1;
+    }
+    final mappedName = _key(v.tallyStockItemName);
+    if (mappedName.isNotEmpty) {
+      takenNames.add(mappedName);
+      final g = _key(v.tallyGuid);
+      if (g.isNotEmpty) takenGuids.add(g);
+    }
+  }
+
+  final toCreate = <Variant>[];
+  final skipped = <({Variant variant, String reason})>[];
+
+  for (final v in allVariants) {
+    if (scope != null && !scope.contains(v.id)) continue;
+    if (_key(v.tallyStockItemName).isNotEmpty) continue;
+
+    final nameKey = _key(v.name);
+    if (nameKey.isEmpty) {
+      skipped.add((variant: v, reason: 'Blank product name'));
+      continue;
+    }
+    if ((localNameCounts[nameKey] ?? 0) > 1) {
+      skipped.add((
+        variant: v,
+        reason: 'Duplicate catalog name across brands/series (${localNameCounts[nameKey]} items) — map to distinct Tally stock masters manually',
+      ));
+      continue;
+    }
+    final existingTally = tallyByNormName[nameKey] ?? const [];
+    if (existingTally.length == 1) {
+      skipped.add((
+        variant: v,
+        reason: 'Stock item "${existingTally.single.name}" already exists in Tally — link via Auto-Match or Map instead of creating a duplicate',
+      ));
+      continue;
+    }
+    if (existingTally.length > 1) {
+      skipped.add((
+        variant: v,
+        reason: 'Ambiguous: ${existingTally.length} Tally stock items share name "${v.name}" — resolve manually',
+      ));
+      continue;
+    }
+    if (takenNames.contains(nameKey)) {
+      skipped.add((
+        variant: v,
+        reason: 'Name already mapped to another catalog variant',
+      ));
+      continue;
+    }
+    final vGuid = _key(v.tallyGuid);
+    if (vGuid.isNotEmpty && takenGuids.contains(vGuid)) {
+      skipped.add((
+        variant: v,
+        reason: 'Tally GUID already mapped to another catalog variant',
+      ));
+      continue;
+    }
+    toCreate.add(v);
+  }
+
+  return StockCreatePlan(toCreate: toCreate, skipped: skipped);
+}

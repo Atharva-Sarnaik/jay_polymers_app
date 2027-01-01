@@ -18,6 +18,7 @@ import '../../features/admin/screens/brand_list_screen.dart';
 import '../../features/admin/screens/bulk_pricing_screen.dart';
 import '../../features/admin/screens/series_list_screen.dart';
 import '../../features/admin/screens/variant_list_screen.dart';
+import '../../features/admin/screens/bulk_copy_screen.dart';
 import '../../features/admin/screens/discount_rate_screen.dart';
 import '../../features/admin/screens/customer_manager_screen.dart';
 import '../../features/admin/screens/team_manager_screen.dart';
@@ -34,6 +35,7 @@ import '../../features/rep/screens/cart_screen.dart';
 import '../../features/rep/screens/order_history_screen.dart';
 import '../../features/accountant/accountant_shell.dart';
 import '../../features/accountant/screens/order_queue_screen.dart';
+import '../../features/accountant/screens/counter_billing_screen.dart';
 import '../../features/accountant/screens/order_detail_screen.dart';
 import '../../features/accountant/screens/apply_discount_screen.dart';
 import '../../features/accountant/screens/generate_invoice_screen.dart';
@@ -65,6 +67,7 @@ class AppRoutes {
   static const adminBrands = '/admin/brands';
   static const adminSeries = '/admin/brands/:brandId/series';
   static const adminVariants = '/admin/series/:seriesId/variants';
+  static const adminCopyVariants = '/admin/series/:seriesId/copy';
   static const adminDiscount = '/admin/variants/:variantId/discount';
   static const adminCustomers = '/admin/customers';
   static const adminTeam = '/admin/team';
@@ -89,6 +92,7 @@ class AppRoutes {
   static const accountant = '/accountant';
   static const accountantDashboard = '/accountant/dashboard';
   static const accountantQueue = '/accountant/queue';
+  static const accountantNewBill = '/accountant/new-bill';
   static const accountantOrderDetail = '/accountant/orders/:orderId';
   static const accountantDiscount = '/accountant/orders/:orderId/discount';
   static const accountantInvoice = '/accountant/orders/:orderId/invoice';
@@ -216,6 +220,13 @@ final routerProvider = Provider<GoRouter>((ref) {
               builder: (_, s) =>
                   VariantListScreen(seriesId: s.pathParameters['seriesId']!)),
           GoRoute(
+              path: AppRoutes.adminCopyVariants,
+              builder: (_, s) => BulkCopyScreen(
+                    sourceSeriesId: s.pathParameters['seriesId']!,
+                    initialVariantIds:
+                        (s.extra as List<String>?) ?? const <String>[],
+                  )),
+          GoRoute(
               path: AppRoutes.adminDiscount,
               builder: (_, s) => DiscountRateScreen(
                   variantId: s.pathParameters['variantId']!)),
@@ -233,7 +244,9 @@ final routerProvider = Provider<GoRouter>((ref) {
               builder: (_, _) => const TallySettingsScreen()),
           GoRoute(
               path: AppRoutes.adminTallySync,
-              builder: (_, _) => const TallySyncScreen()),
+              builder: (_, s) => TallySyncScreen(
+                    restrictToVariantIds: s.extra as List<String>?,
+                  )),
           GoRoute(
               path: AppRoutes.adminSettings,
               builder: (_, _) => const AppSettingsScreen()),
@@ -294,6 +307,14 @@ final routerProvider = Provider<GoRouter>((ref) {
               path: AppRoutes.accountantQueue,
               builder: (_, _) => const OrderQueueScreen()),
           GoRoute(
+              path: AppRoutes.accountantNewBill,
+              onExit: (context, _) {
+                // Never block forced logout or expired/revoked sessions.
+                if (!ref.read(authProvider).isAuthenticated) return true;
+                return CounterBillingExitGuard.requestExit();
+              },
+              builder: (_, _) => const CounterBillingScreen()),
+          GoRoute(
               path: AppRoutes.accountantOrderDetail,
               builder: (_, s) =>
                   OrderDetailScreen(orderId: s.pathParameters['orderId']!)),
@@ -322,7 +343,9 @@ final routerProvider = Provider<GoRouter>((ref) {
               builder: (_, _) => const TallySettingsScreen()),
           GoRoute(
               path: AppRoutes.accountantTallySync,
-              builder: (_, _) => const TallySyncScreen()),
+              builder: (_, s) => TallySyncScreen(
+                    restrictToVariantIds: s.extra as List<String>?,
+                  )),
           GoRoute(
               path: AppRoutes.accountantSettings,
               builder: (_, _) => const AppSettingsScreen()),

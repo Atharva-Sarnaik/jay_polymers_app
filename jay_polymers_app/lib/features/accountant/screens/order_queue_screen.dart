@@ -258,6 +258,13 @@ class OrderQueueScreen extends ConsumerWidget {
                   );
                 }),
                 const SizedBox(width: 8),
+                AppPrimaryButton(
+                  label: 'New Bill',
+                  icon: Icons.point_of_sale_outlined,
+                  height: 36,
+                  onPressed: () => context.go(AppRoutes.accountantNewBill),
+                ),
+                const SizedBox(width: 4),
                 IconButton(
                   icon: const Icon(Icons.refresh_rounded),
                   tooltip: 'Refresh Queue',
@@ -452,9 +459,31 @@ class _OrderQueueCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      'Order #${order.id.substring(0, 8)}',
-                      style: AppTheme.monoCodeSmall,
+                    Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Order #${order.id.substring(0, 8)}',
+                          style: AppTheme.monoCodeSmall,
+                        ),
+                        if (order.orderOrigin == 'COUNTER')
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppTheme.accentTint,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'Counter',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.accentPrimary,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 3),
                     Text(

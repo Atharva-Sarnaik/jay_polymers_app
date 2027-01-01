@@ -5,9 +5,11 @@ import '../../../core/supabase/pages.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/config/app_config.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/responsive.dart';
@@ -59,25 +61,6 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
         _selectedIds.clear();
       });
 
-  Future<void> _bulkDeleteSelected() async {
-    setState(() => _deletingBulk = true);
-    try {
-      final didDelete = await bulkDeleteCatalogRows(
-        context: context,
-        table: 'variants',
-        singularLabel: 'Variant',
-        pluralLabel: 'Variants',
-        ids: _selectedIds.toList(),
-      );
-      if (didDelete) {
-        ref.invalidate(variantsForSeriesProvider(widget.seriesId));
-      }
-      _exitSelection();
-    } finally {
-      if (mounted) setState(() => _deletingBulk = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final variantsAsync = ref.watch(variantsForSeriesProvider(widget.seriesId));
@@ -89,6 +72,70 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
     final subtitleText = seriesHeader?.brandName != null
         ? '${seriesHeader!.brandName} · Manage sizes, MRP, and packaging units'
         : 'Manage individual sizes, MRP, and packaging units';
+
+    final q = _query.trim().toLowerCase();
+    final filteredVariants = q.isEmpty
+        ? variantsList
+        : variantsList
+            .where((v) =>
+                v.name.toLowerCase().contains(q) ||
+                (v.sku?.toLowerCase().contains(q) ?? false) ||
+                (v.hsnCode?.toLowerCase().contains(q) ?? false))
+            .toList();
+    final filteredIds = filteredVariants.map((v) => v.id).toSet();
+    final hiddenSelectedIds =
+        _selectedIds.where((id) => !filteredIds.contains(id)).toSet();
+
+    Future<List<String>?> resolveSelectedForAction(String actionLabel) async {
+      if (_selectedIds.isEmpty) return null;
+      var chosen = _selectedIds.toList();
+      if (hiddenSelectedIds.isNotEmpty) {
+        final decision = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('${hiddenSelectedIds.length} Selected Item(s) Hidden by Filter'),
+            content: Text(
+              'You have ${_selectedIds.length} selected (${_selectedIds.length - hiddenSelectedIds.length} visible, '
+              '${hiddenSelectedIds.length} hidden by the current search filter).\n\n'
+              'Choose which items to $actionLabel:',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 'visible'),
+                child: Text('Visible Only (${_selectedIds.length - hiddenSelectedIds.length})'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, 'all'),
+                child: Text('Include Hidden (${_selectedIds.length})'),
+              ),
+            ],
+          ),
+        );
+        if (decision == null) return null;
+        if (decision == 'visible') {
+          chosen = _selectedIds.where(filteredIds.contains).toList();
+        }
+      }
+      if (chosen.isEmpty) return null;
+      if (actionLabel == 'copy' && chosen.length > 500) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Cannot copy ${chosen.length} products in one batch (maximum 500 per copy operation). Narrow your filter.',
+              ),
+              backgroundColor: AppTheme.warningOrange,
+            ),
+          );
+        }
+        return null;
+      }
+      return chosen;
+    }
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -151,12 +198,46 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
           if (_selectionMode)
             CatalogBulkActionBar(
               selectedCount: _selectedIds.length,
-              totalCount: variantsList.length,
+              totalCount: filteredVariants.length,
+              hiddenSelectedCount: hiddenSelectedIds.length,
               busy: _deletingBulk,
-              onSelectAll: () => setState(() => _selectedIds.addAll(variantsList.map((v) => v.id))),
+              // Fix 8: Select All Filtered selects ONLY the exact filtered subset, never hidden items!
+              onSelectAll: () => setState(() => _selectedIds.addAll(filteredIds)),
               onClearSelection: () => setState(() => _selectedIds.clear()),
               onCancel: _exitSelection,
-              onDeleteSelected: _bulkDeleteSelected,
+              onDeleteSelected: () async {
+                final chosen = await resolveSelectedForAction('archive');
+                if (chosen == null || !mounted) return;
+                setState(() => _deletingBulk = true);
+                try {
+                  final didDelete = await bulkDeleteCatalogRows(
+                    context: context,
+                    table: 'variants',
+                    singularLabel: 'Variant',
+                    pluralLabel: 'Variants',
+                    ids: chosen,
+                  );
+                  if (didDelete) {
+                    ref.invalidate(variantsForSeriesProvider(widget.seriesId));
+                    _exitSelection();
+                  }
+                } finally {
+                  if (mounted) setState(() => _deletingBulk = false);
+                }
+              },
+              onCopySelected: _selectedIds.isEmpty
+                  ? null
+                  : () async {
+                      final chosen = await resolveSelectedForAction('copy');
+                      if (chosen == null || !mounted) return;
+                      context.push(
+                        AppRoutes.adminCopyVariants.replaceFirst(
+                          ':seriesId',
+                          widget.seriesId,
+                        ),
+                        extra: chosen,
+                      );
+                    },
             ),
           Expanded(
             child: variantsAsync.when(
@@ -187,6 +268,7 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
                     : variants
                         .where((v) =>
                             v.name.toLowerCase().contains(q) ||
+                            (v.sku?.toLowerCase().contains(q) ?? false) ||
                             (v.hsnCode?.toLowerCase().contains(q) ?? false))
                         .toList();
                 return Column(

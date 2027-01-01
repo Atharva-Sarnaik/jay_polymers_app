@@ -27,16 +27,23 @@ class TallyLedger {
   final String name;
   final String? guid;
   final String? gstin;
-  final bool billWise;
+  /// Explicit bill-wise evidence from Tally (`true` = Yes, `false` = No,
+  /// `null` = missing/unavailable, e.g. from a legacy worker response).
+  final bool? billWiseStatus;
   final String? phone;
+
+  bool get billWise => billWiseStatus == true;
+  bool get isBillWiseExplicitlyDisabled => billWiseStatus == false;
+  bool get isBillWiseUnknown => billWiseStatus == null;
 
   const TallyLedger({
     required this.name,
     this.guid,
     this.gstin,
-    this.billWise=false,
+    bool? billWiseStatus,
+    bool? billWise,
     this.phone,
-  });
+  }) : billWiseStatus = billWiseStatus ?? billWise;
 }
 
 class TallyStockItem {
@@ -644,11 +651,17 @@ ${ledger ? balances : entries}
       final name = el.getAttribute('NAME')?.trim() ??
           el.findElements('NAME').firstOrNull?.innerText.trim() ??
           '';
+      final rawBillWise = el.findElements('ISBILLWISEON').firstOrNull?.innerText.trim().toLowerCase();
+      final bool? billWiseStatus = switch (rawBillWise) {
+        'yes' => true,
+        'no' => false,
+        _ => null,
+      };
       return TallyLedger(
         name: name,
         guid: el.findElements('GUID').firstOrNull?.innerText.trim(),
         gstin: el.findElements('PARTYGSTIN').firstOrNull?.innerText.trim(),
-        billWise: el.findElements('ISBILLWISEON').firstOrNull?.innerText.trim().toLowerCase()=='yes',
+        billWiseStatus: billWiseStatus,
         phone: el.findElements('LEDGERPHONE').firstOrNull?.innerText.trim(),
       );
     }).where((l) => l.name.isNotEmpty).toList();

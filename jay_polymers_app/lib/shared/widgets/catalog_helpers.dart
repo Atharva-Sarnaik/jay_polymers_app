@@ -25,21 +25,25 @@ final seriesHeaderProvider = FutureProvider.autoDispose
 class CatalogBulkActionBar extends StatelessWidget {
   final int selectedCount;
   final int totalCount;
+  final int hiddenSelectedCount;
   final bool busy;
   final VoidCallback onSelectAll;
   final VoidCallback onClearSelection;
   final VoidCallback onCancel;
   final VoidCallback onDeleteSelected;
+  final VoidCallback? onCopySelected;
 
   const CatalogBulkActionBar({
     super.key,
     required this.selectedCount,
     required this.totalCount,
+    this.hiddenSelectedCount = 0,
     required this.busy,
     required this.onSelectAll,
     required this.onClearSelection,
     required this.onCancel,
     required this.onDeleteSelected,
+    this.onCopySelected,
   });
 
   @override
@@ -67,7 +71,9 @@ class CatalogBulkActionBar extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Text(
-                '$selectedCount selected',
+                hiddenSelectedCount > 0
+                    ? '$selectedCount selected ($hiddenSelectedCount hidden)'
+                    : '$selectedCount selected',
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -83,6 +89,21 @@ class CatalogBulkActionBar extends StatelessWidget {
                 onPressed: busy ? null : (allSelected ? onClearSelection : onSelectAll),
                 child: Text(allSelected ? 'Clear All' : 'Select All ($totalCount)'),
               ),
+              if (onCopySelected != null) ...[
+                const SizedBox(width: 6),
+                ElevatedButton.icon(
+                  onPressed: (selectedCount == 0 || busy) ? null : onCopySelected,
+                  icon: const Icon(Icons.copy_all_outlined, size: 17),
+                  label: Text('Copy to Brand ($selectedCount)'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accentPrimary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                  ),
+                ),
+              ],
               const SizedBox(width: 6),
               ElevatedButton.icon(
                 onPressed: (selectedCount == 0 || busy) ? null : onDeleteSelected,

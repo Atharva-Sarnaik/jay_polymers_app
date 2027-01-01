@@ -319,6 +319,16 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                                     style: const TextStyle(color: AppTheme.accentPrimary, fontSize: 12, fontWeight: FontWeight.w600),
                                   ),
                                 if (item.hsnCode != null) Text('HSN: ${item.hsnCode}', style: AppTheme.monoCodeSmall),
+                                if (item.stockNotice == 'SHORT')
+                                  const Text(
+                                    '⚠ Stock short',
+                                    style: TextStyle(fontSize: 11.5, color: AppTheme.errorRed, fontWeight: FontWeight.w700),
+                                  )
+                                else if (item.stockNotice == 'UNKNOWN')
+                                  const Text(
+                                    'Stock unverified',
+                                    style: TextStyle(fontSize: 11.5, color: AppTheme.warningOrange, fontWeight: FontWeight.w600),
+                                  ),
                               ],
                             ),
                           ],

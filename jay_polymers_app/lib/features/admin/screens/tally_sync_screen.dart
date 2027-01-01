@@ -19,7 +19,8 @@ import 'tally_settings_screen.dart';
 import '../../accountant/screens/settlement_actions.dart';
 
 class TallySyncScreen extends ConsumerStatefulWidget {
-  const TallySyncScreen({super.key});
+  final List<String>? restrictToVariantIds;
+  const TallySyncScreen({super.key, this.restrictToVariantIds});
 
   @override
   ConsumerState<TallySyncScreen> createState() => _TallySyncScreenState();
@@ -53,7 +54,13 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
   }
 
   Future<List<Variant>> _fetchAllActiveVariants() async {
-    final rows=await allRows(supabase.from('variants').select().eq('is_active',true),sortBy:'name');
+    final rows=await allRows(
+      supabase
+          .from('variants')
+          .select('*, series(name, brands(name))')
+          .eq('is_active',true),
+      sortBy:'name',
+    );
     return rows.map(Variant.fromJson).toList();
   }
 
@@ -398,6 +405,10 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
           continue;
         }
         final ledger = decision.candidate!;
+        if ((ledger.guid ?? '').trim().isEmpty) {
+          skippedAmbiguous++;
+          continue;
+        }
         final res = await supabase.rpc('map_customer_tally_ledger', params: {
           'p_customer_id': c.id,
           'p_ledger_name': ledger.name,
@@ -537,8 +548,16 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     var saved = 0;
     try {
       final bound = _requireLoadedConfig(cap);
-      final links = planStockLinks(_variants, _tallyItems);
-      final pending = _variants.where((v) => (v.tallyStockItemName ?? '').trim().isEmpty).length;
+      final scope = widget.restrictToVariantIds?.toSet();
+      // Compute full-catalog duplicate checks across ALL _variants, then restrict writes if scoped (Fixes 5 & 7).
+      final links = planStockLinks(_variants, _tallyItems)
+          .where((l) => scope == null || scope.contains(l['id'] as String))
+          .toList();
+      final pending = _variants
+          .where((v) =>
+              (scope == null || scope.contains(v.id)) &&
+              (v.tallyStockItemName ?? '').trim().isEmpty)
+          .length;
       await saveStockLinks(links, (batch) async {
         if (!mounted) throw StateError('Screen closed');
         _requireLoadedConfig(_capability());
@@ -575,14 +594,79 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
     final cap = _capability();
     if (!cap.canCreateStockItems || cap.tallyConfig == null) return;
     final cfg = cap.tallyConfig!;
+    final ({int version, String company}) bound;
+    try {
+      bound = _requireLoadedConfig(cap);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e'), backgroundColor: AppTheme.errorRed),
+        );
+      }
+      return;
+    }
+
+    // Fix 5: plan safe creates against the FULL catalog and FULL Tally item list BEFORE any outbound call.
+    // Zero creates are sent for duplicate names, already-existing Tally items, or ambiguous/already-mapped entries.
+    final plan = planSafeStockCreates(
+      _variants,
+      _tallyItems,
+      restrictToVariantIds: widget.restrictToVariantIds,
+    );
+
+    if (plan.toCreate.isEmpty) {
+      if (mounted) {
+        final detail = plan.skipped.isNotEmpty
+            ? 'Skipped ${plan.skipped.length} item(s) to prevent duplicate/ambiguous Tally stock masters. '
+                'Example: ${plan.skipped.first.variant.name} — ${plan.skipped.first.reason}'
+            : 'No unmapped stock items require creation in Tally.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 8),
+            content: Text(detail),
+            backgroundColor: plan.skipped.isNotEmpty ? AppTheme.warningOrange : AppTheme.statusSuccess,
+          ),
+        );
+      }
+      return;
+    }
+
+    final previewNames = plan.toCreate.take(10).map((v) => '• ${v.name} (${v.tallyUnit})').join('\n');
+    final more = plan.toCreate.length > 10 ? '\n...and ${plan.toCreate.length - 10} more.' : '';
+    final skipNote = plan.skipped.isNotEmpty
+        ? '\n\nSkipped ${plan.skipped.length} duplicate/existing/ambiguous item(s) (0 creates will be sent for them).'
+        : '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Create ${plan.toCreate.length} New Stock Item(s) in Tally?'),
+        content: SingleChildScrollView(
+          child: Text(
+            'Company: ${bound.company}\n\n'
+            'Genuinely new stock masters to create:\n$previewNames$more$skipNote',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Create ${plan.toCreate.length} Item(s)'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     setState(() => _syncing = true);
     int pushed = 0;
     int failed = 0;
+    final skippedCount = plan.skipped.length;
     try {
-      final bound = _requireLoadedConfig(cap);
       final gateway = TallyGateway.forConfig(cfg);
-      for (final v in _variants) {
-        if (v.tallyStockItemName != null && v.tallyStockItemName!.isNotEmpty) continue;
+      for (final v in plan.toCreate) {
         try {
           final res = await gateway.upsertStockItem(cfg.companyName, v);
           if (res.success) {
@@ -658,12 +742,13 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       }
       await _loadAll();
       if (mounted) {
+        final skipSuffix = skippedCount > 0 ? '; skipped $skippedCount duplicate/existing' : '';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(failed > 0
-                ? 'Created $pushed stock item(s); $failed failed — review and retry unresolved records.'
-                : 'Created $pushed stock item(s) in Tally!'),
-            backgroundColor: failed > 0 ? AppTheme.warningOrange : AppTheme.statusSuccess,
+                ? 'Created $pushed stock item(s); $failed failed$skipSuffix — review and retry unresolved records.'
+                : 'Created $pushed stock item(s) in Tally$skipSuffix.'),
+            backgroundColor: (failed > 0 || skippedCount > 0) ? AppTheme.warningOrange : AppTheme.statusSuccess,
           ),
         );
       }
@@ -702,6 +787,17 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       }
       if (res.selected == null) return;
       final ledger = res.selected!;
+      if ((ledger.guid ?? '').trim().isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Selected Tally ledger is missing a GUID. Reload masters from Tally before mapping.'),
+              backgroundColor: AppTheme.errorRed,
+            ),
+          );
+        }
+        return;
+      }
       final rpcRes = await supabase.rpc('map_customer_tally_ledger', params: {
         'p_customer_id': c.id,
         'p_ledger_name': ledger.name,
@@ -800,8 +896,10 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
       tallyAsync: ref.watch(tallyConfigProvider),
     );
     final company = cap.tallyConfig?.companyName;
+    final hasScope = widget.restrictToVariantIds != null && widget.restrictToVariantIds!.isNotEmpty;
     return DefaultTabController(
       length: 2,
+      initialIndex: hasScope ? 1 : 0,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: Column(
@@ -989,13 +1087,17 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                     // Tab 2: Variants
                     Builder(
                       builder: (context) {
-                        final mappedCount = _variants
+                        final scopeSet = widget.restrictToVariantIds?.toSet();
+                        final scopedVariants = scopeSet == null || scopeSet.isEmpty
+                            ? _variants
+                            : _variants.where((v) => scopeSet.contains(v.id)).toList();
+                        final mappedCount = scopedVariants
                             .where((v) =>
                                 v.tallyStockItemName != null &&
                                 v.tallyStockItemName!.trim().isNotEmpty)
                             .length;
-                        final unmappedCount = _variants.length - mappedCount;
-                        final filteredVariants = _variants.where((v) {
+                        final unmappedCount = scopedVariants.length - mappedCount;
+                        final filteredVariants = scopedVariants.where((v) {
                           if (_unmappedVariantsOnly &&
                               v.tallyStockItemName != null &&
                               v.tallyStockItemName!.trim().isNotEmpty) {
@@ -1011,12 +1113,26 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                         }).toList();
                         return Column(
                           children: [
+                            if (scopeSet != null && scopeSet.isNotEmpty)
+                              Container(
+                                width: double.infinity,
+                                margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.accentTint,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  'Scoped to current order: ${scopedVariants.length} item(s). Auto-Match and Push Unmapped only touch these items (full-catalog duplicate checks remain active).',
+                                  style: const TextStyle(fontSize: 12, color: AppTheme.accentPrimary, fontWeight: FontWeight.w600),
+                                ),
+                              ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
                               child: TextField(
                                 controller: _variantSearchCtrl,
                                 decoration: InputDecoration(
-                                  hintText: 'Filter ${_variants.length} variants...',
+                                  hintText: 'Filter ${scopedVariants.length} variants...',
                                   prefixIcon: const Icon(Icons.search, size: 18),
                                   isDense: true,
                                   suffixIcon: _variantQuery.isNotEmpty
@@ -1045,7 +1161,7 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                                     onSelected: (v) => setState(() => _unmappedVariantsOnly = v),
                                   ),
                                   Text(
-                                    'Mapped: $mappedCount / ${_variants.length}',
+                                    'Mapped: $mappedCount / ${scopedVariants.length}',
                                     style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                                   ),
                                   AppSecondaryButton(
@@ -1087,6 +1203,11 @@ class _TallySyncScreenState extends ConsumerState<TallySyncScreen> {
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
                                               Text(v.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                                              if (v.catalogBrand != null || v.catalogSeries != null || v.sku != null)
+                                                Text(
+                                                  '${v.catalogBrand ?? "—"} / ${v.catalogSeries ?? "—"} · SKU ${v.sku ?? "unassigned"} · ${v.tallyUnit}',
+                                                  style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                                                ),
                                               Text(
                                                 mapped
                                                     ? 'Tally: ${v.tallyStockItemName} • Stock: ${v.stockQty % 1 == 0 ? v.stockQty.toStringAsFixed(0) : v.stockQty.toStringAsFixed(2)} ${v.tallyUnit}'

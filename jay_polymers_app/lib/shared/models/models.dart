@@ -311,6 +311,7 @@ class Order {
   final int? roundOffPaise;
   final String? taxRegime;
   final DateTime? businessDate;
+  final String orderOrigin;
   // Denormalized
   final String? customerName;
   final String? employeeName;
@@ -352,6 +353,7 @@ class Order {
     this.roundOffPaise,
     this.taxRegime,
     this.businessDate,
+    this.orderOrigin = 'STANDARD',
     this.customerName,
     this.employeeName,
     this.lineItems = const [],
@@ -399,6 +401,7 @@ class Order {
         businessDate: j['business_date'] != null
             ? DateTime.tryParse(j['business_date'] as String)
             : null,
+        orderOrigin: j['order_origin'] as String? ?? 'STANDARD',
         customerName: j['customers']?['name'] as String?,
         employeeName: j['profiles']?['full_name'] as String?,
         lineItems: (j['order_line_items'] as List<dynamic>? ?? [])

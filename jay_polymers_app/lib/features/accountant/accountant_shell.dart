@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/auth_provider.dart';
 import '../../core/router/app_router.dart';
+import 'screens/counter_billing_screen.dart' show CounterBillingExitGuard;
 import '../../shared/widgets/adaptive_shell.dart';
 import '../../shared/widgets/app_sidebar.dart';
 
@@ -20,6 +21,7 @@ class AccountantShell extends ConsumerWidget {
 
     final navItems = [
       const AppNavItem(AppRoutes.accountantQueue, Icons.inbox_outlined, Icons.inbox, 'Queue'),
+      const AppNavItem(AppRoutes.accountantNewBill, Icons.point_of_sale_outlined, Icons.point_of_sale, 'New Bill'),
       const AppNavItem(AppRoutes.accountantDashboard, Icons.analytics_outlined, Icons.analytics, 'Overview'),
       const AppNavItem(AppRoutes.accountantBrands, Icons.category_outlined, Icons.category, 'Catalog'),
       const AppNavItem(AppRoutes.accountantTallySettings, Icons.sync_alt_outlined, Icons.sync_alt, 'Tally'),
@@ -36,6 +38,7 @@ class AccountantShell extends ConsumerWidget {
       mobileTitle: 'Jay Polymers — Accounts',
       onSelectIndex: (i) => context.go(navItems[i].path),
       onSignOut: () async {
+        await CounterBillingExitGuard.flushBestEffort();
         await ref.read(authProvider.notifier).signOut();
         if (context.mounted) context.go(AppRoutes.login);
       },

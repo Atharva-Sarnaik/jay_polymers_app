@@ -403,18 +403,25 @@ Future<Map<String, dynamic>> executeReadOnlyTallyJob(
     case 'FETCH_LEDGERS':
       final xml = '''<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>SundryDebtorsCollection</ID></HEADER>
 <BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>$safeCo</SVCURRENTCOMPANY><SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>
-<TDL><TDLMESSAGE><COLLECTION NAME="SundryDebtorsCollection" ISMODIFY="No"><TYPE>Ledger</TYPE><CHILDOF>Sundry Debtors</CHILDOF><BELONGSTO>Yes</BELONGSTO><FETCH>NAME, GUID, PARTYGSTIN, LEDGERPHONE</FETCH></COLLECTION></TDLMESSAGE></TDL>
+<TDL><TDLMESSAGE><COLLECTION NAME="SundryDebtorsCollection" ISMODIFY="No"><TYPE>Ledger</TYPE><CHILDOF>Sundry Debtors</CHILDOF><BELONGSTO>Yes</BELONGSTO><FETCH>NAME, GUID, PARTYGSTIN, LEDGERPHONE, ISBILLWISEON</FETCH></COLLECTION></TDLMESSAGE></TDL>
 </DESC></BODY></ENVELOPE>''';
       final doc = await export(xml);
       final ledgers = doc.findAllElements('LEDGER').map((el) {
         final name = el.getAttribute('NAME')?.trim() ?? el.findElements('NAME').firstOrNull?.innerText.trim() ?? '';
+        final rawBw = el.findElements('ISBILLWISEON').firstOrNull?.innerText.trim().toLowerCase();
+        final bool? billWise = switch (rawBw) {
+          'yes' => true,
+          'no' => false,
+          _ => null,
+        };
         return {
           'name': name,
           'guid': el.findElements('GUID').firstOrNull?.innerText.trim(),
           'gstin': el.findElements('PARTYGSTIN').firstOrNull?.innerText.trim(),
           'phone': el.findElements('LEDGERPHONE').firstOrNull?.innerText.trim(),
+          'bill_wise': billWise,
         };
-      }).where((m) => (m['name'] ?? '').isNotEmpty).toList();
+      }).where((m) => ((m['name'] as String?) ?? '').isNotEmpty).toList();
       return {'ledgers': ledgers, 'count': ledgers.length};
 
     case 'FETCH_STOCK_ITEMS':
