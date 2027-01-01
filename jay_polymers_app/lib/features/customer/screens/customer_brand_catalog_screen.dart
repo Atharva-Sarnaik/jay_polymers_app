@@ -143,7 +143,7 @@ class _CustomerBrandCatalogScreenState extends ConsumerState<CustomerBrandCatalo
                                     final brand = filtered[index];
                                     return AppCard(
                         padding: EdgeInsets.zero,
-                        onTap: () => context.push(AppRoutes.customerSeries.replaceFirst(':brandId', brand.id)),
+                        onTap: () => context.push(AppRoutes.customerCategories.replaceFirst(':brandId', brand.id)),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [

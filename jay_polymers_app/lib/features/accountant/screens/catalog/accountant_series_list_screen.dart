@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/catalog/catalog_commands.dart';
+import '../../../../core/supabase/catalog_category_commands.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/responsive.dart';
 import '../../../../core/router/app_router.dart';
@@ -13,9 +14,22 @@ import '../../../../shared/widgets/catalog_helpers.dart';
 import '../../../../shared/widgets/series_category_bar.dart';
 import '../../../admin/screens/series_list_screen.dart' show seriesForBrandProvider;
 
+final accountantCategorySeriesProvider = FutureProvider.autoDispose
+    .family<List<Series>, (String, String)>((ref, args) async {
+  return CatalogCategoryCommands.getCategorySeries(
+    brandId: args.$1,
+    categoryId: args.$2,
+  );
+});
+
 class AccountantSeriesListScreen extends ConsumerStatefulWidget {
   final String brandId;
-  const AccountantSeriesListScreen({super.key, required this.brandId});
+  final String? categoryId;
+  const AccountantSeriesListScreen({
+    super.key,
+    required this.brandId,
+    this.categoryId,
+  });
 
   @override
   ConsumerState<AccountantSeriesListScreen> createState() => _AccountantSeriesListScreenState();
@@ -34,8 +48,13 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
 
   @override
   Widget build(BuildContext context) {
-    final seriesAsync = ref.watch(seriesForBrandProvider(widget.brandId));
+    final seriesAsync = widget.categoryId != null
+        ? ref.watch(accountantCategorySeriesProvider((widget.brandId, widget.categoryId!)))
+        : ref.watch(seriesForBrandProvider(widget.brandId));
     final brandName = ref.watch(brandTitleProvider(widget.brandId)).valueOrNull;
+    final categoryName = widget.categoryId != null
+        ? ref.watch(categoryTitleProvider(widget.categoryId!)).valueOrNull
+        : null;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -52,13 +71,21 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
               const SizedBox(width: 8),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(
-                  brandName != null ? '$brandName — Series' : 'Series',
+                  categoryName != null
+                      ? '$brandName · $categoryName'
+                      : brandName != null
+                          ? '$brandName — Series'
+                          : 'Series',
                   style: Theme.of(context).textTheme.displayMedium,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  brandName != null ? 'Select a $brandName series to manage discounts' : 'Select a series to manage discounts',
+                  categoryName != null
+                      ? 'Catalog → $brandName → $categoryName'
+                      : brandName != null
+                          ? 'Select a $brandName series to view products'
+                          : 'Select a series to view products',
                   style: Theme.of(context).textTheme.bodyMedium,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -74,7 +101,9 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
                 if (seriesList.isEmpty) {
                   return Center(child: Text('No series available', style: Theme.of(context).textTheme.bodyMedium));
                 }
-                final categoryFiltered = filterSeriesByCategory(seriesList, _selectedCategory);
+                final categoryFiltered = widget.categoryId != null
+                    ? seriesList
+                    : filterSeriesByCategory(seriesList, _selectedCategory);
                 final q = _query.trim().toLowerCase();
                 final filtered = q.isEmpty
                     ? categoryFiltered
@@ -89,12 +118,13 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                       onChanged: (v) => setState(() => _query = v),
                     ),
-                    SeriesCategoryBar(
-                      seriesList: seriesList,
-                      selectedCategory: _selectedCategory,
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                      onSelected: (cat) => setState(() => _selectedCategory = cat),
-                    ),
+                    if (widget.categoryId == null)
+                      SeriesCategoryBar(
+                        seriesList: seriesList,
+                        selectedCategory: _selectedCategory,
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                        onSelected: (cat) => setState(() => _selectedCategory = cat),
+                      ),
                     Expanded(
                       child: filtered.isEmpty
                           ? Center(
@@ -118,7 +148,13 @@ class _AccountantSeriesListScreenState extends ConsumerState<AccountantSeriesLis
                                 itemBuilder: (_, i) => _SeriesCard(
                                   series: filtered[i],
                                   onTapVariants: () => context.push(
-                                    AppRoutes.accountantVariants.replaceFirst(':seriesId', filtered[i].id),
+                                    widget.categoryId != null
+                                        ? AppRoutes.accountantCategoryVariants
+                                            .replaceFirst(':brandId', widget.brandId)
+                                            .replaceFirst(':categoryId', widget.categoryId!)
+                                            .replaceFirst(':seriesId', filtered[i].id)
+                                        : AppRoutes.accountantVariants
+                                            .replaceFirst(':seriesId', filtered[i].id),
                                   ),
                                   onSetDiscount: () => _showDiscountDialog(context, filtered[i]),
                                 ),
@@ -200,15 +236,25 @@ class _SeriesCard extends StatelessWidget {
                   if (v == 'variants') onTapVariants();
                 },
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'discount', child: Text('Set Series Discount')),
-                  const PopupMenuItem(value: 'variants', child: Text('View Variants')),
+                  const PopupMenuItem(value: 'variants', child: Text('View Products')),
                 ],
               ),
             ]),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            child: SeriesCategoryBadge(category: series.category),
+            child: Row(
+              children: [
+                SeriesCategoryBadge(category: series.category),
+                if (series.productCount != null) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '${series.productCount} items',
+                    style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),

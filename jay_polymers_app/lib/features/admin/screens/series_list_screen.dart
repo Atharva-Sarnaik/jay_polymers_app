@@ -5,6 +5,7 @@ import '../../../core/supabase/pages.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../../core/supabase/admin_commands.dart';
+import '../../../core/supabase/catalog_category_commands.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -29,9 +30,22 @@ final seriesForBrandProvider = FutureProvider.autoDispose.family<List<Series>, S
   return (data as List).map((j) => Series.fromJson(j)).toList();
 });
 
+final seriesForCategoryAdminProvider = FutureProvider.autoDispose
+    .family<List<Series>, (String, String)>((ref, args) async {
+  return CatalogCategoryCommands.getCategorySeries(
+    brandId: args.$1,
+    categoryId: args.$2,
+  );
+});
+
 class SeriesListScreen extends ConsumerStatefulWidget {
   final String brandId;
-  const SeriesListScreen({super.key, required this.brandId});
+  final String? categoryId;
+  const SeriesListScreen({
+    super.key,
+    required this.brandId,
+    this.categoryId,
+  });
 
   @override
   ConsumerState<SeriesListScreen> createState() => _SeriesListScreenState();
@@ -90,10 +104,17 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final seriesAsync = ref.watch(seriesForBrandProvider(widget.brandId));
+    final seriesAsync = widget.categoryId != null
+        ? ref.watch(seriesForCategoryAdminProvider((widget.brandId, widget.categoryId!)))
+        : ref.watch(seriesForBrandProvider(widget.brandId));
     final brandName = ref.watch(brandTitleProvider(widget.brandId)).valueOrNull;
+    final categoryName = widget.categoryId != null
+        ? ref.watch(categoryTitleProvider(widget.categoryId!)).valueOrNull
+        : null;
     final allSeries = seriesAsync.valueOrNull ?? const <Series>[];
-    final filteredVisible = filterSeriesByCategory(allSeries, _selectedCategory);
+    final filteredVisible = widget.categoryId != null
+        ? allSeries
+        : filterSeriesByCategory(allSeries, _selectedCategory);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -118,7 +139,11 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        brandName != null ? '$brandName — Product Series' : 'Product Series',
+                        categoryName != null
+                            ? '${brandName ?? 'Brand'} · $categoryName'
+                            : brandName != null
+                                ? '$brandName — Product Series'
+                                : 'Product Series',
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
@@ -129,9 +154,11 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        brandName != null
-                            ? 'Manage product lines in $brandName'
-                            : 'Manage product lines within this brand',
+                        categoryName != null
+                            ? 'Catalog → ${brandName ?? 'Brand'} → $categoryName'
+                            : brandName != null
+                                ? 'Manage product lines in $brandName'
+                                : 'Manage product lines within this brand',
                         style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -188,7 +215,9 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                     )
                   : Builder(
                       builder: (context) {
-                        final categoryFiltered = filterSeriesByCategory(seriesList, _selectedCategory);
+                        final categoryFiltered = widget.categoryId != null
+                            ? seriesList
+                            : filterSeriesByCategory(seriesList, _selectedCategory);
                         final q = _query.trim().toLowerCase();
                         final filtered = q.isEmpty
                             ? categoryFiltered
@@ -205,12 +234,13 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                               padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                               onChanged: (v) => setState(() => _query = v),
                             ),
-                            SeriesCategoryBar(
-                              seriesList: seriesList,
-                              selectedCategory: _selectedCategory,
-                              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                              onSelected: (cat) => setState(() => _selectedCategory = cat),
-                            ),
+                            if (widget.categoryId == null)
+                              SeriesCategoryBar(
+                                seriesList: seriesList,
+                                selectedCategory: _selectedCategory,
+                                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                                onSelected: (cat) => setState(() => _selectedCategory = cat),
+                              ),
                             Expanded(
                               child: filtered.isEmpty
                                   ? Center(
@@ -243,7 +273,13 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
                                             onTapVariants: _selectionMode
                                                 ? () => _toggleSelection(s.id)
                                                 : () => context.push(
-                                                      AppRoutes.adminVariants.replaceFirst(':seriesId', s.id),
+                                                      widget.categoryId != null
+                                                          ? AppRoutes.adminCategoryVariants
+                                                              .replaceFirst(':brandId', widget.brandId)
+                                                              .replaceFirst(':categoryId', widget.categoryId!)
+                                                              .replaceFirst(':seriesId', s.id)
+                                                          : AppRoutes.adminVariants
+                                                              .replaceFirst(':seriesId', s.id),
                                                     ),
                                           );
                                         },
@@ -278,6 +314,9 @@ class _SeriesListScreenState extends ConsumerState<SeriesListScreen> {
         series: series,
         onSaved: () {
           ref.invalidate(seriesForBrandProvider(widget.brandId));
+          if (widget.categoryId != null) {
+            ref.invalidate(seriesForCategoryAdminProvider((widget.brandId, widget.categoryId!)));
+          }
           if (series != null) {
             ref.invalidate(variantsForSeriesProvider(series.id));
             ref.invalidate(variantsForSeriesRepProvider(series.id));
@@ -368,7 +407,13 @@ class _SeriesCard extends StatelessWidget {
                             const SizedBox(height: 4),
                             Row(
                               children: [
-                                SeriesCategoryBadge(category: series.category),
+                                if (series.productCount != null)
+                                  Text(
+                                    '${series.productCount} ${series.productCount == 1 ? 'item' : 'items'}',
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
+                                  )
+                                else
+                                  SeriesCategoryBadge(category: series.category),
                                 const SizedBox(width: 6),
                                 const Expanded(
                                   child: Text(

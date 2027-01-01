@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:jay_polymers_app/core/pricing/money_engine.dart';
+import 'package:jay_polymers_app/core/supabase/catalog_category_commands.dart';
 import 'package:jay_polymers_app/core/supabase/catalog_copy_commands.dart';
 import 'package:jay_polymers_app/core/supabase/counter_commands.dart';
 import 'package:jay_polymers_app/core/tally/stock_auto_match.dart';
@@ -419,23 +420,18 @@ void main() {
     });
   });
 
-  group('Tax, copy helpers, order origin & safe error mappers', () {
-    test('formatAdjustedMrp computes from source MRP without compounding', () {
-      expect(formatAdjustedMrp(50, 10), '55.00');
-      expect(formatAdjustedMrp(100, 10), '110.00');
-      expect(formatAdjustedMrp(150, 10), '165.00');
-      expect(formatAdjustedMrp(100, 20), '120.00');
-      expect(formatAdjustedMrp(100, -10), '90.00');
-    });
-
-    test('suggestCopySku generates editable brand-prefixed SKU', () {
-      expect(
-        suggestCopySku(
-          sourceSku: 'a-001',
-          targetBrandName: 'Brand Beta',
-          sourceVariantId: '12345678-0000-0000-0000-000000000000',
+  group('Tax, move/retired-copy helpers, order origin & safe error mappers', () {
+    test('retired copy commands reject calls clearly', () async {
+      await expectLater(
+        CatalogCopyCommands.previewCopy(const {}),
+        throwsA(predicate((e) => e.toString().contains('COPY_RETIRED'))),
+      );
+      await expectLater(
+        CatalogCopyCommands.commitCopyFromPreview(
+          operationId: 'op',
+          previewToken: 'tok',
         ),
-        'BRA-A-001',
+        throwsA(predicate((e) => e.toString().contains('COPY_RETIRED'))),
       );
     });
 
@@ -451,7 +447,7 @@ void main() {
       expect(Order.fromJson({...base, 'order_origin': 'COUNTER'}).orderOrigin, 'COUNTER');
     });
 
-    test('describeCounterError and describeCopyError cover all 049-051 errors safely', () {
+    test('describeCounterError, describeMoveError, and retired describeCopyError are safe', () {
       expect(describeCounterError('CHECKOUT_APPROVAL_REQUIRED'), contains('confirm the current quote'));
       expect(describeCounterError('DUPLICATE_TALLY_LEDGER_IDENTITY'), contains('already owned'));
       expect(describeCounterError('LEDGER_CLAIM_ACTIVE'), contains('already in progress'));
@@ -459,19 +455,20 @@ void main() {
       expect(describeCounterError('DUPLICATE_GSTIN'), contains('GSTIN already exists'));
       expect(describeCounterError('Credit limit exceeded'), contains('credit limit'));
       expect(describeCounterError('PGRST202'), contains('049–052'));
-      expect(describeCopyError('PREVIEW_EXPIRED'), contains('expired'));
-      expect(describeCopyError('PREVIEW_ALREADY_USED'), contains('fresh Preview'));
-      expect(describeCopyError('DUPLICATE_ACK_REQUIRED'), contains('duplicate'));
-      expect(describeCopyError('STALE_PREVIEW'), contains('changed since the preview'));
-      expect(describeCopyError('COPY_CONFLICT'), contains('already used'));
-      expect(describeCopyError('Forbidden'), contains('Admin'));
-      expect(describeCopyError('PGRST202'), contains('050 and 051'));
+      expect(describeCopyError('COPY_RETIRED'), contains('retired'));
+      expect(describeMoveError('PREVIEW_EXPIRED'), contains('expired'));
+      expect(describeMoveError('PREVIEW_ALREADY_USED'), contains('fresh Preview'));
+      expect(describeMoveError('CONFLICT_ACK_REQUIRED'), contains('conflict warning'));
+      expect(describeMoveError('STALE_PREVIEW'), contains('changed since the preview'));
+      expect(describeMoveError('MOVE_CONFLICT'), contains('already used'));
+      expect(describeMoveError('CROSS_BRAND_CATEGORY'), contains('different brand'));
+      expect(describeMoveError('Forbidden'), contains('Admin'));
     });
   });
 
   group('Filtered selection UI (Fix 8)', () {
-    testWidgets('CatalogBulkActionBar shows filtered count and hidden selected warning', (tester) async {
-      var copied = 0;
+    testWidgets('CatalogBulkActionBar shows filtered count, hidden warning, and Move Products action', (tester) async {
+      var moved = 0;
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -484,17 +481,18 @@ void main() {
               onClearSelection: () {},
               onCancel: () {},
               onDeleteSelected: () {},
-              onCopySelected: () => copied++,
+              onMoveSelected: () => moved++,
             ),
           ),
         ),
       );
 
       expect(find.text('12 selected (5 hidden)'), findsOneWidget);
-      expect(find.text('Copy to Brand (12)'), findsOneWidget);
-      await tester.tap(find.text('Copy to Brand (12)'));
+      expect(find.text('Copy to Brand (12)'), findsNothing);
+      expect(find.text('Move Products (12)'), findsOneWidget);
+      await tester.tap(find.text('Move Products (12)'));
       await tester.pump();
-      expect(copied, 1);
+      expect(moved, 1);
     });
   });
 

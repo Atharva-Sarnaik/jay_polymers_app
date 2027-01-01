@@ -413,9 +413,17 @@ class CounterDraftStore {
   static Future<void> setActiveDraftId(String userId, String? draftId) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
-        final ok = (draftId == null || draftId.isEmpty)
-            ? await prefs.remove(activeDraftKey(userId))
-            : await prefs.setString(activeDraftKey(userId), draftId);
+        final bool ok;
+        try {
+          ok = (draftId == null || draftId.isEmpty)
+              ? await prefs.remove(activeDraftKey(userId))
+              : await prefs.setString(activeDraftKey(userId), draftId);
+        } catch (_) {
+          try {
+            await prefs.reload();
+          } catch (_) {}
+          rethrow;
+        }
         if (!ok) {
           try {
             await prefs.reload();
@@ -495,10 +503,18 @@ class CounterDraftStore {
             .where((d) => d.draftId != draft.draftId)
             .toList()
           ..insert(0, draft);
-        final ok = await prefs.setString(
-          storageKey(draft.ownerUserId),
-          jsonEncode(next.map((d) => d.toJson()).toList()),
-        );
+        final bool ok;
+        try {
+          ok = await prefs.setString(
+            storageKey(draft.ownerUserId),
+            jsonEncode(next.map((d) => d.toJson()).toList()),
+          );
+        } catch (_) {
+          try {
+            await prefs.reload();
+          } catch (_) {}
+          rethrow;
+        }
         if (!ok) {
           // Roll back SharedPreferences' optimistic in-memory cache so failed
           // writes can never masquerade as saved data on later reads.
@@ -517,7 +533,15 @@ class CounterDraftStore {
         // Cap tombstone history reasonably while preserving recent deletes.
         final list = deleted.toList();
         final capped = list.length > 200 ? list.sublist(list.length - 200) : list;
-        final tOk = await prefs.setStringList(deletedKey(userId), capped);
+        final bool tOk;
+        try {
+          tOk = await prefs.setStringList(deletedKey(userId), capped);
+        } catch (_) {
+          try {
+            await prefs.reload();
+          } catch (_) {}
+          rethrow;
+        }
         if (!tOk) {
           try {
             await prefs.reload();
@@ -527,10 +551,18 @@ class CounterDraftStore {
         final remaining = (await loadAll(userId))
             .where((d) => d.draftId != draftId)
             .toList();
-        final ok = await prefs.setString(
-          storageKey(userId),
-          jsonEncode(remaining.map((d) => d.toJson()).toList()),
-        );
+        final bool ok;
+        try {
+          ok = await prefs.setString(
+            storageKey(userId),
+            jsonEncode(remaining.map((d) => d.toJson()).toList()),
+          );
+        } catch (_) {
+          try {
+            await prefs.reload();
+          } catch (_) {}
+          rethrow;
+        }
         if (!ok) {
           try {
             await prefs.reload();
@@ -570,12 +602,20 @@ class CounterDraftStore {
         final current =
             Map<String, PendingLedgerOp>.from(await loadPendingLedgerOps(op.ownerUserId));
         current[op.customerId] = op;
-        final ok = await prefs.setString(
-          pendingLedgerKey(op.ownerUserId),
-          jsonEncode({
-            for (final e in current.entries) e.key: e.value.toJson(),
-          }),
-        );
+        final bool ok;
+        try {
+          ok = await prefs.setString(
+            pendingLedgerKey(op.ownerUserId),
+            jsonEncode({
+              for (final e in current.entries) e.key: e.value.toJson(),
+            }),
+          );
+        } catch (_) {
+          try {
+            await prefs.reload();
+          } catch (_) {}
+          rethrow;
+        }
         if (!ok) {
           try {
             await prefs.reload();
@@ -591,12 +631,20 @@ class CounterDraftStore {
             Map<String, PendingLedgerOp>.from(await loadPendingLedgerOps(userId));
         if (!current.containsKey(customerId)) return;
         current.remove(customerId);
-        final ok = await prefs.setString(
-          pendingLedgerKey(userId),
-          jsonEncode({
-            for (final e in current.entries) e.key: e.value.toJson(),
-          }),
-        );
+        final bool ok;
+        try {
+          ok = await prefs.setString(
+            pendingLedgerKey(userId),
+            jsonEncode({
+              for (final e in current.entries) e.key: e.value.toJson(),
+            }),
+          );
+        } catch (_) {
+          try {
+            await prefs.reload();
+          } catch (_) {}
+          rethrow;
+        }
         if (!ok) {
           try {
             await prefs.reload();

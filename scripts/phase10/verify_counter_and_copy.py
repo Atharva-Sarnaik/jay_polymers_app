@@ -124,7 +124,9 @@ def verify_upgrade_and_hardening(sql, expect_fail) -> None:
     sql(STUBS)
     migrations = sorted((ROOT / 'supabase' / 'migrations').glob('*.sql'))
     pre_migs = [m for m in migrations if m.name < '049_']
-    new_migs = [m for m in migrations if m.name >= '049_']
+    # Scope historical 050/051 copy assertions strictly to historical migration stage <= 052;
+    # retirement of copy and replacement by Move Products is verified at 053-056.
+    new_migs = [m for m in migrations if '049_' <= m.name < '053_']
     for mig in pre_migs:
         sql(mig.read_text(encoding='utf-8'))
 
@@ -550,7 +552,7 @@ def verify_050_to_051_legacy_conflicts(sql, expect_fail) -> None:
           ('{c2}', 'Legacy Two', 'Shared Ldg', 'shared-guid', true, 'ACTIVE');
     """)
     for mig in migrations:
-        if mig.name >= '051_':
+        if '051_' <= mig.name < '053_':
             sql(mig.read_text(encoding='utf-8'))
 
     # Legacy duplicates are PRESERVED (never silently deleted) AND reported!
@@ -604,7 +606,7 @@ def verify_051_to_052_claim_recovery(sql, expect_fail) -> None:
     """)
 
     for mig in migrations:
-        if mig.name >= '052_':
+        if '052_' <= mig.name < '053_':
             sql(mig.read_text(encoding='utf-8'))
 
     as_admin = as_role(admin_id, 'admin')
@@ -652,7 +654,7 @@ def verify_clean_install(sql, expect_fail) -> None:
     migrations = sorted((ROOT / 'supabase' / 'migrations').glob('*.sql'))
     for mig in migrations:
         sql(mig.read_text(encoding='utf-8'))
-    assert int(sql("SELECT COUNT(*) FROM pg_proc WHERE proname IN ('tally_customer_mapping_conflicts','find_customer_by_tally_identity','claim_counter_ledger_create','authorize_counter_ledger_send','mark_counter_ledger_uncertain','fail_counter_ledger_unsent','complete_counter_ledger_from_readback','cancel_counter_draft_approval','get_counter_stock_availability','commit_copy_variants_from_preview','get_active_counter_ledger_claim','release_unsent_counter_ledger_claim','mark_counter_ledger_review')")) == 13
+    assert int(sql("SELECT COUNT(*) FROM pg_proc WHERE proname IN ('tally_customer_mapping_conflicts','find_customer_by_tally_identity','claim_counter_ledger_create','authorize_counter_ledger_send','mark_counter_ledger_uncertain','fail_counter_ledger_unsent','complete_counter_ledger_from_readback','cancel_counter_draft_approval','get_counter_stock_availability','preview_move_variants','commit_move_variants_from_preview','get_active_counter_ledger_claim','release_unsent_counter_ledger_claim','mark_counter_ledger_review')")) == 14
     print(f'PASS: Clean install of all {len(migrations)} migrations ({migrations[0].name} .. {migrations[-1].name})')
 
 

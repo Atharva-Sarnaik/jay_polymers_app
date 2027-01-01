@@ -188,7 +188,7 @@ class _BrandListScreenState extends ConsumerState<BrandListScreen> {
                               onTapSeries: _selectionMode
                                   ? () => _toggleSelection(b.id)
                                   : () => context.push(
-                                        AppRoutes.adminSeries.replaceFirst(':brandId', b.id),
+                                        AppRoutes.adminCategories.replaceFirst(':brandId', b.id),
                                       ),
                                     );
                                   },

@@ -106,7 +106,7 @@ class _AccountantBrandListScreenState extends ConsumerState<AccountantBrandListS
                                   itemBuilder: (_, i) => _BrandCard(
                                     brand: filtered[i],
                                     onTapSeries: () => context.push(
-                                      AppRoutes.accountantSeries.replaceFirst(':brandId', filtered[i].id),
+                                      AppRoutes.accountantCategories.replaceFirst(':brandId', filtered[i].id),
                                     ),
                                   ),
                                 );

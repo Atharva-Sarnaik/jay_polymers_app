@@ -11,14 +11,24 @@ final brandTitleProvider = FutureProvider.autoDispose.family<String?, String>((r
 });
 
 final seriesHeaderProvider = FutureProvider.autoDispose
-    .family<({String? seriesName, String? brandName}), String>((ref, seriesId) async {
-  final row = await supabase.from('series').select('name, brands(name)').eq('id', seriesId).maybeSingle();
-  if (row == null) return (seriesName: null, brandName: null);
+    .family<({String? seriesName, String? brandName, String? brandId}), String>((ref, seriesId) async {
+  final row = await supabase.from('series').select('name, brand_id, brands(name)').eq('id', seriesId).maybeSingle();
+  if (row == null) return (seriesName: null, brandName: null, brandId: null);
   final brandMap = row['brands'];
   return (
     seriesName: row['name'] as String?,
     brandName: brandMap is Map ? brandMap['name'] as String? : null,
+    brandId: row['brand_id'] as String?,
   );
+});
+
+final categoryTitleProvider = FutureProvider.autoDispose.family<String?, String>((ref, categoryId) async {
+  final row = await supabase
+      .from('catalog_categories')
+      .select('name')
+      .eq('id', categoryId)
+      .maybeSingle();
+  return row?['name'] as String?;
 });
 
 /// Selection action toolbar shared by Admin Brands, Series, and Variants.
@@ -31,7 +41,7 @@ class CatalogBulkActionBar extends StatelessWidget {
   final VoidCallback onClearSelection;
   final VoidCallback onCancel;
   final VoidCallback onDeleteSelected;
-  final VoidCallback? onCopySelected;
+  final VoidCallback? onMoveSelected;
 
   const CatalogBulkActionBar({
     super.key,
@@ -43,7 +53,7 @@ class CatalogBulkActionBar extends StatelessWidget {
     required this.onClearSelection,
     required this.onCancel,
     required this.onDeleteSelected,
-    this.onCopySelected,
+    this.onMoveSelected,
   });
 
   @override
@@ -89,12 +99,12 @@ class CatalogBulkActionBar extends StatelessWidget {
                 onPressed: busy ? null : (allSelected ? onClearSelection : onSelectAll),
                 child: Text(allSelected ? 'Clear All' : 'Select All ($totalCount)'),
               ),
-              if (onCopySelected != null) ...[
+              if (onMoveSelected != null) ...[
                 const SizedBox(width: 6),
                 ElevatedButton.icon(
-                  onPressed: (selectedCount == 0 || busy) ? null : onCopySelected,
-                  icon: const Icon(Icons.copy_all_outlined, size: 17),
-                  label: Text('Copy to Brand ($selectedCount)'),
+                  onPressed: (selectedCount == 0 || busy) ? null : onMoveSelected,
+                  icon: const Icon(Icons.drive_file_move_outlined, size: 17),
+                  label: Text('Move Products ($selectedCount)'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.accentPrimary,
                     foregroundColor: Colors.white,

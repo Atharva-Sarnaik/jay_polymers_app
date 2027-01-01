@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:badges/badges.dart' as bdg;
 
 import '../../../core/router/app_router.dart';
+import '../../../core/supabase/catalog_category_commands.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
@@ -21,9 +22,22 @@ final seriesForBrandCustomerProvider = FutureProvider.autoDispose.family<List<Se
   return (data as List).map((j) => Series.fromJson(j)).toList();
 });
 
+final seriesForCategoryCustomerProvider = FutureProvider.autoDispose
+    .family<List<Series>, (String, String)>((ref, args) async {
+  return CatalogCategoryCommands.getCategorySeries(
+    brandId: args.$1,
+    categoryId: args.$2,
+  );
+});
+
 class CustomerSeriesCatalogScreen extends ConsumerStatefulWidget {
   final String brandId;
-  const CustomerSeriesCatalogScreen({super.key, required this.brandId});
+  final String? categoryId;
+  const CustomerSeriesCatalogScreen({
+    super.key,
+    required this.brandId,
+    this.categoryId,
+  });
 
   @override
   ConsumerState<CustomerSeriesCatalogScreen> createState() => _CustomerSeriesCatalogScreenState();
@@ -42,8 +56,13 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
 
   @override
   Widget build(BuildContext context) {
-    final seriesAsync = ref.watch(seriesForBrandCustomerProvider(widget.brandId));
+    final seriesAsync = widget.categoryId != null
+        ? ref.watch(seriesForCategoryCustomerProvider((widget.brandId, widget.categoryId!)))
+        : ref.watch(seriesForBrandCustomerProvider(widget.brandId));
     final brandName = ref.watch(brandTitleProvider(widget.brandId)).valueOrNull;
+    final categoryName = widget.categoryId != null
+        ? ref.watch(categoryTitleProvider(widget.categoryId!)).valueOrNull
+        : null;
     final cart = ref.watch(cartProvider);
 
     return Scaffold(
@@ -71,16 +90,28 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    brandName != null ? '$brandName — Series' : 'Select Series',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
-                      letterSpacing: -0.3,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        categoryName ?? (brandName != null ? '$brandName — Series' : 'Select Series'),
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (brandName != null && categoryName != null)
+                        Text(
+                          'Catalog → $brandName → $categoryName',
+                          style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
                   ),
                 ),
                 IconButton(
@@ -104,7 +135,9 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
               loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
               error: (e, _) => Center(child: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]', style: const TextStyle(color: AppTheme.errorRed))),
               data: (seriesList) {
-                final categoryFiltered = filterSeriesByCategory(seriesList, _selectedCategory);
+                final categoryFiltered = widget.categoryId != null
+                    ? seriesList
+                    : filterSeriesByCategory(seriesList, _selectedCategory);
                 final q = _query.trim().toLowerCase();
                 final filtered = q.isEmpty
                     ? categoryFiltered
@@ -119,11 +152,12 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                       onChanged: (v) => setState(() => _query = v),
                     ),
-                    SeriesCategoryBar(
-                      seriesList: seriesList,
-                      selectedCategory: _selectedCategory,
-                      onSelected: (cat) => setState(() => _selectedCategory = cat),
-                    ),
+                    if (widget.categoryId == null)
+                      SeriesCategoryBar(
+                        seriesList: seriesList,
+                        selectedCategory: _selectedCategory,
+                        onSelected: (cat) => setState(() => _selectedCategory = cat),
+                      ),
                     Expanded(
                       child: filtered.isEmpty
                           ? Center(
@@ -158,7 +192,15 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
                                     final series = filtered[i];
                                     return AppCard(
                                       padding: EdgeInsets.zero,
-                                      onTap: () => context.push(AppRoutes.customerVariants.replaceFirst(':seriesId', series.id)),
+                                      onTap: () => context.push(
+                                        widget.categoryId != null
+                                            ? AppRoutes.customerCategoryVariants
+                                                .replaceFirst(':brandId', widget.brandId)
+                                                .replaceFirst(':categoryId', widget.categoryId!)
+                                                .replaceFirst(':seriesId', series.id)
+                                            : AppRoutes.customerVariants
+                                                .replaceFirst(':seriesId', series.id),
+                                      ),
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.stretch,
                                         children: [
@@ -195,7 +237,13 @@ class _CustomerSeriesCatalogScreenState extends ConsumerState<CustomerSeriesCata
                                                   overflow: TextOverflow.ellipsis,
                                                 ),
                                                 const SizedBox(height: 4),
-                                                SeriesCategoryBadge(category: series.category),
+                                                if (series.productCount != null)
+                                                  Text(
+                                                    '${series.productCount} ${series.productCount == 1 ? 'product' : 'products'}',
+                                                    style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                                                  )
+                                                else
+                                                  SeriesCategoryBadge(category: series.category),
                                               ],
                                             ),
                                           ),

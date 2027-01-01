@@ -188,7 +188,7 @@ class _BrandCatalogScreenState extends ConsumerState<BrandCatalogScreen> {
                                     return _BrandTile(
                                       brand: b,
                                       onTap: () => context.push(
-                                        AppRoutes.repSeriesCatalog
+                                        AppRoutes.repCategories
                                             .replaceFirst(':customerId', widget.customerId)
                                             .replaceFirst(':brandId', b.id),
                                       ),

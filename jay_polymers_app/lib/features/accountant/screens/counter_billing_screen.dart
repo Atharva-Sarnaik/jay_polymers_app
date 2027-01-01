@@ -30,6 +30,7 @@ import '../../../shared/widgets/app_card.dart';
 import '../../admin/screens/tally_settings_screen.dart';
 import '../providers/counter_draft_store.dart';
 import '../providers/counter_ledger_recovery.dart';
+import '../widgets/counter_catalog_picker.dart';
 
 /// Immutable snapshot captured at checkout confirmation time (`Fix 3`).
 /// Approval and submission read exclusively from this snapshot — never from
@@ -869,16 +870,34 @@ class _CounterBillingScreenState extends ConsumerState<CounterBillingScreen> {
     }
   }
 
-  Future<void> _addProduct(Variant v) async {
+  Future<void> _addQueue = Future<void>.value();
+
+  Future<bool> _addProduct(Variant v, {int? qtyOverride}) {
+    final completer = Completer<bool>();
+    _addQueue = _addQueue.then((_) async {
+      try {
+        final ok = await _addProductNow(v, qtyOverride: qtyOverride);
+        completer.complete(ok);
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+
+  Future<bool> _addProductNow(Variant v, {int? qtyOverride}) async {
     final current = _draft;
-    if (current == null || _isBusy || current.remoteOrderId != null) return;
+    if (current == null || _isBusy || current.remoteOrderId != null) {
+      return false;
+    }
     final step = v.stdPkgQty > 0 ? v.stdPkgQty : 1;
+    final addQty = (qtyOverride != null && qtyOverride > 0) ? qtyOverride : step;
     final existingIdx =
         current.items.indexWhere((i) => i.variantId == v.id);
     final nextItems = List<CounterDraftItem>.from(current.items);
     if (existingIdx >= 0) {
       nextItems[existingIdx] = nextItems[existingIdx]
-          .copyWith(qty: nextItems[existingIdx].qty + step);
+          .copyWith(qty: nextItems[existingIdx].qty + addQty);
     } else {
       nextItems.add(
         CounterDraftItem(
@@ -891,7 +910,7 @@ class _CounterBillingScreenState extends ConsumerState<CounterBillingScreen> {
           stdPkgQty: step,
           mrp: v.mrp,
           gstRatePct: v.gstRatePct,
-          qty: step,
+          qty: addQty,
         ),
       );
     }
@@ -900,8 +919,44 @@ class _CounterBillingScreenState extends ConsumerState<CounterBillingScreen> {
       _liveQuoteVersion = null;
       _liveQuoteFinancialRev = null;
     });
-    await _persistDraft(current.copyWith(items: nextItems, clearQuote: true));
+    final saved = await _persistDraft(
+      current.copyWith(items: nextItems, clearQuote: true),
+    );
     await _refreshLinksAndQuote();
+    return saved;
+  }
+
+  Future<void> _openCatalogPicker(bool isTallyMode) async {
+    final originDraft = _draft;
+    final originUserId = _userId;
+    if (originDraft == null || originUserId == null) return;
+    await CounterCatalogPicker.show(
+      context,
+      isTallyMode: isTallyMode,
+      readOnly: _isBusy || originDraft.remoteOrderId != null,
+      stockAvail: _stockAvail,
+      loadStockAvailability: CounterCommands.fetchStockAvailability,
+      qtyInBasket: (variantId) {
+        final d = _draft;
+        if (d == null) return 0;
+        for (final it in d.items) {
+          if (it.variantId == variantId) return it.qty;
+        }
+        return 0;
+      },
+      onAddVariant: (variant, qty) async {
+        // Strict ownership guard: reject mutations if draft or signed-in user changed
+        // or the draft was submitted while the picker was open.
+        if (!mounted ||
+            _userId != originUserId ||
+            _draft?.draftId != originDraft.draftId ||
+            _isBusy ||
+            _draft?.remoteOrderId != null) {
+          return false;
+        }
+        return _addProduct(variant, qtyOverride: qty);
+      },
+    );
   }
 
   Future<void> _setItemQty(String variantId, int qty) async {
@@ -2076,9 +2131,23 @@ class _CounterBillingScreenState extends ConsumerState<CounterBillingScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '2. Add Products (brand, series, SKU, name)',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                '2. Add Products (brand, series, SKU, name)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.grid_view_rounded, size: 17),
+                label: const Text('Browse Catalog'),
+                onPressed: (_isBusy || d.remoteOrderId != null)
+                    ? null
+                    : () => _openCatalogPicker(isTallyMode),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           TextField(

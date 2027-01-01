@@ -21,6 +21,105 @@ class Brand {
   Map<String, dynamic> toInsertJson() => {'name': name, 'logo_url': logoUrl};
 }
 
+class CatalogCategory {
+  final String id;
+  final String brandId;
+  final String? systemKey;
+  final String name;
+  final String? description;
+  final String? imageUrl;
+  final String? iconKey;
+  final int sortOrder;
+  final bool isPublished;
+  final int catalogVersion;
+  final int productCount;
+  final double? configuredDiscountPct;
+  final int? configuredDiscountRevision;
+  final String? discountDisplayLabel;
+
+  const CatalogCategory({
+    required this.id,
+    required this.brandId,
+    this.systemKey,
+    required this.name,
+    this.description,
+    this.imageUrl,
+    this.iconKey,
+    this.sortOrder = 100,
+    this.isPublished = true,
+    this.catalogVersion = 1,
+    this.productCount = 0,
+    this.configuredDiscountPct,
+    this.configuredDiscountRevision,
+    this.discountDisplayLabel,
+  });
+
+  bool get isAllProducts => systemKey == 'ALL';
+  bool get isPipes => systemKey == 'PIPES';
+  bool get isFittings => systemKey == 'FITTINGS';
+  bool get isSystemCategory => systemKey != null && systemKey!.isNotEmpty;
+  bool get isCustom => !isSystemCategory;
+
+  factory CatalogCategory.fromJson(Map<String, dynamic> j) => CatalogCategory(
+        id: j['id'] as String,
+        brandId: j['brand_id'] as String,
+        systemKey: j['system_key'] as String?,
+        name: j['name'] as String,
+        description: j['description'] as String?,
+        imageUrl: j['image_url'] as String?,
+        iconKey: j['icon_key'] as String?,
+        sortOrder: (j['sort_order'] as num?)?.toInt() ?? 100,
+        isPublished: j['is_published'] as bool? ?? true,
+        catalogVersion: (j['catalog_version'] as num?)?.toInt() ?? 1,
+        productCount: (j['product_count'] as num?)?.toInt() ?? 0,
+        configuredDiscountPct: (j['configured_discount_pct'] as num?)?.toDouble(),
+        configuredDiscountRevision:
+            (j['configured_discount_revision'] as num?)?.toInt(),
+        discountDisplayLabel: j['discount_display_label'] as String?,
+      );
+}
+
+class CategoryDiscountEntry {
+  final String id;
+  final String categoryId;
+  final double ratePct;
+  final int pricingRevision;
+  final DateTime effectiveFrom;
+  final DateTime? expiresAt;
+  final bool isActive;
+  final DateTime? removedAt;
+  final String rateState;
+
+  const CategoryDiscountEntry({
+    required this.id,
+    required this.categoryId,
+    required this.ratePct,
+    required this.pricingRevision,
+    required this.effectiveFrom,
+    this.expiresAt,
+    this.isActive = true,
+    this.removedAt,
+    this.rateState = 'Previous',
+  });
+
+  factory CategoryDiscountEntry.fromJson(Map<String, dynamic> j) =>
+      CategoryDiscountEntry(
+        id: j['id'] as String,
+        categoryId: j['category_id'] as String,
+        ratePct: (j['rate_pct'] as num).toDouble(),
+        pricingRevision: (j['pricing_revision'] as num?)?.toInt() ?? 0,
+        effectiveFrom: DateTime.parse(j['effective_from'] as String),
+        expiresAt: j['expires_at'] != null
+            ? DateTime.tryParse(j['expires_at'] as String)
+            : null,
+        isActive: j['is_active'] as bool? ?? true,
+        removedAt: j['removed_at'] != null
+            ? DateTime.tryParse(j['removed_at'] as String)
+            : null,
+        rateState: j['rate_state'] as String? ?? 'Previous',
+      );
+}
+
 class Series {
   static const List<String> categories = ['Pipes', 'Fittings'];
 
@@ -30,6 +129,7 @@ class Series {
   final String? heroImageUrl;
   final String category;
   final DateTime createdAt;
+  final int? productCount;
 
   const Series({
     required this.id,
@@ -38,6 +138,7 @@ class Series {
     this.heroImageUrl,
     this.category = 'Fittings',
     required this.createdAt,
+    this.productCount,
   });
 
   factory Series.fromJson(Map<String, dynamic> j) => Series(
@@ -47,6 +148,7 @@ class Series {
         heroImageUrl: j['hero_image_url'] as String?,
         category: (j['category'] as String?) == 'Pipes' ? 'Pipes' : 'Fittings',
         createdAt: DateTime.parse(j['created_at'] as String),
+        productCount: (j['product_count'] as num?)?.toInt(),
       );
 
   /// Infer default category from series name for bulk imports.
@@ -105,6 +207,7 @@ class Variant {
   // Denormalized for display
   final double currentDiscountRate;
   final List<SpecAttribute> specs;
+  final List<String> categoryIds;
 
   const Variant({
     this.catalogVersion=1,
@@ -128,6 +231,7 @@ class Variant {
     required this.createdAt,
     this.currentDiscountRate = 0,
     this.specs = const [],
+    this.categoryIds = const [],
   });
 
   static String? _nonEmpty(dynamic value) {
@@ -160,6 +264,9 @@ class Variant {
         currentDiscountRate: (j['current_discount_rate'] as num?)?.toDouble() ?? 0,
         specs: (j['variant_spec_attributes'] as List<dynamic>? ?? [])
             .map((s) => SpecAttribute.fromJson(s as Map<String, dynamic>))
+            .toList(),
+        categoryIds: (j['category_ids'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
             .toList(),
       );
 
@@ -196,13 +303,21 @@ class DiscountRateEntry {
   final double ratePct;
   final DateTime effectiveFrom;
   final String rateState;
+  final int pricingRevision;
+  final bool isActive;
+  final DateTime? removedAt;
+  final String sourceKind;
 
   const DiscountRateEntry({
     required this.id,
     required this.variantId,
     required this.ratePct,
     required this.effectiveFrom,
-    this.rateState="Previous",
+    this.rateState = 'Previous',
+    this.pricingRevision = 0,
+    this.isActive = true,
+    this.removedAt,
+    this.sourceKind = 'PRODUCT',
   });
 
   factory DiscountRateEntry.fromJson(Map<String, dynamic> j) => DiscountRateEntry(
@@ -210,7 +325,13 @@ class DiscountRateEntry {
         variantId: j['variant_id'] as String,
         ratePct: (j['rate_pct'] as num).toDouble(),
         effectiveFrom: DateTime.parse(j['effective_from'] as String),
-        rateState:j['rate_state'] as String? ?? 'Previous',
+        rateState: j['rate_state'] as String? ?? 'Previous',
+        pricingRevision: (j['pricing_revision'] as num?)?.toInt() ?? 0,
+        isActive: j['is_active'] as bool? ?? true,
+        removedAt: j['removed_at'] != null
+            ? DateTime.tryParse(j['removed_at'] as String)
+            : null,
+        sourceKind: j['source_kind'] as String? ?? 'PRODUCT',
       );
 }
 

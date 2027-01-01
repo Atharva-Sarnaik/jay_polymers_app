@@ -18,7 +18,7 @@ import '../../features/admin/screens/brand_list_screen.dart';
 import '../../features/admin/screens/bulk_pricing_screen.dart';
 import '../../features/admin/screens/series_list_screen.dart';
 import '../../features/admin/screens/variant_list_screen.dart';
-import '../../features/admin/screens/bulk_copy_screen.dart';
+import '../../features/admin/screens/bulk_move_screen.dart';
 import '../../features/admin/screens/discount_rate_screen.dart';
 import '../../features/admin/screens/customer_manager_screen.dart';
 import '../../features/admin/screens/team_manager_screen.dart';
@@ -51,6 +51,7 @@ import '../../features/customer/screens/customer_variant_catalog_screen.dart';
 import '../../features/customer/screens/customer_cart_screen.dart';
 import '../../features/customer/screens/customer_order_detail_screen.dart';
 import '../../shared/screens/splash_screen.dart';
+import '../../shared/screens/brand_categories_screen.dart';
 import '../../shared/screens/variant_search_screen.dart';
 
 // ── Route paths ───────────────────────────────────────────────
@@ -65,8 +66,14 @@ class AppRoutes {
   static const admin = '/admin';
   static const adminDashboard = '/admin/dashboard';
   static const adminBrands = '/admin/brands';
+  static const adminCategories = '/admin/brands/:brandId/categories';
+  static const adminCategorySeries =
+      '/admin/brands/:brandId/categories/:categoryId/series';
+  static const adminCategoryVariants =
+      '/admin/brands/:brandId/categories/:categoryId/series/:seriesId/variants';
   static const adminSeries = '/admin/brands/:brandId/series';
   static const adminVariants = '/admin/series/:seriesId/variants';
+  static const adminMoveVariants = '/admin/series/:seriesId/move';
   static const adminCopyVariants = '/admin/series/:seriesId/copy';
   static const adminDiscount = '/admin/variants/:variantId/discount';
   static const adminCustomers = '/admin/customers';
@@ -82,6 +89,12 @@ class AppRoutes {
   static const rep = '/rep';
   static const repCustomers = '/rep/customers';
   static const repBrandCatalog = '/rep/customers/:customerId/brands';
+  static const repCategories =
+      '/rep/customers/:customerId/brands/:brandId/categories';
+  static const repCategorySeriesCatalog =
+      '/rep/customers/:customerId/brands/:brandId/categories/:categoryId/series';
+  static const repCategoryVariantCatalog =
+      '/rep/customers/:customerId/brands/:brandId/categories/:categoryId/series/:seriesId/variants';
   static const repSeriesCatalog = '/rep/customers/:customerId/brands/:brandId/series';
   static const repVariantCatalog = '/rep/customers/:customerId/series/:seriesId/variants';
   static const repCart = '/rep/customers/:customerId/cart';
@@ -97,6 +110,11 @@ class AppRoutes {
   static const accountantDiscount = '/accountant/orders/:orderId/discount';
   static const accountantInvoice = '/accountant/orders/:orderId/invoice';
   static const accountantBrands = '/accountant/brands';
+  static const accountantCategories = '/accountant/brands/:brandId/categories';
+  static const accountantCategorySeries =
+      '/accountant/brands/:brandId/categories/:categoryId/series';
+  static const accountantCategoryVariants =
+      '/accountant/brands/:brandId/categories/:categoryId/series/:seriesId/variants';
   static const accountantSeries = '/accountant/brands/:brandId/series';
   static const accountantVariants = '/accountant/series/:seriesId/variants';
   static const accountantVariantDiscount = '/accountant/variants/:variantId/discount';
@@ -109,6 +127,11 @@ class AppRoutes {
   // Customer
   static const customer = '/customer';
   static const customerCatalog = '/customer/catalog';
+  static const customerCategories = '/customer/brands/:brandId/categories';
+  static const customerCategorySeries =
+      '/customer/brands/:brandId/categories/:categoryId/series';
+  static const customerCategoryVariants =
+      '/customer/brands/:brandId/categories/:categoryId/series/:seriesId/variants';
   static const customerSeries = '/customer/brands/:brandId/series';
   static const customerVariants = '/customer/series/:seriesId/variants';
   static const customerCart = '/customer/cart';
@@ -212,6 +235,25 @@ final routerProvider = Provider<GoRouter>((ref) {
               path: AppRoutes.adminBrands,
               builder: (_, _) => const BrandListScreen()),
           GoRoute(
+              path: AppRoutes.adminCategories,
+              builder: (_, s) => BrandCategoriesScreen(
+                    brandId: s.pathParameters['brandId']!,
+                    role: AppRole.admin,
+                  )),
+          GoRoute(
+              path: AppRoutes.adminCategorySeries,
+              builder: (_, s) => SeriesListScreen(
+                    brandId: s.pathParameters['brandId']!,
+                    categoryId: s.pathParameters['categoryId'],
+                  )),
+          GoRoute(
+              path: AppRoutes.adminCategoryVariants,
+              builder: (_, s) => VariantListScreen(
+                    seriesId: s.pathParameters['seriesId']!,
+                    brandId: s.pathParameters['brandId'],
+                    categoryId: s.pathParameters['categoryId'],
+                  )),
+          GoRoute(
               path: AppRoutes.adminSeries,
               builder: (_, s) =>
                   SeriesListScreen(brandId: s.pathParameters['brandId']!)),
@@ -220,11 +262,17 @@ final routerProvider = Provider<GoRouter>((ref) {
               builder: (_, s) =>
                   VariantListScreen(seriesId: s.pathParameters['seriesId']!)),
           GoRoute(
-              path: AppRoutes.adminCopyVariants,
-              builder: (_, s) => BulkCopyScreen(
+              path: AppRoutes.adminMoveVariants,
+              builder: (_, s) => BulkMoveScreen(
                     sourceSeriesId: s.pathParameters['seriesId']!,
                     initialVariantIds:
                         (s.extra as List<String>?) ?? const <String>[],
+                  )),
+          GoRoute(
+              path: AppRoutes.adminCopyVariants,
+              redirect: (_, s) => AppRoutes.adminMoveVariants.replaceFirst(
+                    ':seriesId',
+                    s.pathParameters['seriesId']!,
                   )),
           GoRoute(
               path: AppRoutes.adminDiscount,
@@ -270,6 +318,28 @@ final routerProvider = Provider<GoRouter>((ref) {
               path: AppRoutes.repBrandCatalog,
               builder: (_, s) => BrandCatalogScreen(
                   customerId: s.pathParameters['customerId']!)),
+          GoRoute(
+              path: AppRoutes.repCategories,
+              builder: (_, s) => BrandCategoriesScreen(
+                    brandId: s.pathParameters['brandId']!,
+                    customerId: s.pathParameters['customerId']!,
+                    role: AppRole.employee,
+                  )),
+          GoRoute(
+              path: AppRoutes.repCategorySeriesCatalog,
+              builder: (_, s) => SeriesCatalogScreen(
+                    customerId: s.pathParameters['customerId']!,
+                    brandId: s.pathParameters['brandId']!,
+                    categoryId: s.pathParameters['categoryId'],
+                  )),
+          GoRoute(
+              path: AppRoutes.repCategoryVariantCatalog,
+              builder: (_, s) => VariantCatalogScreen(
+                    customerId: s.pathParameters['customerId']!,
+                    brandId: s.pathParameters['brandId'],
+                    categoryId: s.pathParameters['categoryId'],
+                    seriesId: s.pathParameters['seriesId']!,
+                  )),
           GoRoute(
               path: AppRoutes.repSeriesCatalog,
               builder: (_, s) => SeriesCatalogScreen(
@@ -330,6 +400,25 @@ final routerProvider = Provider<GoRouter>((ref) {
               path: AppRoutes.accountantBrands,
               builder: (_, _) => const AccountantBrandListScreen()),
           GoRoute(
+              path: AppRoutes.accountantCategories,
+              builder: (_, s) => BrandCategoriesScreen(
+                    brandId: s.pathParameters['brandId']!,
+                    role: AppRole.accountant,
+                  )),
+          GoRoute(
+              path: AppRoutes.accountantCategorySeries,
+              builder: (_, s) => AccountantSeriesListScreen(
+                    brandId: s.pathParameters['brandId']!,
+                    categoryId: s.pathParameters['categoryId'],
+                  )),
+          GoRoute(
+              path: AppRoutes.accountantCategoryVariants,
+              builder: (_, s) => AccountantVariantListScreen(
+                    seriesId: s.pathParameters['seriesId']!,
+                    brandId: s.pathParameters['brandId'],
+                    categoryId: s.pathParameters['categoryId'],
+                  )),
+          GoRoute(
               path: AppRoutes.accountantSeries,
               builder: (_, s) => AccountantSeriesListScreen(brandId: s.pathParameters['brandId']!)),
           GoRoute(
@@ -374,6 +463,28 @@ final routerProvider = Provider<GoRouter>((ref) {
                   : CustomerBrandCatalogScreen(customerId: c.id),
               );
             }),
+          ),
+          GoRoute(
+            path: AppRoutes.customerCategories,
+            builder: (_, s) => BrandCategoriesScreen(
+              brandId: s.pathParameters['brandId']!,
+              role: AppRole.customer,
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.customerCategorySeries,
+            builder: (_, s) => CustomerSeriesCatalogScreen(
+              brandId: s.pathParameters['brandId']!,
+              categoryId: s.pathParameters['categoryId'],
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.customerCategoryVariants,
+            builder: (_, s) => CustomerVariantCatalogScreen(
+              seriesId: s.pathParameters['seriesId']!,
+              brandId: s.pathParameters['brandId'],
+              categoryId: s.pathParameters['categoryId'],
+            ),
           ),
           GoRoute(
             path: AppRoutes.customerSeries,

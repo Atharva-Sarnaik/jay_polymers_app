@@ -1,17 +1,24 @@
 import '../../../core/supabase/pages.dart';
-import '../../../core/catalog/catalog_commands.dart';
+import '../../../core/supabase/catalog_category_commands.dart';
 // ─────────────────────────────────────────────────────────────
-// discount_rate_screen.dart — Admin: set standard discount per variant
+// discount_rate_screen.dart — Admin: individual product discount
+// with full category context and LATEST UPDATE WINS visibility.
 // ─────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/catalog/catalog_refresh.dart';
 import '../../../core/supabase/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/models.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_buttons.dart';
+
+final variantDiscountContextProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, String>((ref, variantId) async {
+  return CatalogCategoryCommands.getVariantDiscountContext(variantId);
+});
 
 final discountHistoryProvider = FutureProvider.autoDispose.family<List<DiscountRateEntry>, String>((ref, variantId) async {
   final data = await allRows(supabase
@@ -19,7 +26,7 @@ final discountHistoryProvider = FutureProvider.autoDispose.family<List<DiscountR
       .select()
       .eq('variant_id', variantId)
       );
-  data.sort((a,b)=>DateTime.parse(b['effective_from']).compareTo(DateTime.parse(a['effective_from'])));
+  data.sort((a,b)=>((b['pricing_revision'] as num?)?.toInt() ?? 0).compareTo((a['pricing_revision'] as num?)?.toInt() ?? 0));
   return (data as List).map((j) => DiscountRateEntry.fromJson(j)).toList();
 });
 
@@ -60,18 +67,55 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
     }
     setState(() => _loading = true);
     try {
-      final count=await confirmPricing(context,{'kind':'discount','scope':{'variant_id':widget.variantId},'rate':rate},
-        unchanged:()=>double.tryParse(_rateCtrl.text)==rate);
-      if(!mounted || count==null)return;
+      await CatalogCategoryCommands.setVariantIndividualDiscount(
+        variantId: widget.variantId,
+        ratePct: rate,
+      );
+      if (!mounted) return;
       _rateCtrl.clear();
-      ref.invalidate(discountHistoryProvider(widget.variantId));
+      invalidateCatalogAfterDiscountChange(ref, variantId: widget.variantId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Individual discount saved (latest update wins).'), backgroundColor: AppTheme.successGreen),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(describeCategoryError(e)), backgroundColor: AppTheme.errorRed));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _removeIndividualRate() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove Individual Discount?'),
+        content: const Text(
+          'This removes only the individual PRODUCT discount rule (different from setting 0%). '
+          'Existing BULK pricing and category discounts remain active, and the next most recent applicable rule becomes effective.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _loading = true);
+    try {
+      final res = await CatalogCategoryCommands.removeVariantIndividualDiscount(widget.variantId);
+      invalidateCatalogAfterDiscountChange(ref, variantId: widget.variantId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('New rate saved. All future orders will use this rate.'), backgroundColor: AppTheme.successGreen),
+          SnackBar(
+            content: Text(
+              'Individual discount removed. Effective discount is now ${res['effective_discount_pct']}% (${res['effective_source']}).',
+            ),
+            backgroundColor: AppTheme.successGreen,
+          ),
         );
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to confirm the result. Refresh before trying again. [OPS-01]'), backgroundColor: AppTheme.errorRed));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(describeCategoryError(e)), backgroundColor: AppTheme.errorRed));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -81,6 +125,8 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
   Widget build(BuildContext context) {
     final variantAsync = ref.watch(variantByIdProvider(widget.variantId));
     final historyAsync = ref.watch(discountHistoryProvider(widget.variantId));
+    final ctxAsync = ref.watch(variantDiscountContextProvider(widget.variantId));
+    final ctxData = ctxAsync.valueOrNull;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -105,7 +151,76 @@ class _DiscountRateScreenState extends ConsumerState<DiscountRateScreen> {
               ),
             ]),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
+
+          if (ctxData != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: AppCard(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Effective Standard Discount: ${ctxData['effective_discount_pct']}% (${ctxData['effective_source_name']})'
+                      ' · Selling Price: ₹${(ctxData['effective_selling_price'] as num).toStringAsFixed(2)}',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: AppTheme.accentPrimary),
+                    ),
+                    if (ctxData['individual_superseded'] == true)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          'Individual rate ${ctxData['individual_rate_pct']}% is currently superseded by newer update "${ctxData['effective_source_name']}".',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.warningOrange, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    if (ctxData['bulk_rate_pct'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Active BULK rate: ${ctxData['bulk_rate_pct']}%'
+                          '${ctxData['bulk_superseded'] == true ? ' (superseded by newer update)' : ' (preserved if individual rate is removed)'}',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    if (((ctxData['ambiguous_legacy_count'] as num?)?.toInt() ?? 0) > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Protected legacy rate (${ctxData['ambiguous_legacy_rate_pct'] ?? '—'}%): provenance ambiguous, preserved on individual removal until admin classifies it.',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.warningOrange, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (ctxData['individual_rate_pct'] != null)
+                          OutlinedButton.icon(
+                            onPressed: _loading ? null : _removeIndividualRate,
+                            icon: const Icon(Icons.link_off_rounded, size: 15),
+                            label: Text('Remove Individual (${ctxData['individual_rate_pct']}%)'),
+                          ),
+                        for (final c in (ctxData['categories'] as List<dynamic>? ?? const []))
+                          if (c['is_member'] == true)
+                            Chip(
+                              label: Text(
+                                '${c['name']}: ${c['current_discount_pct'] != null ? "${c['current_discount_pct']}%" : "No rate"}'
+                                '${c['is_winning_source'] == true ? " ★" : ""}',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              backgroundColor: c['is_winning_source'] == true ? AppTheme.accentTint : null,
+                            ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          const SizedBox(height: 16),
 
           // Set new rate card
           Padding(

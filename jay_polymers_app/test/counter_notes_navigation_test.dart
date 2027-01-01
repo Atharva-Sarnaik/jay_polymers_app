@@ -279,6 +279,50 @@ void main() {
       final saved = await CounterDraftStore.loadAll('acct-nav-test');
       expect(saved.single.notes, 'Original saved note');
     });
+
+    testWidgets('Discard Notes & Leave with throwing write rolls back cache and keeps original saved note', (t) async {
+      final seeded = CounterDraft.create(ownerUserId: 'acct-nav-test')
+          .withNotes('Original saved note');
+      await CounterDraftStore.saveDraft(seeded);
+      await CounterDraftStore.setActiveDraftId('acct-nav-test', seeded.draftId);
+
+      await t.binding.setSurfaceSize(const Size(1700, 1100));
+      await t.pumpWidget(ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          authProvider.overrideWith(_FakeAuth.new),
+          tallyConfigProvider.overrideWith((ref) async => null),
+          appSettingsProvider.overrideWith(
+            (ref) async => const AppSettings(id: 't', companyName: 'Sandbox'),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: Text('Home'))),
+      ));
+      await t.pumpAndSettle();
+
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      nav.push(MaterialPageRoute(builder: (_) => const CounterBillingScreen()));
+      await t.pumpAndSettle();
+
+      await t.enterText(
+        find.widgetWithText(TextField, 'Counter Notes / PO ref (optional)'),
+        'Discarded unsaved edit',
+      );
+      await t.pump();
+      store.throwOnWrite = true;
+
+      await nav.maybePop();
+      await t.pumpAndSettle();
+      expect(find.text('Unsaved Notes'), findsOneWidget);
+
+      await t.tap(find.text('Discard Notes & Leave'));
+      await t.pumpAndSettle();
+
+      expect(find.text('Home'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      final saved = await CounterDraftStore.loadAll('acct-nav-test');
+      expect(saved.single.notes, 'Original saved note');
+    });
   });
 
   group('Production GoRoute.onExit & sidebar route protection', () {
