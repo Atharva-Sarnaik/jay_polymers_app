@@ -360,18 +360,18 @@ def main():
             t_ver = sql("SELECT config_version FROM tally_config LIMIT 1;")
             map_res = as_user(
                 '10000000-0000-0000-0000-000000000002', 'accountant',
-                f"SELECT (map_customer_tally_ledger('20000000-0000-0000-0000-000000000002', 'Manual Dealer Ledger 2', {t_ver}, 'Test Co'))->>'updated_count';",
+                f"SELECT (map_customer_tally_ledger('20000000-0000-0000-0000-000000000002', 'Manual Dealer Ledger 2', {t_ver}, 'Test Co', 'guid-manual-2'))->>'updated_count';",
                 commit=True,
             )
             assert map_res == '1', map_res
             wrong_co_err = as_user_err(
                 '10000000-0000-0000-0000-000000000002', 'accountant',
-                f"SELECT map_customer_tally_ledger('20000000-0000-0000-0000-000000000002', 'X', {t_ver}, 'Wrong Co');"
+                f"SELECT map_customer_tally_ledger('20000000-0000-0000-0000-000000000002', 'X', {t_ver}, 'Wrong Co', 'guid-manual-2');"
             )
             assert 'Wrong Tally company' in wrong_co_err, wrong_co_err
             missing_map = as_user_err(
                 '10000000-0000-0000-0000-000000000002', 'accountant',
-                f"SELECT map_customer_tally_ledger('99999999-9999-9999-9999-999999999999', 'Ghost', {t_ver}, 'Test Co');"
+                f"SELECT map_customer_tally_ledger('99999999-9999-9999-9999-999999999999', 'Ghost', {t_ver}, 'Test Co', 'guid-ghost');"
             )
             assert '0 rows updated' in missing_map, missing_map
 
