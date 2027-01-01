@@ -35,6 +35,7 @@ def main():
     env['PGHOST'] = '127.0.0.1'
     env['PGPORT'] = str(find_port())
     env['PGUSER'] = 'phase2'
+    env['PGCLIENTENCODING'] = 'UTF8'
     env['PGPASSWORD'] = 'phase2_test_pw'
 
     with tempfile.TemporaryDirectory(prefix='jp_phase2_db_') as tmp_dir:
@@ -46,6 +47,7 @@ def main():
             res = subprocess.run(
                 [exe, *tool_args],
                 input=stdin,
+                encoding='utf-8',
                 text=True,
                 capture_output=True,
                 env=env,
@@ -157,6 +159,13 @@ def main():
             # Apply Phase 2 migrations 021..025
             for f in migrations:
                 if f.name[:3] > '020':
+                    if f.name.startswith('059_'):
+                        sql("""
+                          INSERT INTO staff_invitations(email, full_name, role, token_hash, expires_at, invited_by)
+                          VALUES ('invited_staff@test.local', 'Legacy', 'accountant',
+                                  encode(sha256(convert_to('legacy-token','UTF8')), 'hex'), now()+interval '1 day',
+                                  '10000000-0000-0000-0000-000000000001');
+                        """)
                     sql(f.read_text(encoding='utf-8-sig'))
 
             sql("""
@@ -207,16 +216,29 @@ def main():
             )
             assert 'last active administrator' in last_adm_err, last_adm_err
 
+            stale_invite = as_user_err(
+                '10000000-0000-0000-0000-000000000006', 'customer',
+                "SELECT accept_invitation_by_token('legacy-token');")
+            assert 'Accountant access is retired' in stale_invite, stale_invite
+            assert sql("SELECT count(*) FROM staff_invitations WHERE role='accountant' AND accepted_at IS NOT NULL;") == '0'
+            for blocked in (
+                "SELECT invite_staff_member('invited_staff@test.local', 'New Acct', ' Accountant ');",
+                "SELECT manage_staff_account('10000000-0000-0000-0000-000000000003', 'SET_ROLE', 'accountant');",
+                "SELECT manage_staff_account('10000000-0000-0000-0000-000000000002', 'DISABLE');"
+                "SELECT manage_staff_account('10000000-0000-0000-0000-000000000002', 'REACTIVATE');",
+            ):
+                err = as_user_err('10000000-0000-0000-0000-000000000001', 'admin', blocked)
+                assert 'Accountant access is retired' in err, err
             staff_tok = as_user(
                 '10000000-0000-0000-0000-000000000001', 'admin',
-                "SELECT (invite_staff_member('invited_staff@test.local', 'New Acct', 'accountant'))->>'token';",
+                "SELECT (invite_staff_member('invited_staff@test.local', 'New Rep', 'employee'))->>'token';",
                 commit=True,
             )
             assert as_user(
                 '10000000-0000-0000-0000-000000000006', 'customer',
                 f"SELECT (accept_staff_invitation('{staff_tok}'))->>'role';",
                 commit=True,
-            ) == 'accountant'
+            ) == 'employee'
 
             # Bootstrap rejected once an active admin exists
             try:

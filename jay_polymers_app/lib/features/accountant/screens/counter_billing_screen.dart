@@ -100,7 +100,7 @@ class CounterBillingExitGuard {
     }
   }
 
-  /// Called by `GoRoute.onExit` on `AppRoutes.accountantNewBill`.
+  /// Called by `GoRoute.onExit` in both staff workspaces.
   /// Concurrent navigation attempts coalesce onto a single in-flight decision.
   static Future<bool> requestExit({bool popNavigatorOnAllow = false}) {
     final handler = _handler;
@@ -1785,11 +1785,11 @@ class _CounterBillingScreenState extends ConsumerState<CounterBillingScreen> {
     final requireChit = settings?.requireChitBeforeInvoice ?? true;
     if (requireChit) {
       context.push(
-        AppRoutes.accountantOrderDetail.replaceFirst(':orderId', orderId),
+        BillingPaths.of(context).orderDetail.replaceFirst(':orderId', orderId),
       );
     } else {
       context.push(
-        AppRoutes.accountantInvoice.replaceFirst(':orderId', orderId),
+        BillingPaths.of(context).invoice.replaceFirst(':orderId', orderId),
       );
     }
   }
@@ -2369,7 +2369,7 @@ class _CounterBillingScreenState extends ConsumerState<CounterBillingScreen> {
                             final restrictIds =
                                 d.items.map((e) => e.variantId).toSet().toList();
                             await context.push(
-                              AppRoutes.accountantTallySync,
+                              BillingPaths.of(context).tallySync,
                               extra: restrictIds,
                             );
                             if (mounted) _refreshLinksAndQuote();

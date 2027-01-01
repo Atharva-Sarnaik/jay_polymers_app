@@ -56,6 +56,7 @@ class _VariantSearchScreenState extends ConsumerState<VariantSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final role = ref.watch(authProvider).role;
     final query = ref.watch(variantSearchQueryProvider);
     final resultsAsync = ref.watch(variantSearchProvider((query, page)));
 
@@ -75,6 +76,12 @@ class _VariantSearchScreenState extends ConsumerState<VariantSearchScreen> {
                   ),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
+                if (role == AppRole.admin || role == AppRole.accountant)
+                  IconButton(
+                    tooltip: 'New Bill',
+                    icon: const Icon(Icons.point_of_sale_outlined),
+                    onPressed: () => context.push(BillingPaths.of(context).newBill),
+                  ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextField(

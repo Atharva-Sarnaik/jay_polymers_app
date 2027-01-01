@@ -156,7 +156,7 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Discounts saved'), backgroundColor: AppTheme.statusSuccess),
         );
-        context.go(AppRoutes.accountantQueue);
+        context.go(BillingPaths.of(context).queue);
       }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Discounts could not be confirmed. Refresh the order before retrying.'), backgroundColor: AppTheme.errorRed));
@@ -196,7 +196,7 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                   children: [
                     IconButton(
                       icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () => BillingPaths.of(context).backOrQueue(context),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -391,7 +391,10 @@ class _ApplyDiscountScreenState extends ConsumerState<ApplyDiscountScreen> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('Payable Order Total', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
+                                  const Flexible(
+                                    child: Text('Payable Order Total', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textPrimary)),
+                                  ),
+                                  const SizedBox(width: 8),
                                   Text(
                                     _currencyFmt.format(_computeFinalTotal(order, settingsAsync.valueOrNull)),
                                     style: const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.w700, fontSize: 18),
@@ -448,12 +451,15 @@ class _ModeBtn extends StatelessWidget {
           children: [
             Icon(icon, size: 16, color: selected ? AppTheme.accentText : AppTheme.textSecondary),
             const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? AppTheme.accentText : AppTheme.textSecondary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                fontSize: 12,
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: selected ? AppTheme.accentText : AppTheme.textSecondary,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  fontSize: 12,
+                ),
               ),
             ),
           ],

@@ -335,6 +335,12 @@ class _VariantListScreenState extends ConsumerState<VariantListScreen> {
                     ],
                   ),
                 ),
+                if (!_selectionMode)
+                  IconButton(
+                    tooltip: 'New Bill',
+                    icon: const Icon(Icons.point_of_sale_outlined),
+                    onPressed: () => context.push(BillingPaths.admin.newBill),
+                  ),
                 if (variantsList.isNotEmpty)
                   IconButton(
                     icon: Icon(

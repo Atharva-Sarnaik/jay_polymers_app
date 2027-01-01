@@ -211,7 +211,8 @@ serve(async (req: Request) => {
       x: margin, y, font, size: 9, color: rgb(0.6, 0.6, 0.6)
     })
     y -= 12
-    page.drawText('Authorised by Accountant — Jay Polymers', { x: margin, y, font, size: 9, color: rgb(0.6, 0.6, 0.6) })
+    const issuerRole = profile.role === 'admin' ? 'Admin' : 'Accountant'
+    page.drawText(`Authorised by ${issuerRole} — Jay Polymers`, { x: margin, y, font, size: 9, color: rgb(0.6, 0.6, 0.6) })
 
     const pdfBytes = await pdfDoc.save()
 

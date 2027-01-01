@@ -199,6 +199,7 @@ def main():
             revision="select revision from catalog_revision where singleton"
             before=int(sql(revision))
             link=f"map_variant_tally_stock_item('{var_id}','Pipe 1',{version},'Sandbox Co','guid-v1')"
+            assert json.loads(sql(f"begin; {as_admin} select {link}; rollback;"))['updated_count']==1
             assert json.loads(sql(rpc(link).replace(admin_id,accountant)))['updated_count']==1
             assert int(sql(revision))==before+1
             assert_fails("begin; delete from catalog_revision where singleton; update variants set mrp=mrp where id='"+var_id+"'; rollback;",'revision row is missing','missing catalog counter')
@@ -211,6 +212,7 @@ def main():
             assert_fails(batch([row]).replace(accountant,cust_id),'accounting role','non-accountant')
             for bad in [[row,row],[dict(row,unit='Box')],[dict(row,version=0)],[dict(row,item='Pipe 2')]]:
                 assert sql(batch(bad))=='0'
+            assert sql(batch([row]).replace(accountant,admin_id).replace('commit;', 'rollback;'))=='1'
             assert sql(batch([row]))=='1'
             assert sql(batch([row]))=='0'
             # Check the real batch size, then roll back the temporary catalog.
@@ -232,6 +234,9 @@ def main():
             assert_fails(rpc(issue),'not ready','mandatory chit')
             sql("update app_settings set require_chit_before_invoice=false")
             assert_fails(rpc(issue).replace(admin_id,cust_id),'forbidden','non-staff')
+            parity = runpy.run_path(str(ROOT / 'scripts/phase6/billing_roles.py'))
+            parity['verify'](sql, assert_fails, as_admin, admin_id, accountant,
+                             cust_id, var_id, order, issue)
             assert_fails(rpc(issue.replace(",1,",",2,")), 'Stale order','stale before claim')
             assert_fails(rpc(issue.replace("'TALLY'","'STANDALONE'")),'stale','wrong issuer')
             def race(expr):

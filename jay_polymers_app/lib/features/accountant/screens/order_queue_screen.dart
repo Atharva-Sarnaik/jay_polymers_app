@@ -203,6 +203,7 @@ class OrderQueueScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final queueAsync = ref.watch(orderQueueControllerProvider);
+    final compact = MediaQuery.sizeOf(context).width < 760;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -215,9 +216,11 @@ class OrderQueueScreen extends ConsumerWidget {
               color: AppTheme.surfaceElevated,
               border: Border(bottom: BorderSide(color: AppTheme.cardBorder, width: 1)),
             ),
-            child: Row(
+            child: Flex(
+              direction: compact ? Axis.vertical : Axis.horizontal,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Expanded(
+                if (!compact) const Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -238,40 +241,45 @@ class OrderQueueScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
-                Consumer(builder: (context, ref, _) {
-                  final countsAsync = ref.watch(pendingApprovalCountsProvider);
-                  return countsAsync.when(
-                    loading: () => const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Consumer(builder: (context, ref, _) {
+                      final countsAsync = ref.watch(pendingApprovalCountsProvider);
+                      return countsAsync.when(
+                        loading: () => const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        error: (_, _) => const Chip(
+                          label: Text('Approvals unavailable', style: TextStyle(fontSize: 11, color: AppTheme.errorRed)),
+                        ),
+                        data: (c) => Chip(
+                          label: Text(
+                            'Pending Approvals: ${c['total_pending'] ?? 0}',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      );
+                    }),
+                    const SizedBox(width: 8),
+                    AppPrimaryButton(
+                      label: 'New Bill',
+                      icon: Icons.point_of_sale_outlined,
+                      height: 36,
+                      onPressed: () => context.go(BillingPaths.of(context).newBill),
                     ),
-                    error: (_, _) => const Chip(
-                      label: Text('Approvals unavailable', style: TextStyle(fontSize: 11, color: AppTheme.errorRed)),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      icon: const Icon(Icons.refresh_rounded),
+                      tooltip: 'Refresh Queue',
+                      onPressed: () {
+                        ref.invalidate(pendingApprovalCountsProvider);
+                        ref.read(orderQueueControllerProvider.notifier).refresh();
+                      },
                     ),
-                    data: (c) => Chip(
-                      label: Text(
-                        'Pending Approvals: ${c['total_pending'] ?? 0}',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  );
-                }),
-                const SizedBox(width: 8),
-                AppPrimaryButton(
-                  label: 'New Bill',
-                  icon: Icons.point_of_sale_outlined,
-                  height: 36,
-                  onPressed: () => context.go(AppRoutes.accountantNewBill),
-                ),
-                const SizedBox(width: 4),
-                IconButton(
-                  icon: const Icon(Icons.refresh_rounded),
-                  tooltip: 'Refresh Queue',
-                  onPressed: () {
-                    ref.invalidate(pendingApprovalCountsProvider);
-                    ref.read(orderQueueControllerProvider.notifier).refresh();
-                  },
+                  ],
                 ),
               ],
             ),
@@ -433,7 +441,8 @@ class _OrderQueueCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dateFmt = DateFormat('dd MMM yyyy, hh:mm a');
-    final (actionLabel, actionIcon, actionRoute) = _nextAction(order);
+    final paths = BillingPaths.of(context);
+    final (actionLabel, actionIcon, actionRoute) = _nextAction(paths, order);
     final customerName = order.customerName ?? 'Customer #${order.customerId.substring(0, 6)}';
     final placedBy = order.employeeName ?? (order.employeeId == null ? 'Customer Direct' : 'Sales Rep');
 
@@ -441,7 +450,7 @@ class _OrderQueueCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       statusColor: AppTheme.statusColor(order.status),
       padding: const EdgeInsets.all(16),
-      onTap: () => context.push(AppRoutes.accountantOrderDetail.replaceFirst(':orderId', order.id)),
+      onTap: () => context.push(paths.orderDetail.replaceFirst(':orderId', order.id)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -535,7 +544,7 @@ class _OrderQueueCard extends StatelessWidget {
                 AppSecondaryButton(
                   label: 'View Order',
                   height: 36,
-                  onPressed: () => context.push(AppRoutes.accountantOrderDetail.replaceFirst(':orderId', order.id)),
+                  onPressed: () => context.push(paths.orderDetail.replaceFirst(':orderId', order.id)),
                 ),
               ],
             ),
@@ -544,26 +553,26 @@ class _OrderQueueCard extends StatelessWidget {
     );
   }
 
-  (String?, IconData?, String?) _nextAction(Order order) {
+  (String?, IconData?, String?) _nextAction(BillingPaths paths, Order order) {
     if(order.invoiceStage!=null && order.invoiceStage!='READY'){
       return (switch(order.invoiceStage){
         'PDF_PENDING'=>order.tallySyncStatus=='POSTED'?'Voucher confirmed, PDF pending':'Complete invoice PDF',
         'REVIEW'=>'Review voucher discrepancy',
         _=>'Check invoice progress',
-      },Icons.sync,AppRoutes.accountantInvoice);
+      },Icons.sync,paths.invoice);
     }
     if(const ['CANCELLED','REJECTED','SENT_TO_CUSTOMER'].contains(order.status)){
-      return ('View history',Icons.history,AppRoutes.accountantOrderDetail);
+      return ('View history',Icons.history,paths.orderDetail);
     }
     switch (order.status) {
       case 'SUBMITTED':
-        return ('Generate Chit', Icons.print_outlined, AppRoutes.accountantOrderDetail);
+        return ('Generate Chit', Icons.print_outlined, paths.orderDetail);
       case 'CHIT_GENERATED':
-        return ('Apply Discount', Icons.discount_outlined, AppRoutes.accountantDiscount);
+        return ('Apply Discount', Icons.discount_outlined, paths.discount);
       case 'DISCOUNTED':
-        return ('Generate Invoice', Icons.receipt_long_outlined, AppRoutes.accountantInvoice);
+        return ('Generate Invoice', Icons.receipt_long_outlined, paths.invoice);
       case 'INVOICED':
-        return ('View & Print Invoice', Icons.picture_as_pdf_outlined, AppRoutes.accountantOrderDetail);
+        return ('View & Print Invoice', Icons.picture_as_pdf_outlined, paths.orderDetail);
       default:
         return (null, null, null);
     }

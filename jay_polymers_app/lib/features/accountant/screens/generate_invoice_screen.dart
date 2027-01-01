@@ -135,7 +135,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
         return;
       }
       if (mounted) await Printing.layoutPdf(onLayout: (_) async => bytes);
-      if (mounted) context.go(AppRoutes.accountantQueue);
+      if (mounted) context.go(BillingPaths.of(context).queue);
     } catch (e) {
       if (e is BillingFailure) recovery = e.recovery;
       if (mounted) {
@@ -221,7 +221,7 @@ class _GenerateInvoiceScreenState extends ConsumerState<GenerateInvoiceScreen> {
                         if (context.canPop()) {
                           context.pop();
                         } else {
-                          context.go(AppRoutes.accountantQueue);
+                          context.go(BillingPaths.of(context).queue);
                         }
                       },
                     ),

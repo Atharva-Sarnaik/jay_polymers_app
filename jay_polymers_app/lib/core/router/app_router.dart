@@ -148,10 +148,69 @@ class _AuthRefreshNotifier extends ChangeNotifier {
   void notify() => notifyListeners();
 }
 
+/// Keep billing links inside the workspace that opened them.
+class BillingPaths {
+  const BillingPaths._(this._root);
+  final String _root;
+
+  static const admin = BillingPaths._('/admin');
+  static const accountant = BillingPaths._('/accountant');
+
+  static BillingPaths of(BuildContext context) {
+    final path = GoRouterState.of(context).matchedLocation;
+    if (path.startsWith('/admin/')) return admin;
+    if (path.startsWith('/accountant/')) return accountant;
+    throw StateError('Billing requires a staff workspace');
+  }
+
+  String get queue => '$_root/queue';
+  String get newBill => '$_root/new-bill';
+  String get orderDetail => '$_root/orders/:orderId';
+  String get discount => '$orderDetail/discount';
+  String get invoice => '$orderDetail/invoice';
+  String get tallySync => this == admin
+      ? AppRoutes.adminTallySync
+      : AppRoutes.accountantTallySync;
+
+  void backOrQueue(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(queue);
+    }
+  }
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _AuthRefreshNotifier();
   ref.listen<AuthState>(authProvider, (_, _) => refreshNotifier.notify());
   ref.onDispose(refreshNotifier.dispose);
+
+  List<GoRoute> billingRoutes(BillingPaths paths) => [
+    GoRoute(
+        path: paths.queue,
+        builder: (_, _) => const OrderQueueScreen()),
+    GoRoute(
+        path: paths.newBill,
+        onExit: (context, _) {
+          // Never block forced logout or expired/revoked sessions.
+          if (!ref.read(authProvider).isAuthenticated) return true;
+          return CounterBillingExitGuard.requestExit();
+        },
+        builder: (_, _) => const CounterBillingScreen()),
+    GoRoute(
+        path: paths.orderDetail,
+        builder: (_, s) =>
+            OrderDetailScreen(orderId: s.pathParameters['orderId']!)),
+    GoRoute(
+        path: paths.discount,
+        builder: (_, s) =>
+            ApplyDiscountScreen(orderId: s.pathParameters['orderId']!)),
+    GoRoute(
+        path: paths.invoice,
+        builder: (_, s) => GenerateInvoiceScreen(
+            orderId: s.pathParameters['orderId']!)),
+  ];
 
   return GoRouter(
     initialLocation: AppRoutes.splash,
@@ -228,6 +287,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         builder: (_, _, child) => AdminShell(child: child),
         routes: [
+          ...billingRoutes(BillingPaths.admin),
           GoRoute(
               path: AppRoutes.adminDashboard,
               builder: (_, _) => const KpiDashboardScreen()),
@@ -373,29 +433,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
               path: AppRoutes.accountantDashboard,
               builder: (_, _) => const KpiDashboardScreen()),
-          GoRoute(
-              path: AppRoutes.accountantQueue,
-              builder: (_, _) => const OrderQueueScreen()),
-          GoRoute(
-              path: AppRoutes.accountantNewBill,
-              onExit: (context, _) {
-                // Never block forced logout or expired/revoked sessions.
-                if (!ref.read(authProvider).isAuthenticated) return true;
-                return CounterBillingExitGuard.requestExit();
-              },
-              builder: (_, _) => const CounterBillingScreen()),
-          GoRoute(
-              path: AppRoutes.accountantOrderDetail,
-              builder: (_, s) =>
-                  OrderDetailScreen(orderId: s.pathParameters['orderId']!)),
-          GoRoute(
-              path: AppRoutes.accountantDiscount,
-              builder: (_, s) =>
-                  ApplyDiscountScreen(orderId: s.pathParameters['orderId']!)),
-          GoRoute(
-              path: AppRoutes.accountantInvoice,
-              builder: (_, s) => GenerateInvoiceScreen(
-                  orderId: s.pathParameters['orderId']!)),
+          ...billingRoutes(BillingPaths.accountant),
           GoRoute(
               path: AppRoutes.accountantBrands,
               builder: (_, _) => const AccountantBrandListScreen()),

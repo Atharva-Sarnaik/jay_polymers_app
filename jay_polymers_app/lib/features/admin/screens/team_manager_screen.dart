@@ -59,8 +59,11 @@ class TeamManagerScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final legacy = ref.watch(accountantsProvider);
+    final showLegacy = legacy.valueOrNull?.isNotEmpty ?? legacy.hasError;
     return DefaultTabController(
-      length: 6,
+      key: ValueKey(showLegacy),
+      length: showLegacy ? 6 : 5,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         floatingActionButton: FloatingActionButton.extended(
@@ -93,24 +96,24 @@ class TeamManagerScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   const Text(
-                    'Manage your sales team, accountants, administrators, and staff invitations',
+                    'Manage sales reps, administrators and staff invitations',
                     style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                   ),
                   const SizedBox(height: 12),
-                  const TabBar(
+                  TabBar(
                     isScrollable: true,
                     indicatorColor: AppTheme.accentPrimary,
                     labelColor: AppTheme.accentPrimary,
                     unselectedLabelColor: AppTheme.textSecondary,
-                    labelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                    unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                    labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
                     tabs: [
-                      Tab(text: 'Sales Reps'),
-                      Tab(text: 'Accountants'),
-                      Tab(text: 'Administrators'),
-                      Tab(text: 'Pending Requests'),
-                      Tab(text: 'Disabled'),
-                      Tab(text: 'Invitations'),
+                      const Tab(text: 'Sales Reps'),
+                      if (showLegacy) const Tab(text: 'Legacy Accountants'),
+                      const Tab(text: 'Administrators'),
+                      const Tab(text: 'Pending Requests'),
+                      const Tab(text: 'Disabled'),
+                      const Tab(text: 'Invitations'),
                     ],
                   ),
                 ],
@@ -119,56 +122,13 @@ class TeamManagerScreen extends ConsumerWidget {
             Expanded(
               child: TabBarView(
                 children: [
+                  for (final provider in [
+                    repsProvider,
+                    if (showLegacy) accountantsProvider,
+                    adminsProvider,
+                  ])
                   Consumer(builder: (context, ref, _) {
-                    final asyncData = ref.watch(repsProvider);
-                    return _EmployeeList(
-                      asyncData: asyncData,
-                      onRoleChanged: (p, newRole) async {
-                        await OperationsCommands.manageStaffAccount(
-                          targetUserId: p.id,
-                          action: 'SET_ROLE',
-                          newRole: newRole,
-                        );
-                        ref.invalidate(repsProvider);
-                        ref.invalidate(accountantsProvider);
-                      },
-                      onDeactivate: (p) async {
-                        await OperationsCommands.manageStaffAccount(
-                          targetUserId: p.id,
-                          action: 'DISABLE',
-                        );
-                        ref.invalidate(repsProvider);
-                        ref.invalidate(accountantsProvider);
-                        ref.invalidate(pendingEmployeesProvider);
-                      },
-                    );
-                  }),
-                  Consumer(builder: (context, ref, _) {
-                    final asyncData = ref.watch(accountantsProvider);
-                    return _EmployeeList(
-                      asyncData: asyncData,
-                      onRoleChanged: (p, newRole) async {
-                        await OperationsCommands.manageStaffAccount(
-                          targetUserId: p.id,
-                          action: 'SET_ROLE',
-                          newRole: newRole,
-                        );
-                        ref.invalidate(repsProvider);
-                        ref.invalidate(accountantsProvider);
-                      },
-                      onDeactivate: (p) async {
-                        await OperationsCommands.manageStaffAccount(
-                          targetUserId: p.id,
-                          action: 'DISABLE',
-                        );
-                        ref.invalidate(repsProvider);
-                        ref.invalidate(accountantsProvider);
-                        ref.invalidate(pendingEmployeesProvider);
-                      },
-                    );
-                  }),
-                  Consumer(builder: (context, ref, _) {
-                    final asyncData = ref.watch(adminsProvider);
+                    final asyncData = ref.watch(provider);
                     return _EmployeeList(
                       asyncData: asyncData,
                       onRoleChanged: (p, newRole) async {
@@ -235,7 +195,7 @@ class TeamManagerScreen extends ConsumerWidget {
                                         ],
                                       ),
                                     ),
-                                    AppPrimaryButton(
+                                    if (profiles[i].role != 'accountant') AppPrimaryButton(
                                       label: 'Approve',
                                       height: 36,
                                       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -282,7 +242,7 @@ class TeamManagerScreen extends ConsumerWidget {
                                         ],
                                       ),
                                     ),
-                                    AppSecondaryButton(
+                                    if (profiles[i].role != 'accountant') AppSecondaryButton(
                                       label: 'Reactivate',
                                       height: 36,
                                       onPressed: () async {
@@ -380,7 +340,6 @@ class TeamManagerScreen extends ConsumerWidget {
                   decoration: const InputDecoration(labelText: 'Role *'),
                   items: const [
                     DropdownMenuItem(value: 'employee', child: Text('Sales Representative')),
-                    DropdownMenuItem(value: 'accountant', child: Text('Accountant')),
                     DropdownMenuItem(value: 'admin', child: Text('Administrator')),
                   ],
                   onChanged: (v) {
@@ -506,8 +465,6 @@ class _EmployeeList extends StatelessWidget {
                         itemBuilder: (_) => [
                           if (p.role != 'employee')
                             const PopupMenuItem(value: 'employee', child: Text('Set Role: Sales Rep')),
-                          if (p.role != 'accountant')
-                            const PopupMenuItem(value: 'accountant', child: Text('Set Role: Accountant')),
                           if (p.role != 'admin')
                             const PopupMenuItem(value: 'admin', child: Text('Set Role: Admin')),
                           const PopupMenuDivider(),

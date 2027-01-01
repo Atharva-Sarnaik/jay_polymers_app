@@ -186,7 +186,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             children: [
               if (order.invoiceStage!=null && order.invoiceStage!='READY')
                 AppPrimaryButton(label:order.invoiceStage=='PDF_PENDING'?'Invoice confirmed, PDF pending':'Check invoice status',
-                  icon:Icons.sync,width:double.infinity,onPressed:()=>context.push(AppRoutes.accountantInvoice.replaceFirst(':orderId',order.id))),
+                  icon:Icons.sync,width:double.infinity,onPressed:()=>context.push(BillingPaths.of(context).invoice.replaceFirst(':orderId',order.id))),
               if (order.invoiceStage==null && order.status == 'SUBMITTED') ...[
                 AppPrimaryButton(
                   label: _generatingChit ? 'Generating Chit...' : 'Generate & Print Chit',
@@ -204,14 +204,14 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     label: 'Skip Chit & Apply Discount',
                     icon: Icons.discount_outlined,
                     width: double.infinity,
-                    onPressed: () => context.push(AppRoutes.accountantDiscount.replaceFirst(':orderId', order.id)),
+                    onPressed: () => context.push(BillingPaths.of(context).discount.replaceFirst(':orderId', order.id)),
                   ),
                   const SizedBox(height: 8),
                   AppSecondaryButton(
                     label: 'Skip Chit & Generate Invoice',
                     icon: Icons.receipt_long_outlined,
                     width: double.infinity,
-                    onPressed: () => context.push(AppRoutes.accountantInvoice.replaceFirst(':orderId', order.id)),
+                    onPressed: () => context.push(BillingPaths.of(context).invoice.replaceFirst(':orderId', order.id)),
                   ),
                 ],
               ],
@@ -243,18 +243,18 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   label: 'Apply Discount',
                   icon: Icons.discount_outlined,
                   width: double.infinity,
-                  onPressed: () => context.push(AppRoutes.accountantDiscount.replaceFirst(':orderId', order.id)),
+                  onPressed: () => context.push(BillingPaths.of(context).discount.replaceFirst(':orderId', order.id)),
                 ),
               if (order.invoiceStage==null && order.status == 'DISCOUNTED')
                 AppPrimaryButton(
                   label: 'Generate Invoice',
                   icon: Icons.receipt_long_outlined,
                   width: double.infinity,
-                  onPressed: () => context.push(AppRoutes.accountantInvoice.replaceFirst(':orderId', order.id)),
+                  onPressed: () => context.push(BillingPaths.of(context).invoice.replaceFirst(':orderId', order.id)),
                 ),
               if(order.invoiceStage=='READY' && order.tallySyncStatus=='POSTED')
                 AppSecondaryButton(label:'Check voucher against Tally',icon:Icons.sync,width:double.infinity,
-                  onPressed:()=>context.push(AppRoutes.accountantInvoice.replaceFirst(':orderId',order.id))),
+                  onPressed:()=>context.push(BillingPaths.of(context).invoice.replaceFirst(':orderId',order.id))),
               if (order.invoicePdfUrl != null) ...[
                 const SizedBox(height: 8),
                 AppSecondaryButton(
@@ -366,7 +366,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   children: [
                     IconButton(
                       icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                      onPressed: () => context.go(AppRoutes.accountantQueue),
+                      onPressed: () => BillingPaths.of(context).backOrQueue(context),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
